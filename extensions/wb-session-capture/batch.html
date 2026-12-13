@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ResiCart — обновить все сессии</title><link rel="stylesheet" href="batch.css"></head>
+<body><main>
+<header><p class="eyebrow">LOCALCART / SESSION CONNECTOR</p><h1>Обновить все подключённые магазины</h1>
+<p>Один запуск — отдельные сессии и результаты. Передача только на сопряжённый хост MCP. Cookies и токены не отправляются в чат.</p></header>
+<section aria-labelledby="steps"><h2 id="steps">Подготовка</h2><p>Откройте нужные магазины в инкогнито, войдите и выберите доставку. Отметьте магазины, назначение и конкретную вкладку. Личный аккаунт и каталог хранятся отдельно.</p>
+<p id="browser-warning" role="status"></p>
+<div class="actions"><button id="grant">Разрешить выбранные магазины и найти вкладки</button><button id="rescan">Обновить список вкладок</button></div></section>
+<section aria-labelledby="stores-heading"><h2 id="stores-heading">Магазины</h2>
+<table><thead><tr><th>Обновлять</th><th>Назначение / профиль</th><th>Вкладка магазина</th><th>Последний результат</th></tr></thead><tbody id="stores"></tbody></table></section>
+<section><label><input type="checkbox" id="account-consent">Разрешаю передать личные сессии отмеченных аккаунтов. Cookies могут давать полный доступ к аккаунту, а не только к корзине.</label>
+<p>Общие SSO-cookies Яндекса передаются только с отдельным флажком у Лавки. Разрешение покупать этим действием не включается.</p>
+<div class="actions"><button id="refresh-all">Обновить все выбранные сессии</button><button id="browser-refresh">Резерв: обновить через временный браузер</button><button id="stop" disabled>Остановить очередь</button></div>
+<button id="check-reauth" type="button">Проверить серверное обновление и повторный вход</button>
+<p id="reauth-result" role="status" aria-live="polite"></p>
+<p id="summary" role="status" aria-live="polite"></p></section>
+<section class="note"><h2>Каталог Lamoda из открытого браузера</h2>
+<p>В обычном профиле Chrome или Incognito откройте поиск Lamoda, затем DevTools → ResiCart в этой же вкладке. Передаются только видимые карточки товаров текущего запроса. Срок снимка — 10 минут; MCP читает его только при явном выборе браузерного источника.</p>
+<label>Профиль каталога Lamoda <input id="lamoda-catalog-context" value="home" maxlength="32"></label>
+<button id="capture-lamoda-catalog">Передать открытый каталог Lamoda</button>
+<p id="lamoda-catalog-result" role="status" aria-live="polite"></p>
+<p>Автообновление каждые 5 минут заново загружает только выбранный поиск и передаёт свежие карточки. В обычном профиле расписание хранит фоновый worker: эту панель можно закрыть, поисковая вкладка должна оставаться открытой. Если панель открыта отдельно, нужна ровно одна поисковая вкладка Lamoda; DevTools позволяет явно выбрать вкладку. В Incognito оставьте DevTools открытыми. CAPTCHA и смена запроса останавливают магазин; неизвестный исход сверяется по квитанции без повторной отправки. Сон компьютера может задержать таймер; срок старого снимка не продлевается.</p>
+<button id="lamoda-catalog-auto-start">Включить автообновление каталога Lamoda</button>
+<button id="lamoda-catalog-auto-stop" disabled>Остановить автообновление каталога Lamoda</button>
+<button id="lamoda-catalog-auto-recover">Проверить квитанцию каталога Lamoda</button>
+<p id="lamoda-catalog-auto-status" role="status" aria-live="polite"></p></section>
+<section class="note"><h2>Каталог WB из открытого браузера</h2>
+<p>В обычном профиле Chrome или Incognito откройте поиск WB без фильтров, затем DevTools → ResiCart в этой же вкладке. MCP читает снимок только при source=browser_snapshot с тем же запросом. Срок — 10 минут. Цена передаётся только при явной маркировке «с WB Кошельком», с сохранением этого условия; иначе она неизвестна. Аккаунт, выбранный размер, наличие и доставка не подтверждаются.</p>
+<label>Профиль каталога WB <input id="wb-catalog-context" value="home" maxlength="32"></label>
+<button id="capture-wb-catalog">Передать открытый каталог WB</button>
+<p id="wb-catalog-result" role="status" aria-live="polite"></p>
+<p>Автообновление раз в 5 минут заново загружает этот поиск. В обычном профиле работает фоновый worker: панель можно закрыть, поисковая вкладка остаётся открытой. Из отдельной панели выбирается единственная поисковая вкладка WB; через DevTools можно явно выбрать одну из нескольких. В Incognito DevTools нужно оставить открытыми. Проверка браузера и смена запроса останавливают только WB; неизвестный исход сверяется без повторной передачи.</p>
+<button id="wb-catalog-auto-start">Включить автообновление каталога WB</button>
+<button id="wb-catalog-auto-stop" disabled>Остановить автообновление каталога WB</button>
+<button id="wb-catalog-auto-recover">Проверить квитанцию каталога WB</button>
+<p id="wb-catalog-auto-status" role="status" aria-live="polite"></p></section>
+<section class="note"><h2>Автообновление сессии Лавки</h2>
+<p>Каждые 30 минут ResiCart читает свежие cookies только lavka.yandex.ru из выбранной открытой вкладки Incognito и передаёт их в каталог home на сопряжённом хосте. Каждый снимок действует не более часа. Вход и доступ к каталогу этим не подтверждаются. Закрытие вкладки, перезапуск Chrome или неизвестный исход останавливают обновление. Общие cookies Яндекса не передаются.</p>
+<button id="lavka-auto-enable">Включить автообновление Лавки</button>
+<button id="lavka-auto-disable">Выключить автообновление Лавки</button>
+<p id="lavka-auto-status" role="status" aria-live="polite"></p></section>
+<section><h2>Автообновление Ozon</h2>
+<p>Выберите вкладку Ozon в списке магазинов выше и откройте в ней главную страницу Ozon. Каждые 30 минут ResiCart передаёт свежие cookies только Ozon из выбранной вкладки обычного Chrome или Incognito в каталог home на сопряжённом хосте. Снимок действует не более часа. Вход и адрес доставки проверяются отдельно. Закрытие или изменение вкладки, перезапуск Chrome и неизвестный исход останавливают обновление.</p>
+<button id="ozon-auto-enable">Включить автообновление Ozon</button>
+<button id="ozon-auto-disable">Выключить автообновление Ozon</button>
+<p id="ozon-auto-status" role="status" aria-live="polite"></p></section>
+<section class="note"><h2>История заказов Лавки из браузера</h2>
+<p>Откройте историю Лавки в обычном профиле Chrome или Incognito, затем DevTools → ResiCart. Сначала импортируйте личную сессию в тот же профиль. Подготовьте захват и нажмите «Показать ещё» в истории в течение двух минут. Передаются только строки свежего ответа, без cookies, адресов и заголовков. Уже показанные заказы этим действием не загружаются; полнота истории, суммы оплаты и статусы получения не подтверждаются.</p>
+<label>Профиль личного аккаунта <input id="history-browser-account" value="primary" maxlength="32"></label>
+<p>Для начальных заказов можно использовать обычный профиль Chrome или Incognito. Сначала передайте личную сессию из этого источника в тот же аккаунт MCP. Перезагрузите историю перед открытием панели и нажмите отдельную кнопку ниже. Передаются первые 20 заказов; страница и исходные данные должны быть не старше двух минут. Повторное нажатие не обновляет время старых данных. Для следующих заказов используйте кнопку подготовки выше, затем «Показать ещё» в той же вкладке.</p>
+<button id="history-browser-initial">Передать начальные заказы страницы</button>
+<button id="history-browser-arm">Подготовить захват истории Лавки</button>
+<label>Код снимка для проверки квитанции <input id="history-browser-capture" maxlength="36" autocomplete="off"></label>
+<button id="history-browser-receipt" disabled>Проверить квитанцию снимка</button>
+<p id="history-browser-status" role="status" aria-live="polite"></p></section>
+<section class="note"><h2>История покупок Wildberries из браузера</h2>
+<p>В обычном профиле Chrome или Incognito откройте покупки WB, затем DevTools → ResiCart. Сначала импортируйте личную сессию в выбранный профиль. Привяжите текущего покупателя, затем подготовьте захват и введите или очистите поиск покупок обычным интерфейсом WB. Фильтр статуса меняет URL и отменяет захват. Не перезагружайте вкладку во время захвата. На сопряжённый MCP передаются только строки свежего ответа; JWT остаётся в браузере. Полнота истории, оплата и дата получения не подтверждаются.</p>
+<label>Профиль личного аккаунта WB <input id="wb-history-account" value="primary" maxlength="32"></label>
+<button id="wb-history-bind">Привязать текущего покупателя WB</button>
+<button id="wb-history-arm">Подготовить захват истории WB</button>
+<label>Код снимка WB <input id="wb-history-capture" maxlength="36" autocomplete="off"></label>
+<button id="wb-history-receipt" disabled>Проверить квитанцию WB</button>
+<p id="wb-history-status" role="status" aria-live="polite"></p></section>
+<section class="note"><h2>Резервный браузер</h2>
+<p>Отдельный необязательный helper на ПК, только для cookies/токенов. Запускается по этой кнопке, последовательно открывает выбранные магазины и закрывается. Нужна настройка START-BROWSER-REFRESH.ru.md. Обычный MCP не запускает браузер.</p>
+<p>Браузер использует новый временный профиль, не ваши текущие вкладки. Вход и CAPTCHA выполняются вручную. Для WB выполните новый поиск; автоматического обхода защиты нет. Полученные файлы сессии остаются на хосте после закрытия браузера.</p>
+<h2>Cookies и токены</h2>
+<p>Токены в cookies передаются вместе с cookies. Для каталога WB нужен полный согласованный запрос, включая Bearer, если он присутствует, и заголовки устройства. Откройте эту панель в DevTools вкладки WB → ResiCart, нажмите обновление и выполните новый поиск WB в течение 60 секунд. Остальные магазины обновляются независимо.</p>
+<p>Расширение не выпускает новые токены и не обходит вход или CAPTCHA. Снимок WB из каталога не становится авторизацией покупателя. Для остальных магазинов вне-cookie заголовки автоматически не собираются: текущий импорт остаётся cookie-снимком.</p>
+<p>«Файл принят» не доказывает доступ к магазину. Для каталога может требоваться перезапуск процесса или пересоздание контейнера; адрес нужно проверить заново. При неизвестном исходе проверьте хост перед повтором.</p>
+<p><a href="stores.html">Импорт одного магазина</a> · <a href="panel.html">Подробная диагностика WB (в DevTools)</a></p>
+</section><section class="step" id="order-history"><h2>Один заказ Ozon или Lamoda из обычного профиля</h2>
+<p>Откройте историю магазина и DevTools → ResiCart. Обновите страницу перед привязкой. Подготовка разрешает только один свежий снимок: обновите историю ещё раз, дождитесь списка, затем откройте одну карточку заказа. Полная история и авторизация API этим не подтверждаются.</p>
+<label>Магазин <select id="order-history-store"><option value="ozon">Ozon</option><option value="lamoda">Lamoda</option></select></label>
+<label>Личный профиль <input id="order-history-account" value="primary" readonly></label>
+<button id="order-history-bind" disabled>Привязать текущего покупателя</button>
+<button id="order-history-arm" disabled>Подготовить один заказ</button>
+<label>Код снимка <input id="order-history-capture" readonly></label>
+<button id="order-history-receipt" disabled>Проверить квитанцию без повтора</button>
+<button id="order-history-check-binding" disabled>Проверить привязку без повтора</button>
+<p id="order-history-status" role="status" aria-live="polite"></p></section>
+</main><script type="module" src="batch-ui.mjs"></script><script type="module" src="browser-catalog-ui.mjs"></script><script type="module" src="browser-catalog-auto-ui.mjs"></script><script type="module" src="lavka-auto-ui.mjs"></script><script type="module" src="browser-history-ui.mjs"></script><script type="module" src="wb-history-ui.mjs"></script><script type="module" src="order-history-ui.mjs"></script></body></html>

@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "resicart-mcp"
+version = "0.1.0"
+description = "ResiCart shopping MCP with delivery context, private store sessions, browser refresh, and HTTP adapters"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+keywords = ["mcp", "ozon", "shopping", "marketplace", "price-comparison", "llm-tools"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Internet :: WWW/HTTP",
+]
+dependencies = [
+    "mcp>=2.2,<3",
+    "curl_cffi>=0.11,<1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+vision = ["Pillow>=11.3,<13"]
+browser-vault = ["keyring==25.7.0"]
+
+[project.scripts]
+resicart-mcp = "ozon_mcp.fashion_tools:main"
+ozon-mcp = "ozon_mcp.fashion_tools:main"
+localcart-browser-vault = "ozon_mcp.browser_vault:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ozon_mcp"]
+
+[tool.hatch.build.targets.sdist]
+# The optional AGPL Lightpanda source patch is distributed from Git, separately
+# from the MIT Python package. Keep the patch and its builder together.
+exclude = [
+    "/patches/lightpanda-1.0.4-session-integrity.patch",
+    "/scripts/build-localcart-lightpanda.sh",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["live: hits the real Ozon storefront (deselected unless -m live)"]
+addopts = "-m 'not live'"

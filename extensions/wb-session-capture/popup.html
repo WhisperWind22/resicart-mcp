@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ResiCart</title><link rel="stylesheet" href="oneclick.css"></head>
+<body class="popup" data-page="popup"><main>
+<header class="brand"><span class="brand-mark" aria-hidden="true">LC</span><div><strong>ResiCart</strong><span class="muted">Магазины в вашем MCP</span></div><span class="version">0.15.8</span></header>
+<h1>Обновить доступ<br>к магазинам</h1><p class="lead">Один запуск для всех подключений.<br>Вкладки откроются автоматически.</p>
+<div class="source-choice"><label for="browser-source">Откуда брать сессии</label><select id="browser-source" aria-describedby="source-help"><option value="profile">Текущий профиль Chrome</option><option value="incognito">Инкогнито</option></select><p id="source-help" class="muted"></p></div>
+<button class="primary" id="start">Обновить всё</button><p id="message" class="notice" role="status" aria-live="polite"></p>
+<section class="auto-refresh"><label for="auto-refresh"><input type="checkbox" id="auto-refresh" aria-describedby="auto-status">Обновлять автоматически каждые 30 минут</label><p id="auto-status" class="status-detail" role="status" aria-live="polite"></p></section>
+<div id="summary" class="compact-list" aria-label="Подключённые магазины"></div>
+<button class="secondary" id="settings">Выбрать магазины</button>
+<button class="secondary" id="collect-all-diagnostics">Собрать все логи</button>
+<button class="secondary" id="open-server-probes">Проверка на сервере</button>
+<footer><span class="privacy-dot" aria-hidden="true"></span>Сессии идут на ваш хост, не в чат.</footer>
+</main><script type="module" src="oneclick-ui.mjs"></script><script type="module" src="diagnostics-launch.mjs"></script><script type="module" src="server-probes-ui.mjs"></script></body></html>

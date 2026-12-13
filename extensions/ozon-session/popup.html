@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Shopping Session Connector</title>
+<style>
+body{font:14px system-ui,sans-serif;width:370px;padding:16px;margin:0;line-height:1.45}h1{font-size:19px;margin-top:0}input[type=password]{width:100%;box-sizing:border-box;padding:8px}label{display:block;margin:12px 0}button{padding:9px;margin:6px 5px 6px 0}small{display:block;overflow-wrap:anywhere}#status{white-space:pre-wrap}#connect{font-weight:bold}code{overflow-wrap:anywhere}
+</style></head><body>
+<h1>Передать сессию магазина</h1>
+<p>В инкогнито откройте магазин, пройдите проверку и выберите доставку. Вход в аккаунт не требуется.</p>
+<p id="store-label">Определение магазина…</p>
+<small>ID расширения: <code id="extension-id"></code></small>
+<label>Профиль адреса (home, work; пусто — прежний режим)<input id="context-id" type="text" autocomplete="off" maxlength="32" placeholder="home"></label>
+<label id="fresh-row" hidden><input id="fresh" type="checkbox"> Это сессия Ozon Fresh (не обычного Ozon)</label>
+<label>Ключ локального приёмника<input id="token" type="password" autocomplete="off" spellcheck="false" maxlength="43"></label>
+<label><input id="remember" type="checkbox"> Запомнить ключ подключения на этом компьютере (не cookies)</label>
+<label><input id="consent" type="checkbox"> Разрешаю передать cookies выбранного магазина локальному MCP. Они могут давать доступ к аккаунту и останутся на диске после закрытия инкогнито.</label>
+<button id="connect">Подключить магазин</button><button id="forget">Забыть ключ</button>
+<p id="status" role="status" aria-live="polite"></p>
+<small>Только 127.0.0.1:18765. Не отправляет cookies в ChatGPT, Claude или другие облачные сервисы. Не читает общие cookies .yandex.ru, Яндекс Почту или Паспорт. Экспортирует только обычные (не partitioned) cookies.</small>
+<script type="module" src="popup.js"></script>
+</body></html>

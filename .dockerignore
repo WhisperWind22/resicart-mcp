@@ -1,0 +1,10 @@
+*
+!Containerfile
+!pyproject.toml
+!README.md
+!LICENSE
+!probe_http.py
+!src/
+!src/**
+src/**/__pycache__/
+src/**/*.pyc

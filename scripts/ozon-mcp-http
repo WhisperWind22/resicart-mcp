@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# Rootless-only stdio launcher. No shell config is sourced; stdout belongs to MCP.
+set -euo pipefail
+umask 077
+fail() { printf 'ozon-mcp-http: %s\n' "$*" >&2; exit 2; }
+mode="${1:-mcp}"
+case "$mode" in
+  -h|--help)
+    printf '%s\n' 'Usage: ozon-mcp-http [mcp|shopping|addressed|probe|limits]' \
+      'Config: ~/.config/ozon-mcp/ozon.env; optional ozon-cookies.json beside it.' \
+      'Defaults: 384 MiB RAM, no container swap, 1 CPU, 64 tasks; no published ports.'
+    exit 0 ;;
+  mcp|shopping|addressed|probe|limits) ;;
+  *) fail 'Expected mcp, shopping, addressed, probe or limits; arbitrary commands are not accepted.' ;;
+esac
+[[ $# -le 1 ]] || fail 'Unexpected extra arguments.'
+# Neither the parser nor any Podman probe needs upstream gateway credentials.
+unset CONTROL_PLANE_API_KEY OPENAI_API_KEY OPENAI_ADMIN_KEY CF_ACCESS_CLIENT_SECRET TUNNEL_TOKEN
+uid="$(id -u)"; gid="$(id -g)"
+[[ "$uid" != 0 ]] || fail 'Run as an ordinary WSL/Linux user, NOT sudo/root.'
+command -v podman >/dev/null || fail 'Install the Linux podman package inside WSL first.'
+PODMAN="$(command -v podman)"
+rootless="$("$PODMAN" --remote=false info --format '{{.Host.Security.Rootless}}')"
+[[ "$rootless" == true ]] || fail 'Podman did not report rootless=true.'
+cgroups="$("$PODMAN" --remote=false info --format '{{.Host.CgroupsVersion}}')"
+[[ "$cgroups" == v2 ]] || fail 'cgroup v2 is required for these limits. See the WSL guide.'
+config_root="${XDG_CONFIG_HOME:-$HOME/.config}/ozon-mcp"
+env_file="$config_root/ozon.env"
+cookie_file="$config_root/ozon-cookies.json"
+secure_file() {
+  local f="$1" perm owner parent
+  [[ "$f" == /* ]] || fail 'Config paths must be absolute.'
+  parent="$f"
+  while [[ "$parent" != / && "$parent" != . ]]; do
+    [[ ! -L "$parent" ]] || fail 'Symlink components are not allowed.'
+    parent="${parent%/*}"
+    [[ -n "$parent" ]] || parent=/
+  done
+  [[ -f "$f" && ! -L "$f" ]] || fail "Expected a regular file, not a symlink: $f"
+  owner="$(stat -c '%u' -- "$f")"; perm="$(stat -c '%a' -- "$f")"
+  [[ "$owner" == "$uid" ]] || fail "File must belong to the current user: $f"
+  (( (8#$perm & 077) == 0 )) || fail "Remove group/other access (chmod 600): $f"
+}
+secure_state_directory() {
+  local folder="$1" parent owner perm
+  [[ "$folder" == /* && "$folder" != *:* ]] || fail 'Private directory path must be absolute without colons.'
+  parent="$folder"
+  while [[ "$parent" != / && "$parent" != . ]]; do
+    [[ ! -L "$parent" ]] || fail 'Symlink components are not allowed.'
+    parent="${parent%/*}"
+    [[ -n "$parent" ]] || parent=/
+  done
+  if [[ "${2:-0}" == 1 && ! -e "$folder" ]]; then
+    mkdir -p -m 700 -- "$folder" || fail 'Could not create the private runtime-control directory.'
+  fi
+  [[ -d "$folder" && ! -L "$folder" ]] || fail 'Expected a private state directory.'
+  owner="$(stat -c '%u' -- "$folder")"; perm="$(stat -c '%a' -- "$folder")"
+  [[ "$owner" == "$uid" && "$perm" == 700 ]] || fail 'State directories must belong to the current user with mode 0700.'
+}
+address_switch_enabled=0
+if [[ "$mode" != addressed ]]; then
+secure_file "$env_file"
+seen_city=0
+declare -A seen=()
+while IFS= read -r line || [[ -n "$line" ]]; do
+  [[ "$line" != *$'\r'* ]] || fail 'ozon.env must use Linux LF, not Windows CRLF.'
+  case "$line" in ''|\#*) continue ;; esac
+  [[ "$line" == *=* ]] || fail 'Invalid env line: use KEY=value, no shell syntax.'
+  key="${line%%=*}"; value="${line#*=}"
+  case "$key" in
+    OZON_EXPECT_CITY) [[ -n "$value" ]] || fail 'OZON_EXPECT_CITY is empty.'; seen_city=1 ;;
+    OZON_FRESH_ENABLED|OZON_CATALOG_ADDRESS_CHECK_ENABLED) [[ "$value" == 0 || "$value" == 1 ]] || fail "$key: use 0 or 1." ;;
+    OZON_ADDRESS_SWITCH_ENABLED)
+      [[ "$value" == 0 || "$value" == 1 ]] || fail 'OZON_ADDRESS_SWITCH_ENABLED: use 0 or 1.'
+      address_switch_enabled="$value" ;;
+    OZON_IMPERSONATE|OZON_MIN_INTERVAL|OZON_EXPECT_ADDRESS|OZON_USER_AGENT|LAVKA_DEFAULT_ADDRESS) ;;
+    *) fail "Unsupported env variable: $key (do not put API keys in this file)." ;;
+  esac
+  [[ "$value" != \"* && "$value" != \'* ]] || fail 'Use unquoted env values, even for cities with spaces.'
+  [[ -z "${seen[$key]:-}" ]] || fail "Duplicate env variable: $key"
+  seen["$key"]=1
+done < "$env_file"
+[[ "$seen_city" == 1 ]] || fail 'OZON_EXPECT_CITY is required.'
+fi
+memory="${OZON_MEMORY_LIMIT:-384m}"
+cpu="${OZON_CPU_LIMIT:-1}"
+[[ "$memory" =~ ^[1-9][0-9]*[mg]$ ]] || fail 'OZON_MEMORY_LIMIT: use e.g. 384m or 1g.'
+[[ "$cpu" =~ ^([1-9][0-9]*(\.[0-9]+)?|0\.[0-9]*[1-9][0-9]*)$ ]] || fail 'OZON_CPU_LIMIT must be positive.'
+instance="${OZON_INSTANCE:-}"
+[[ -z "$instance" || "$instance" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || fail 'OZON_INSTANCE: use 1-32 lowercase letters, digits, underscores or hyphens.'
+container_name="ozon-http-$mode${instance:+-$instance}"
+image='localhost/ozon-http:local'
+"$PODMAN" --remote=false image exists "$image" || fail 'Build localhost/ozon-http:local first.'
+args=(--remote=false run --rm -i --init --pull=never
+  --name "$container_name" --label io.ozon-mcp.backend=http-only
+  --userns=keep-id --user "$uid:$gid"
+  --read-only --read-only-tmpfs=false --cap-drop=ALL
+  --security-opt=no-new-privileges
+  --network=slirp4netns:allow_host_loopback=false
+  --pids-limit=64 --memory="$memory" --cpus="$cpu"
+  --cgroup-conf=memory.swap.max=0
+  --log-driver=none
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=32m
+)
+if [[ "$mode" == mcp || "$mode" == shopping || "$mode" == addressed ]]; then
+  # A directory bind observes atomic marker replacements; no session or key files live here.
+  control_dir="$config_root/runtime-control"
+  secure_state_directory "$control_dir" 1
+  args+=(--volume "$control_dir:/run/localcart-control:ro"
+         --env LOCALCART_CONTROL_DIR=/run/localcart-control)
+  # Separate metadata-only log directory; never expose sessions/config writable.
+  diagnostics_dir="$config_root/diagnostics"
+  secure_state_directory "$diagnostics_dir" 1
+  args+=(--volume "$diagnostics_dir:/run/localcart-diagnostics:rw"
+         --env LOCALCART_DIAGNOSTICS_DIR=/run/localcart-diagnostics)
+fi
+if [[ "$mode" != addressed ]]; then args+=(--env-file "$env_file"); fi
+if [[ "$mode" != addressed && ( -e "$cookie_file" || -L "$cookie_file" ) ]]; then
+  secure_file "$cookie_file"
+  [[ "$cookie_file" != *:* ]] || fail 'Cookie path must not contain a colon.'
+  args+=(--volume "$cookie_file:/run/ozon-cookies.json:ro"
+         --env OZON_COOKIE_FILE=/run/ozon-cookies.json)
+fi
+if [[ "$address_switch_enabled" == 1 && ( "$mode" == mcp || "$mode" == shopping ) ]]; then
+  state_dir="$config_root/address-state"
+  secure_state_directory "$state_dir"
+  args+=(--volume "$state_dir:/run/ozon-address-state:rw"
+         --env OZON_ADDRESS_STATE_DIR=/run/ozon-address-state)
+fi
+if [[ "$mode" == shopping ]]; then
+  args+=(--env SHOPPING_CONFIG_DIR=/run/shopping)
+  # Mount four exact files only. Never mount pairing-key, tunnel keys or the whole directory.
+  for store in samokat; do
+    for kind in cookies profile; do
+      file="$config_root/$store-$kind.json"
+      if [[ -e "$file" || -L "$file" ]]; then
+        secure_file "$file"
+        [[ "$file" != *:* ]] || fail 'Config path must not contain a colon.'
+        args+=(--volume "$file:/run/shopping/$store-$kind.json:ro")
+      fi
+    done
+  done
+fi
+if [[ "$mode" == addressed || "$mode" == shopping ]]; then
+  context="${SHOPPING_CONTEXT_ID:-home}"
+  [[ "$context" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || fail 'Invalid SHOPPING_CONTEXT_ID.'
+  args+=(--env SHOPPING_CONFIG_DIR=/run/shopping)
+  for store in samokat lavka kuper ozon_fresh lenta perekrestok pyaterochka magnit dixy; do
+    for suffix in .json -cookies.json; do
+      # Home accepts the imported catalog cookie jar, never the legacy profile.
+      [[ "$store" == lavka && "$context" == home && "$suffix" == .json ]] && continue
+      file="$config_root/contexts/$context/$store$suffix"
+      if [[ -e "$file" || -L "$file" ]]; then
+        secure_file "$file"
+        [[ "$file" != *:* ]] || fail 'Config path must not contain a colon.'
+        args+=(--volume "$file:/run/shopping/contexts/$context/$store$suffix:ro")
+      fi
+    done
+  done
+fi
+# Exact optional fashion files only; no directory/keys/home mount.
+args+=(--env SHOPPING_CONFIG_DIR=/run/shopping)
+fashion_context="${SHOPPING_CONTEXT_ID:-home}"
+[[ "$fashion_context" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || fail 'Invalid fashion context.'
+for store in wildberries lamoda aliexpress; do
+  for suffix in -fashion.json -cookies.json; do
+    file="$config_root/contexts/$fashion_context/$store$suffix"
+    if [[ -e "$file" || -L "$file" ]]; then
+      secure_file "$file"
+      [[ "$file" != *:* ]] || fail 'Config path must not contain a colon.'
+      args+=(--volume "$file:/run/shopping/contexts/$fashion_context/$store$suffix:ro")
+    fi
+  done
+ done
+args+=("$image")
+case "$mode" in
+  addressed) args+=(python -m ozon_mcp.addressed) ;;
+  shopping) args+=(python -m ozon_mcp.shopping) ;;
+  probe) args+=(python /app/probe_http.py) ;;
+  limits) args+=(python -c 'from pathlib import Path
+for k in ("memory.max", "memory.current", "memory.swap.max", "cpu.max", "pids.max"):
+    p=Path("/sys/fs/cgroup")/k
+    print(k, p.read_text().strip() if p.exists() else "UNAVAILABLE: check cgroup namespace")') ;;
+esac
+exec "$PODMAN" "${args[@]}"

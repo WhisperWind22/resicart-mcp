@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ozon": {
+      "command": "/home/YOUR_LINUX_USER/.local/bin/ozon-mcp-http",
+      "env": {"OZON_INSTANCE": "claude"}
+    }
+  }
+}

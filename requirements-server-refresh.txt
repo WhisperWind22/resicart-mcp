@@ -1,0 +1,4 @@
+# Optional Linux headless worker. The ordinary MCP image remains browser-free.
+# Lightpanda connects over CDP; it does not need a Playwright Chromium download.
+# Verified with Lightpanda 1.0.4. set_storage_state is used after request guards.
+playwright==1.65.2

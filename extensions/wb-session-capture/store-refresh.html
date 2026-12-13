@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ResiCart — отдельное обновление</title><link rel="stylesheet" href="oneclick.css"></head>
+<body><main class="dashboard"><header class="brand"><strong>ResiCart</strong></header>
+<h1 id="store-heading">Обновить магазин отдельно</h1>
+<p id="store-description">Передаётся только каталог выбранного магазина в контекст home из текущего обычного профиля Chrome. Личные аккаунты и SSO не запрашиваются.</p>
+<p>Сохранённые подключения, результаты других магазинов и расписание автообновления не изменяются. Во время общей очереди отдельное обновление недоступно.</p>
+<div class="diagnostic-actions"><button id="start">Обновить</button><button id="cancel" class="secondary" disabled>Остановить</button></div>
+<p id="message" role="status" aria-live="polite">Нажмите кнопку для отдельного обновления.</p>
+<p id="result" aria-live="polite"></p>
+<p>Квитанция передачи сама по себе не подтверждает вход в аккаунт, адрес или доступность доставки. Неизвестный исход не повторяется автоматически.</p>
+<p><a href="connect.html">Вернуться к подключениям</a></p>
+</main><script type="module" src="store-refresh.mjs"></script></body></html>

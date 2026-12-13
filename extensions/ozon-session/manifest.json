@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Shopping Session Connector",
+  "version": "0.4.0",
+  "description": "Explicit local shopping session transfer. No bundled browser.",
+  "minimum_chrome_version": "119",
+  "incognito": "split",
+  "permissions": [
+    "activeTab",
+    "cookies",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "https://*.ozon.ru/*",
+    "https://*.samokat.ru/*",
+    "https://lavka.yandex.ru/*",
+    "https://*.kuper.ru/*",
+    "https://*.lenta.com/*",
+    "https://*.perekrestok.ru/*",
+    "https://*.5ka.ru/*",
+    "https://*.magnit.ru/*",
+    "https://*.dixy.ru/*",
+    "https://*.wildberries.ru/*",
+    "https://*.lamoda.ru/*",
+    "https://*.aliexpress.ru/*"
+  ],
+  "action": {
+    "default_title": "Connect shopping session",
+    "default_popup": "popup.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src http://127.0.0.1:18765"
+  }
+}

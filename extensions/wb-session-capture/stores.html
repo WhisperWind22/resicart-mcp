@@ -1,0 +1,15 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>ResiCart — сессии магазинов</title>
+<body><p><a href="batch.html" target="_blank">Обновить все подключённые магазины</a></p><h2>Подключить магазин</h2>
+<label>Магазин <select id="store"></select></label><br>
+<label>Контекст / аккаунт <input id="store-context" value="home" maxlength="32"></label><br>
+<label>Назначение <select id="scope"><option value="catalog">Каталог</option><option value="account">Личный аккаунт</option></select></label>
+<p>Откройте выбранный магазин в инкогнито, войдите при необходимости и выберите доставку. Передаётся только сессия выбранного магазина на заранее настроенный хост MCP.</p>
+<label><input id="consent" type="checkbox">Разрешаю импорт личной сессии. Cookies могут давать полный доступ к аккаунту; это не ограниченный API-ключ.</label><br>
+<label><input id="sso" type="checkbox">Для Лавки: отдельно разрешаю Session_id/sessionid2/L/yandexuid общего домена Яндекса. Они могут давать доступ и к другим сервисам Яндекса.</label>
+<p>Импорт не включает разрешение покупать. Права корзины и заказа задаются отдельно на сервере. Возможность импорта не означает готовый адаптер магазина.</p>
+<button id="open-store">Открыть выбранный магазин в инкогнито</button><br>
+<button id="import-store">Передать сессию на хост MCP</button><p id="store-result" role="status"></p>
+<p id="store-clock" role="status"></p><button id="forget-store">Удалить локальный статус этого профиля</button>
+<p>Таймер показывает предел локального снимка, не подтверждённый срок авторизации магазина. Хранятся только временные метки, назначение и квитанция; cookies не сохраняются в storage. Удаление статуса не отзывает сессию на сервере.</p>
+<p><a href="status.html">Wildberries: таймер и импорт полного запроса через DevTools</a></p>
+<script type="module" src="stores-ui.mjs"></script></body></html>

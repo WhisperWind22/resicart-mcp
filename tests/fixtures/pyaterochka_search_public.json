@@ -1,0 +1,202 @@
+{
+  "products": [
+    {
+      "plu": 3255206,
+      "name": "Молоко Домик в деревне пастеризованное 2.5% БЗМЖ 930мл",
+      "prices": {
+        "regular": "99.99",
+        "discount": null,
+        "cpd_promo_price": "89.99"
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1164532-main/800x800.jpeg?updated_at=2026-06-09T14:58:19.371Z",
+          "https://catalog-images.x5static.net/product/2fc3ca62e63e7f233b75a71245899d79-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/d6f73800f2eb65f1c12721b6c052788e-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/f4af971e59f3d666a127851bc3e0f9a8-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 4016081,
+      "name": "Молоко Здравушка пастеризованное 2% БЗМЖ 930мл",
+      "prices": {
+        "regular": "69.99",
+        "discount": null,
+        "cpd_promo_price": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1441751-main/800x800.jpeg?updated_at=2025-04-04T06:39:11.696Z"
+        ]
+      }
+    },
+    {
+      "plu": 2173823,
+      "name": "Молоко Пискаревское пастеризованное 2.5% БЗМЖ 0.9л",
+      "prices": {
+        "regular": "79.99",
+        "discount": null,
+        "cpd_promo_price": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1161656-main/800x800.jpeg?updated_at=2026-04-27T13:06:39.877Z",
+          "https://catalog-images.x5static.net/product/f36dd1eccd4fa46449ad320cde6c1f14-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/d660976864d0b79c4648dfad3f6d831b-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 2093081,
+      "name": "Молоко Простоквашино пастеризованное 2.5% БЗМЖ 930мл",
+      "prices": {
+        "regular": "94.99",
+        "discount": null,
+        "cpd_promo_price": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1160509-main/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/31f877226b204fdd8d4ac2cabcb3f8b0-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 3448325,
+      "name": "Молоко Вологодское ультрапастеризованное 2.5% БЗМЖ 970мл",
+      "prices": {
+        "regular": "109.99",
+        "discount": null,
+        "cpd_promo_price": "94.98"
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1173016-main/800x800.jpeg?updated_at=2026-02-05T12:07:59.538Z"
+        ]
+      }
+    },
+    {
+      "plu": 2111189,
+      "name": "Молоко Красная Цена 1.5% БЗМЖ 970мл",
+      "prices": {
+        "regular": "62.99",
+        "discount": null,
+        "cpd_promo_price": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1160744-main/800x800.jpeg?updated_at=2026-05-18T07:31:47.829Z",
+          "https://catalog-images.x5static.net/product/f77be5cfa54799299b7f46f1125f30e0-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 3448326,
+      "name": "Молоко Вологодское ультрапастеризованное 3.2% БЗМЖ 970мл",
+      "prices": {
+        "regular": "114.99",
+        "discount": null,
+        "cpd_promo_price": "98.99"
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1173017-main/800x800.jpeg?updated_at=2026-02-05T12:07:22.191Z"
+        ]
+      }
+    },
+    {
+      "plu": 2085981,
+      "name": "Молоко Простоквашино отборное пастеризованное 3.4-4.5% БЗМЖ 930мл",
+      "prices": {
+        "regular": "109.99",
+        "discount": null,
+        "cpd_promo_price": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1160401-main/800x800.jpeg?updated_at=2026-09-02T15:49:05.360Z",
+          "https://catalog-images.x5static.net/product/e5cf64c4446854a34273cea4be41bb68-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/0cd59bce91b28d3d4727de2895a9919d-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/eab044fddaa173be15bae53dda544857-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 3922314,
+      "name": "Молоко ЭкоНива ультрапастеризованное 2.5% БЗМЖ 1л",
+      "prices": {
+        "regular": "109.99",
+        "discount": null,
+        "cpd_promo_price": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1194305-main/800x800.jpeg?updated_at=2026-09-18T14:28:06.832Z",
+          "https://catalog-images.x5static.net/product/c012a13c8f15f8db4b34a53113e48068-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 4307899,
+      "name": "Молоко Красное Знамя цельное пастеризованное 3.4-6% БЗМЖ 900мл",
+      "prices": {
+        "regular": "109.99",
+        "discount": null,
+        "cpd_promo_price": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1593175-main/800x800.jpeg?updated_at=2025-01-31T14:28:36.641Z"
+        ]
+      }
+    },
+    {
+      "plu": 4259100,
+      "name": "Молоко Простоквашино пастеризованное 3.2% БЗМЖ 1.4л",
+      "prices": {
+        "regular": "159.99",
+        "discount": null,
+        "cpd_promo_price": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1486420-main/800x800.jpeg?updated_at=2026-09-03T12:18:06.522Z",
+          "https://catalog-images.x5static.net/product/c394601665f353138f8abeed6c12c900-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/76f886ab720edf4de56065ca41b0bee2-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/a4a421b2b8a2a57fc3e55dc9a2159fdd-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 4307908,
+      "name": "Молоко Красное Знамя пастеризованное 2.5% БЗМЖ 900мл",
+      "prices": {
+        "regular": "92.99",
+        "discount": null,
+        "cpd_promo_price": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1581091-main/800x800.jpeg?updated_at=2026-06-04T09:46:37.710Z"
+        ]
+      }
+    },
+    {
+      "plu": 3467790,
+      "name": "Молоко Домик в деревне пастеризованное 2.5% БЗМЖ 1400мл",
+      "prices": {
+        "regular": "159.99",
+        "discount": null,
+        "cpd_promo_price": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1174321-main/800x800.jpeg?updated_at=2026-06-09T14:58:23.350Z",
+          "https://catalog-images.x5static.net/product/4b4e295cd611fa1c165059af64d96a3f-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/1f8ca6ce77490c0d0af522486e015951-additional/800x800.jpeg"
+        ]
+      }
+    }
+  ]
+}

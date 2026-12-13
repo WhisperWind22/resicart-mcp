@@ -1,0 +1,311 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {BrowserAdapter,validatePageResult} from '../extensions/resicart-browser-mcp/adapter.mjs';
+import {samePageURL,searchURL} from '../extensions/resicart-browser-mcp/schema.mjs';
+import {MCP,tools} from '../extensions/resicart-browser-mcp/protocol.mjs';
+const product='https://www.ozon.ru/product/fixture-123/';
+const page=(url,items=[{url:product,name:'Fixture cable'}])=>({page_url:url,items});
+const rpc=(name,args)=>({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}});
+function fixture(){
+ const tabs=new Map();let next=1;const calls=[];
+ const api={extension:{inIncognitoContext:false},permissions:{contains:async()=>true},tabs:{
+  create:async o=>{const t={id:next++,url:o.url,status:'complete',incognito:false};tabs.set(t.id,t);calls.push(['create',o]);return {...t};},
+  get:async id=>{if(!tabs.has(id))throw Error(`No tab with id: ${id}.`);return {...tabs.get(id)};},
+  update:async(id,o)=>{Object.assign(tabs.get(id),o);calls.push(['update',o]);return {...tabs.get(id)};}
+ },scripting:{executeScript:async o=>{calls.push(['script',o]);return [{frameId:0,result:page(tabs.get(o.target.tabId).url)}];}}};
+ return {api,tabs,calls};
+}
+async function issueGallery(a,f){
+ f.api.scripting.executeScript=async o=>[{frameId:0,documentId:'gallery-doc',result:page(f.tabs.get(o.target.tabId).url,[{url:product,name:'Fixture cable',image_urls:['https://ir.ozone.ru/a.jpg','https://ir.ozone.ru/b.jpg']}])}];
+ await a.execute('search_browser_products',{store:'ozon',query:'fixture'});
+}
+test('same SKU canonical slug and www redirect allowed; different SKU/filter rejected',()=>{
+ assert.equal(samePageURL('ozon',product,'https://ozon.ru/product/new-title-123/'),true);
+ assert.equal(samePageURL('ozon',product,'https://ozon.ru/product/new-title-124/'),false);
+ assert.equal(samePageURL('ozon',product,product+'?seller=5'),false);
+ assert.equal(samePageURL('ozon',product,'https://evil.test/product/new-title-123/'),false);
+});
+test('rating-only product names are not successful products',()=>{
+ assert.throws(()=>validatePageResult('ozon',page(product,[{url:product,name:'4,9'}]),product,1),/CATALOG_NOT_READY/);
+});
+test('bounded rich fields survive validation, arbitrary page fields never do',()=>{
+ const r=validatePageResult('ozon',page(product,[{url:product,name:'Cable',brand:'Fixture',price_source:'visible_dom',
+  description:'Public description',characteristics:[{name:'Length',value:'1m',cookie:'SECRET'}],
+  image_urls:['https://ir.ozone.ru/one.jpg','https://evil.test/private.jpg'],cookie:'SECRET',
+  rating:{value:4.9,count:30,scope:'unknown'},price_candidates:[{text:'999 ₽',source:'visible_dom'}]
+ }]),product,1);
+ assert.equal(r.items[0].brand,'Fixture');assert.equal(r.items[0].price_source,'visible_dom');
+ assert.deepEqual(r.items[0].characteristics,[{name:'Length',value:'1m'}]);
+ assert.deepEqual(r.items[0].image_urls,['https://ir.ozone.ru/one.jpg']);assert.ok(!JSON.stringify(r).includes('SECRET'));
+});
+test('a missing product reference at clock zero never authorizes navigation',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['ozon'],{clock:()=>0});
+ await assert.rejects(a.execute('get_browser_product',{store:'ozon',url:product}),/PRODUCT_REFERENCE_EXPIRED/);
+ assert.equal(f.calls.length,0);
+});
+test('status confirms a closed owned tab instead of reporting stale map membership',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['ozon']);await a.open('ozon');f.tabs.clear();
+ const r=await a.status();assert.equal(r.stores[0].tab_open,false);assert.equal(r.stores[0].state,'TAB_CLOSED');
+});
+test('comparison reads valid cards even when another reference is expired',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['ozon']);await a.execute('search_browser_products',{store:'ozon',query:'cable'});
+ const stale='https://www.ozon.ru/product/unknown-234/';
+ const r=await a.execute('compare_browser_products',{store:'ozon',urls:[stale,product]});
+ assert.equal(r.items[0].name,'Fixture cable');assert.equal(r.complete,false);assert.equal(r.requested,2);
+ assert.equal(r.all_requested_read,false);assert.deepEqual(r.errors,[{url:stale,store:'ozon',error:'PRODUCT_REFERENCE_EXPIRED',failure_stage:'product_reference'}]);
+ assert.equal(f.calls.filter(([kind,x])=>kind==='update'&&x.url===stale).length,0);
+});
+test('legacy comparison uses only separately observed Fresh references and never mixes same-SKU URLs',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['ozon','ozon_fresh']),fresh=product+'?miniapp=supermarket',freshOnly=fresh.replace('123','456');
+ for(const [id,url] of [['ozon',product],['ozon_fresh',fresh],['ozon_fresh',freshOnly]])a.refs.set(id+'|'+url,performance.now()+600000);
+ const opened=[];
+ f.api.scripting.executeScript=async({args:[{store,expectedURL}]})=>{
+  opened.push(expectedURL);const sku=expectedURL.includes('456')?'456':'123';
+  return [{frameId:0,result:{...page(expectedURL,[{url:expectedURL,name:'Fixture '+sku,...(store==='ozon_fresh'?{fresh_offer:{sku,delivery_schema:'131',purchase_capacity:2}}:{})}]),fresh_channel_verified:store==='ozon_fresh'}}];
+ };
+ const r=await a.execute('compare_products',{store:'ozon',urls:['123',fresh,'456','789']});
+ assert.deepEqual(opened,[product,fresh,freshOnly]);
+ assert.deepEqual(r.items.map(({store,sku})=>[store,sku]),[['ozon','123'],['ozon_fresh','123'],['ozon_fresh','456']]);
+ assert.equal(r.errors[0].error,'PRODUCT_REFERENCE_EXPIRED');
+});
+test('other channels cannot evict Ozon references and fresh observations outlive stale entries',()=>{
+ let now=10;const a=new BrowserAdapter(fixture().api,['ozon','ozon_fresh'],{clock:()=>now});
+ a.refs.set('ozon|'+product,200);
+ for(let i=1000;i<4000;i++)a.refs.set('ozon_fresh|'+product.replace('123',i)+'?miniapp=supermarket',i%2?100:10);
+ a.pruneProductReferences('ozon_fresh');
+ assert.equal(a.resolveProduct('ozon','123'),product);assert.equal(a.refs.size,1501);
+ now=200;a.pruneProductReferences('ozon');
+ assert.throws(()=>a.resolveProduct('ozon','123'),/PRODUCT_REFERENCE_EXPIRED/);
+});
+test('native Ozon and Fresh search prediction preserves exact query and channel',()=>{
+ const formats=[
+  ['ozon','/search/?brand_was_predicted=true&deny_category_prediction=true&from_global=true&text=milk'],
+  ['ozon','/search/?brand=123&brand_was_predicted=true&deny_category_prediction=true&from_global=true&text=milk'],
+  ['ozon_fresh','/category/frukty-i-yagody-92012000/?category_was_predicted=true&deny_category_prediction=true&miniapp=supermarket&text=milk'],
+  ['ozon_fresh','/category/supermarket-25000/protein-rex-145241765/?brand_was_predicted=true&deny_category_prediction=true&miniapp=supermarket&text=milk']
+ ];
+ for(const [id,path] of formats){
+  const source=searchURL(id,'milk'),actual='https://www.ozon.ru'+path;
+  assert.equal(samePageURL(id,source,actual),true,path);
+  for(const changed of [actual+'&seller=42',actual+'&text=milk',actual.replace('milk','bread'),actual.replace('deny_category_prediction=true','deny_category_prediction=false')])
+   assert.equal(samePageURL(id,source,changed),false,changed);
+  if(id==='ozon_fresh')assert.equal(samePageURL(id,source,actual.replace('miniapp=supermarket','miniapp=other')),false);
+ }
+});
+test('new tools are exposed with explicit partial read-only contracts',()=>{
+ for(const name of ['get_product','get_fashion_product','compare_products','compare_browser_products','get_browser_reviews','get_reviews','get_store_reviews','view_browser_product_images','view_product_images','search_grocery_products','get_browser_delivery_context','get_search_filters','browser_capabilities']){
+  assert.ok(tools.find(t=>t.name===name),name);assert.equal(tools.find(t=>t.name===name).annotations.readOnlyHint,true);
+ }
+});
+test('array schemas reject empty, oversized, wrong-type or extra arguments before adapter',async()=>{
+ let calls=0;const m=new MCP({execute:async()=>{calls++;return {};}});
+ for(const args of [{store:'ozon',urls:[]},{store:'ozon',urls:[5]},{store:'ozon',urls:Array(11).fill(product)},{store:'ozon',urls:[product],foo:true}])assert.equal((await m.handle(rpc('compare_browser_products',args))).error.code,-32602);
+ assert.equal(calls,0);
+ const out=await m.handle(rpc('compare_browser_products',{store:'ozon',urls:[product]}));assert.equal(out.result.isError,false);assert.equal(calls,1);
+});
+test('unknown legacy filters still fail rather than being silently dropped',async()=>{
+ const m=new MCP({execute:async()=>{throw Error('must not call');}});
+ for(const args of [{query:'milk',sort:'popular'},{query:'milk',page:2},{query:'milk',delivery_address:'Fixture house'}])assert.equal((await m.handle(rpc('search_products',args))).error.code,-32602);
+});
+
+test('canonical PDP redirect returns the same SKU, not a PAGE_CHANGED false positive',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['ozon']);await a.execute('search_browser_products',{store:'ozon',query:'cable'});
+ const update=f.api.tabs.update;f.api.tabs.update=async(id,o)=>{await update(id,o);f.tabs.get(id).url='https://ozon.ru/product/canonical-123/';return {...f.tabs.get(id)};};
+ f.api.scripting.executeScript=async o=>{const url=f.tabs.get(o.target.tabId).url;return [{frameId:0,result:page(url,[{url,name:'Canonical cable'}])}];};
+ const r=await a.execute('get_browser_product',{store:'ozon',url:product});assert.equal(r.items[0].sku,'123');assert.equal(r.items[0].name,'Canonical cable');
+});
+test('a redirect to another SKU is never read or registered',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['ozon']);await a.execute('search_browser_products',{store:'ozon',query:'cable'});
+ const update=f.api.tabs.update;let reads=0;f.api.tabs.update=async(id,o)=>{await update(id,o);f.tabs.get(id).url='https://www.ozon.ru/product/other-124/';return {...f.tabs.get(id)};};f.api.scripting.executeScript=async()=>{reads++;};
+ await assert.rejects(a.execute('get_browser_product',{store:'ozon',url:product}),/PAGE_CHANGED/);assert.equal(reads,0);
+});
+test('newest canonical reference wins over older alias with no gallery',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['ozon'],{clock:()=>100});
+ a.refs.set('ozon|'+product,200);const canonical='https://ozon.ru/product/canonical-123/';a.refs.set('ozon|'+canonical,300);
+ assert.equal(a.resolveProduct('ozon','123'),canonical);
+});
+test('partial comparison finishes with partial status and per-item diagnostics',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['ozon']);const other='https://www.ozon.ru/product/other-234/';
+ a.refs.set('ozon|'+product,Infinity);a.refs.set('ozon|'+other,Infinity); // Invalid infinities must not grant references.
+ assert.equal((await a.execute('compare_browser_products',{store:'ozon',urls:[product]})).errors[0].error,'PRODUCT_REFERENCE_EXPIRED');
+ a.refs.set('ozon|'+product,performance.now()+600000);a.refs.set('ozon|'+other,performance.now()+600000);
+ f.api.scripting.executeScript=async o=>{const url=f.tabs.get(o.target.tabId).url;return [{frameId:0,result:url===product?{error:'PAGE_CHANGED'}:page(url,[{url,name:'Other cable'}])}];};
+ const r=await a.execute('compare_browser_products',{store:'ozon',urls:[product,other]});assert.equal(r.errors.length,1);assert.equal(r.items.length,1);assert.equal(r.errors[0].failure_stage,'result_validation');assert.equal((await a.status()).stores[0].state,'PARTIAL_READ');
+});
+test('comparison stops immediately on cancellation or challenge',async()=>{
+ for(const reason of ['cancel','challenge']){
+  const f=fixture(),a=new BrowserAdapter(f.api,['ozon']),controller=new AbortController();let reads=0;
+  for(const p of [product,'https://www.ozon.ru/product/other-234/'])a.refs.set('ozon|'+p,performance.now()+600000);
+  f.api.scripting.executeScript=async o=>{reads++;if(reason==='cancel')controller.abort();return [{frameId:0,result:{error:'CHALLENGE_REQUIRED'}}];};
+  await assert.rejects(a.execute('compare_browser_products',{store:'ozon',urls:[product,'https://www.ozon.ru/product/other-234/']},{signal:controller.signal}),reason==='cancel'?/STOPPED/:/CHALLENGE_REQUIRED/);assert.equal(reads,1);
+ }
+});
+test('two concurrent operations cannot interleave the owned tab',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['ozon']);let release;let entered;
+ const ready=new Promise(r=>entered=r);f.api.scripting.executeScript=async o=>{entered();await new Promise(r=>release=r);return [{frameId:0,result:page(f.tabs.get(o.target.tabId).url)}];};
+ const first=a.execute('search_browser_products',{store:'ozon',query:'a'});await ready;
+ await assert.rejects(a.execute('search_browser_products',{store:'ozon',query:'b'}),/BROWSER_REQUEST_FAILED/);release();await first;
+});
+test('gallery transfers multiple observed photos without cookies or redirects',async()=>{
+ const f=fixture();let requests=[];const a=new BrowserAdapter(f.api,['ozon'],{imageFetcher:async(url,options)=>{requests.push({url,options});return new Response(new Uint8Array([255,216,255,0]),{headers:{'content-type':'image/jpeg'}});}});
+ await issueGallery(a,f);
+ const r=await a.execute('view_browser_product_images',{store:'ozon',url:product,limit:2});assert.equal(r.images.length,2);assert.equal(r.metadata.returned,2);
+ for(const {options} of requests){assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');}
+});
+test('revoked CDN permission stops a gallery before another image request',async()=>{
+ const f=fixture();let requests=0,allowed=true;f.api.permissions.contains=async p=>p.origins.some(x=>x.includes('ozone.ru'))?allowed:true;
+ const a=new BrowserAdapter(f.api,['ozon'],{imageFetcher:async()=>{requests++;allowed=false;return new Response(new Uint8Array([255,216,255,0]),{headers:{'content-type':'image/jpeg'}});}});
+ await issueGallery(a,f);
+ await assert.rejects(a.execute('view_browser_product_images',{store:'ozon',url:product,limit:2}),/IMAGE_PERMISSION_REQUIRED/);assert.equal(requests,1);
+});
+test('reviews retain unknown variant scope and strip unexpected nested fields',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['ozon']);a.refs.set('ozon|'+product,performance.now()+600000);
+ f.api.scripting.executeScript=async o=>[{frameId:0,result:{page_url:f.tabs.get(o.target.tabId).url,product_url:product,reviews:[{review_id:'r1',text:'Fine',rating:5,scope:'sku',purchase_verified:true,cookie:'SECRET',image_urls:['https://evil.test/a.jpg']}]}}];
+ const r=await a.execute('get_browser_reviews',{store:'ozon',url:product});assert.equal(r.reviews[0].scope,'unknown');assert.equal(r.reviews[0].purchase_verified,false);assert.ok(!JSON.stringify(r).includes('SECRET'));assert.deepEqual(r.reviews[0].image_urls,[]);
+});
+test('missing reviews and fabricated product association fail instead of empty success',async()=>{
+ for(const payload of [{error:'REVIEWS_NOT_OBSERVED'},{product_url:'https://www.ozon.ru/product/other-234/',reviews:[{text:'Other item'}]}]){
+  const f=fixture(),a=new BrowserAdapter(f.api,['ozon']);a.refs.set('ozon|'+product,performance.now()+600000);
+  f.api.scripting.executeScript=async o=>[{frameId:0,result:{page_url:f.tabs.get(o.target.tabId).url,...payload}}];
+  await assert.rejects(a.execute('get_browser_reviews',{store:'ozon',url:product}),/REVIEWS_NOT_OBSERVED|PAGE_CHANGED/);
+ }
+});
+test('delivery label on a product page stays an unverified observation',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['ozon']);await a.open('ozon');f.tabs.get(1).url=product;
+ f.api.scripting.executeScript=async()=>[{frameId:0,result:{page_url:product,delivery:{label:'Fixture house',address_verified:true,token:'SECRET'}}}];
+ const r=await a.execute('get_browser_delivery_context',{store:'ozon'});assert.equal(r.selection_verified,false);assert.equal(r.delivery.address_verified,false);assert.ok(!JSON.stringify(r).includes('SECRET'));
+});
+test('filter discovery makes one catalog request and reads bounded visible controls',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['ozon']);let kinds=[];
+ f.api.scripting.executeScript=async o=>{const {kind}=o.args[0];kinds.push(kind);const url=f.tabs.get(o.target.tabId).url;
+ return [{frameId:0,result:kind==='filters'?{page_url:url,filters:[{label:'Brand',options:[{label:'Fixture',value:'10',field:'brand',selected:true,secret:'SECRET'}]}]}:page(url)}];};
+ const r=await a.execute('get_browser_search_filters',{store:'ozon',query:'cable'});assert.deepEqual(kinds,['catalog','filters']);assert.equal(r.apply_supported,false);assert.ok(!JSON.stringify(r).includes('SECRET'));
+});
+test('new aliases forward only explicitly supported arguments',async()=>{
+ const calls=[];const m=new MCP({execute:async(name,args)=>{calls.push({name,args});return {complete:false};}});
+ for(const [name,args,method,expected] of [
+  ['get_product',{product:'123'},'get_browser_product',{store:'ozon',url:'123'}],
+  ['get_fashion_product',{store:'wildberries',product:'123'},'get_browser_product',{store:'wildberries',url:'123'}],
+  ['get_reviews',{product:'123',limit:2},'get_browser_reviews',{store:'ozon',url:'123',limit:2}],
+  ['compare_products',{products:['123']},'compare_products',{store:'ozon',urls:['123']}],
+  ['search_grocery_products',{store:'lavka',query:'milk'},'search_browser_products',{store:'lavka',query:'milk'}],
+ ]){const r=await m.handle(rpc(name,args));assert.equal(r.result.isError,false);assert.deepEqual(calls.at(-1),{name:method,args:expected});}
+ for(const [name,args] of [['get_product',{product:'123',include_variants:true}],['get_reviews',{product:'123',scope:'sku'}],['search_grocery_products',{store:'samokat',query:'milk'}]])assert.equal((await m.handle(rpc(name,args))).error.code,-32602);
+});
+test('public errors never include the merchant exception or URLs',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['ozon']),m=new MCP(a);f.api.scripting.executeScript=async()=>{throw Error('cookie=SECRET https://private.test/?token=SECRET');};
+ const r=await m.handle(rpc('search_products',{query:'milk'}));assert.equal(r.result.isError,true);assert.equal(r.result.structuredContent.failure_stage,'dom_read');assert.ok(!JSON.stringify(r).includes('SECRET'));
+});
+test('Lavka search binds query and requires changed catalog links before registering refs',async()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['lavka'],{sleep:async()=>{}});let reads=0;
+ f.api.scripting.executeScript=async o=>{const {expectedURL,query}=o.args[0];
+  if(o.func.name==='setLavkaQuery'){f.tabs.get(o.target.tabId).url='https://lavka.yandex.ru/search?text='+encodeURIComponent(query);return [{frameId:0,result:{page_url:expectedURL,query,changed:true,before_signature:'old'}}];}
+  reads++;return [{frameId:0,result:{page_url:expectedURL,search_query:'milk',catalog_signature:reads===1?'old':'new',items:[{url:'https://lavka.yandex.ru/good/fixture-milk',name:'Milk'}]}}];};
+ const r=await a.execute('search_browser_products',{store:'lavka',query:'milk'});assert.equal(reads,2);assert.equal(r.search_query,'milk');assert.equal(r.format_verified,false);
+});
+test('Lavka stale catalog and wrong query cannot pass on an explicit retry',async()=>{
+ for(const mode of ['stale','wrong_query']){
+  const f=fixture(),a=new BrowserAdapter(f.api,['lavka'],{sleep:async()=>{}});let reads=0;
+  f.api.scripting.executeScript=async o=>{const {expectedURL,query}=o.args[0];
+   if(o.func.name==='setLavkaQuery'){f.tabs.get(o.target.tabId).url='https://lavka.yandex.ru/search?text='+encodeURIComponent(query);return [{frameId:0,result:{page_url:expectedURL,query,changed:reads===0,before_signature:'old'}}];}
+   reads++;return [{frameId:0,result:{page_url:expectedURL,search_query:mode==='wrong_query'?'old query':'milk',catalog_signature:'old',items:[{url:'https://lavka.yandex.ru/good/stale',name:'Stale milk'}]}}];};
+  for(let attempt=0;attempt<2;attempt++)await assert.rejects(a.execute('search_browser_products',{store:'lavka',query:'milk'}),/SEARCH_QUERY_UNVERIFIED/);
+  assert.equal(a.refs.size,0);assert.ok(reads<=48);
+ }
+});
+
+test('gallery keeps encoded images below the tunnel response budget',async()=>{
+ const f=fixture();const bytes=new Uint8Array(400*1024);bytes.set([255,216,255]);
+ const a=new BrowserAdapter(f.api,['ozon'],{imageFetcher:async()=>new Response(bytes,{headers:{'content-type':'image/jpeg'}})});
+ await issueGallery(a,f);
+ const r=await a.execute('view_browser_product_images',{store:'ozon',url:product,limit:2});
+ assert.equal(r.images.length,1);assert.equal(r.metadata.errors[0].error,'IMAGE_BATCH_LIMIT');
+ assert.ok(new TextEncoder().encode(JSON.stringify({content:[...r.images,{type:'text',text:JSON.stringify(r.metadata)}],structuredContent:r.metadata})).length<1024*1024);
+});
+
+test('release version matches manifest and schemas remain uniquely named',async()=>{
+ const {readFile}=await import('node:fs/promises');const {VERSION}=await import('../extensions/resicart-browser-mcp/schema.mjs');
+ const manifest=JSON.parse(await readFile(new URL('../extensions/resicart-browser-mcp/manifest.json',import.meta.url),'utf8'));
+ assert.equal(manifest.version,VERSION);assert.equal(new Set(tools.map(x=>x.name)).size,tools.length);
+});
+
+test('MCP gallery aliases return image content blocks, not base64 embedded in text',async()=>{
+ const fake={execute:async()=>({images:[{type:'image',mimeType:'image/jpeg',data:'fixture-base64'}],metadata:{returned:1,complete:false}})};
+ const m=new MCP(fake);
+ for(const [name,args] of [['view_browser_product_images',{store:'ozon',url:product}],['view_product_images',{product:'123'}],['view_grocery_product_images',{store:'lavka',product:'https://lavka.yandex.ru/good/milk'}]]){
+  const r=await m.handle(rpc(name,args));assert.equal(r.result.content[0].type,'image');assert.equal(r.result.structuredContent.returned,1);assert.ok(!r.result.content.at(-1).text.includes('fixture-base64'));
+ }
+});
+test('capabilities never claim complete server parity or live shop verification',async()=>{
+ const r=await new MCP({}).handle(rpc('browser_capabilities',{}));
+ assert.equal(r.result.structuredContent.ordinary_catalog_requires_address,false);
+ assert.match(r.result.structuredContent.implemented.ozon_fresh,/native supermarket/);
+ assert.match(r.result.structuredContent.implemented.address_selection,/Ozon.*Lavka/);
+ for(const name of ['address_validation','filter_application','review_pagination'])assert.ok(r.result.structuredContent.unsupported.includes(name));
+});
+test('Lavka accepts slash canonicalization of the same bare search route only',()=>{
+ assert.equal(samePageURL('lavka','https://lavka.yandex.ru/search','https://lavka.yandex.ru/search/'),true);
+ assert.equal(samePageURL('lavka','https://lavka.yandex.ru/search','https://lavka.yandex.ru/search/?query=other'),false);
+});
+test('observed Lavka route identity resolves only a fresh issued product reference',()=>{
+ const f=fixture(),a=new BrowserAdapter(f.api,['lavka']);const url='https://lavka.yandex.ru/good/milk';a.refs.set('lavka|'+url,performance.now()+600000);
+ assert.equal(a.resolveProduct('lavka','/good/milk'),url);
+ assert.throws(()=>a.resolveProduct('lavka','/supermarket/good/milk'),/PRODUCT_REFERENCE_EXPIRED/);
+});
+
+test('Lavka starts from the observed root and accepts only its query-bound search navigation',async()=>{
+ for(const timing of ['sync','async']){
+  const f=fixture();let advance=0,querySet=false,reads=0;
+  const destination='https://lavka.yandex.ru/search?text=milk';
+  const a=new BrowserAdapter(f.api,['lavka'],{clock:()=>advance,sleep:async ms=>{advance+=ms;if(querySet)f.tabs.get(1).url=destination;}});
+  const create=f.api.tabs.create;f.api.tabs.create=async o=>{assert.equal(o.url,'https://lavka.yandex.ru/');return create(o);};
+  f.api.scripting.executeScript=async o=>{
+   if(o.func.name==='setLavkaQuery'){
+    querySet=true;if(timing==='sync')f.tabs.get(1).url=destination;
+    return [{frameId:0,result:{page_url:timing==='sync'?destination:o.args[0].expectedURL,query:'milk',changed:true,before_signature:'old'}}];
+   }
+   reads++;assert.equal(f.tabs.get(1).url,destination);
+   return [{frameId:0,result:{page_url:destination,search_query:'milk',catalog_signature:'new',items:[{url:'https://lavka.yandex.ru/good/milk',name:'Milk'}]}}];
+  };
+  const r=await a.execute('search_browser_products',{store:'lavka',query:'milk'});assert.equal(r.items.length,1);assert.equal(reads,1);assert.ok(advance<15000);
+ }
+});
+test('Lavka query navigation rejects foreign routes, queries, duplicates and parameters without reading products',async()=>{
+ for(const destination of ['https://lavka.yandex.ru/search?text=other','https://lavka.yandex.ru/search?text=milk&text=milk','https://lavka.yandex.ru/search?text=milk&filter=1','https://lavka.yandex.ru/cart?text=milk','https://evil.test/search?text=milk']){
+  const f=fixture(),a=new BrowserAdapter(f.api,['lavka']);let reads=0;
+  f.api.scripting.executeScript=async o=>{
+   if(o.func.name==='setLavkaQuery'){f.tabs.get(1).url=destination;return [{frameId:0,result:{page_url:destination,query:'milk',changed:true,before_signature:'old'}}];}
+   reads++;throw Error('must not read foreign query');
+  };
+  await assert.rejects(a.execute('search_browser_products',{store:'lavka',query:'milk'}),/PAGE_CHANGED|WRONG_PAGE|SEARCH_QUERY_UNVERIFIED/);assert.equal(reads,0);assert.equal(a.refs.size,0);
+ }
+});
+test('Lavka query navigation waits for pending documents but never reads pending or stale content',async()=>{
+ const f=fixture();let now=0,reads=0;
+ const a=new BrowserAdapter(f.api,['lavka'],{clock:()=>now,sleep:async ms=>now+=ms});
+ f.api.scripting.executeScript=async o=>{
+  if(o.func.name==='setLavkaQuery'){Object.assign(f.tabs.get(1),{pendingUrl:'https://lavka.yandex.ru/search?text=milk',status:'loading'});return [{frameId:0,result:{page_url:o.args[0].expectedURL,query:'milk',changed:true,before_signature:'old'}}];}
+  reads++;throw Error('pending DOM must never be read');
+ };
+ await assert.rejects(a.execute('search_browser_products',{store:'lavka',query:'milk'}),/BROWSER_TIMEOUT/);assert.equal(reads,0);assert.equal(a.refs.size,0);assert.ok(now<=15000);
+});
+test('Lavka cancellation during query navigation never registers product references',async()=>{
+ const f=fixture(),stop=new AbortController();let reads=0;
+ const a=new BrowserAdapter(f.api,['lavka'],{sleep:async()=>stop.abort()});
+ f.api.scripting.executeScript=async o=>{
+  if(o.func.name==='setLavkaQuery')return [{frameId:0,result:{page_url:o.args[0].expectedURL,query:'milk',changed:true,before_signature:'old'}}];
+  reads++;throw Error('cancelled query must not be read');
+ };
+ await assert.rejects(a.execute('search_browser_products',{store:'lavka',query:'milk'},{signal:stop.signal}),/STOPPED/);
+ assert.equal(reads,0);assert.equal(a.refs.size,0);assert.equal(a.busy,false);
+});
+test('delivery projection preserves only an observed negative selection state and never promotes a label',async()=>{
+ for(const selection_state of ['not_selected','selected',undefined,{token:'SECRET'}]){
+  const f=fixture(),a=new BrowserAdapter(f.api,['ozon']);await a.open('ozon');f.tabs.get(1).url=product;
+  f.api.scripting.executeScript=async()=>[{frameId:0,result:{page_url:product,delivery:{label:'Тестовый город · Укажите адрес',selection_state,selection_verified:true,address_verified:true,courier_mode_verified:true,stock_verified:true,token:'SECRET'}}}];
+  const r=await a.execute('get_browser_delivery_context',{store:'ozon'});
+  assert.equal(r.delivery.selection_state,selection_state==='not_selected'?'not_selected':'unknown');
+  for(const key of ['selection_verified','address_verified','courier_mode_verified','stock_verified'])assert.equal(r.delivery[key],false);
+  assert.equal(r.selection_verified,false);assert.equal(r.page_address_verified,false);assert.ok(!JSON.stringify(r).includes('SECRET'));
+ }
+});

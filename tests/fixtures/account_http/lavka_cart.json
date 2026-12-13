@@ -1,0 +1,24 @@
+{
+  "cartId": "cart-fixture",
+  "cartVersion": 3,
+  "orderFlowVersion": "grocery_flow_v1",
+  "items": [
+    {
+      "id": "sku1",
+      "title": "Example milk",
+      "quantity": "1",
+      "price": "100.00",
+      "isUnavailableOnDepot": false
+    }
+  ],
+  "totalPriceValue": "150.00",
+  "availableForCheckout": true,
+  "paymentMethod": {
+    "id": "card-fixture",
+    "type": "card"
+  },
+  "orderConditions": {
+    "deliveryCost": "50.00",
+    "eta": "20–30 min"
+  }
+}

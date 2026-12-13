@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ResiCart — сбор логов</title><link rel="stylesheet" href="oneclick.css"></head>
+<body><main class="dashboard">
+<header class="brand"><strong>ResiCart</strong><span class="version">0.13.0</span></header>
+<h1>Диагностические логи</h1>
+<p>Единый JSON: последние события расширения, локального helper и хоста MCP. Для перенаправлений — HTTP-код, безопасные части маршрута, номер перехода и решение клиента; для cooldown — причина и длительность.</p>
+<p id="collect-status" class="notice" role="status" aria-live="polite">Подготовка сбора…</p>
+<section id="diagnostic-sources" aria-label="Доступность источников"></section>
+<div class="diagnostic-actions"><button class="secondary" id="collect-again">Повторить сбор</button><a id="download-bundle" hidden>Скачать файл диагностики</a></div>
+<p>Скачивание запускается автоматически. Если браузер его не начал, используйте ссылку выше. Файл можно приложить к сообщению для диагностики; расширение само его никуда не отправляет.</p>
+<details class="settings"><summary>Состав и ограничения</summary>
+<p>До 100 событий импорта расширения и до 200 последних событий каждого серверного источника. На диске сохраняются до 500 событий в ограниченном журнале. В файле отмечены отсутствие записей, ошибки чтения и усечение.</p>
+<p>Новые серверные события записываются только после обновления и перезапуска MCP. Старые события, которые ранее не логировались, восстановить нельзя. Сбор не сбрасывает cooldown, не перезапускает службы и не запрашивает магазины.</p>
+<p>Cookies, токены, содержимое запросов/ответов, значения query/fragment, динамические сегменты путей, адреса доставки, история заказов и сырые системные журналы не включаются. Неизвестные домены и сегменты маршрута скрываются.</p>
+</details><p><a href="connect.html">Вернуться к подключениям</a></p>
+</main><script type="module" src="diagnostics-ui.mjs"></script></body></html>

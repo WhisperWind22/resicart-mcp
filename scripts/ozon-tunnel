@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Foreground tunnel, outside the untrusted parser container.
+set -euo pipefail
+umask 077
+fail() { printf 'ozon-tunnel: %s\n' "$*" >&2; exit 2; }
+if [[ "${1:-}" == '--help' ]]; then
+  printf '%s\n' 'Usage: ozon-tunnel' \
+    'Run the previously initialized ozon profile. Key: ~/.config/ozon-tunnel/runtime-key.'
+  exit 0
+fi
+[[ $# == 0 ]] || fail 'Unexpected arguments.'
+[[ "$(id -u)" != 0 ]] || fail 'Run as the same non-root user that owns the Podman image.'
+export PATH="$HOME/.local/bin:$PATH"
+command -v tunnel-client >/dev/null || fail 'Install the official Linux tunnel-client binary first.'
+key_file="${XDG_CONFIG_HOME:-$HOME/.config}/ozon-tunnel/runtime-key"
+[[ "$key_file" == /* ]] || fail 'Config paths must be absolute.'
+parent="$key_file"
+while [[ "$parent" != / ]]; do
+  [[ ! -L "$parent" ]] || fail 'Symlink components are not allowed in the runtime-key path.'
+  parent="${parent%/*}"
+  [[ -n "$parent" ]] || parent=/
+done
+[[ -f "$key_file" && ! -L "$key_file" ]] || fail 'Missing regular runtime-key file.'
+[[ "$(stat -c '%u' -- "$key_file")" == "$(id -u)" ]] || fail 'Key must belong to the current user.'
+perm="$(stat -c '%a' -- "$key_file")"
+(( (8#$perm & 077) == 0 )) || fail 'chmod 600 the runtime-key file.'
+CONTROL_PLANE_API_KEY="$(cat -- "$key_file")"
+[[ -n "$CONTROL_PLANE_API_KEY" && "$CONTROL_PLANE_API_KEY" != *[[:space:]]* ]] || fail 'Invalid empty/multiline key.'
+export CONTROL_PLANE_API_KEY
+unset OPENAI_ADMIN_KEY OPENAI_API_KEY CF_ACCESS_CLIENT_SECRET TUNNEL_TOKEN
+# Port 0 requests an ephemeral LOOPBACK health/UI listener, not an internet port.
+exec tunnel-client run --profile ozon --health.listen-addr 127.0.0.1:0

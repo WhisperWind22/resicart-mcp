@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Dixy guest session expiry locally every five minutes
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=5min
+AccuracySec=1s
+Unit=localcart-dixy-refresh.service
+
+[Install]
+WantedBy=timers.target

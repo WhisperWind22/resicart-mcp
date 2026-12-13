@@ -1,0 +1,25 @@
+{
+  "fixture_kind": "synthetic_protocol_shape",
+  "live_capture": false,
+  "contains_personal_data": false,
+  "basis": "PR6 test_account_adapters.py and reviewed buyer implementations; values are fictional",
+  "sources": {
+    "ozon": "https://github.com/Alexander-Zhukov/ozon-mcp/tree/main/src/ozon_mcp",
+    "lavka": "https://github.com/Dudude-bit/yandex-lavka-mcp/blob/8ff40f5830daa9b7778912ddb364571992d905e8/src/yandex_lavka_mcp/client.py"
+  },
+  "not_covered": {
+    "wildberries": "No verified buyer-account HTTP contract; normalized mock only",
+    "lamoda": "No verified buyer-account HTTP contract; normalized mock only"
+  },
+  "files": [
+    "lavka_cart.json",
+    "lavka_config.json",
+    "lavka_geo.json",
+    "lavka_history.json",
+    "lavka_order.json",
+    "lavka_service.json",
+    "ozon_cart.json",
+    "ozon_history.json",
+    "ozon_order.json"
+  ]
+}

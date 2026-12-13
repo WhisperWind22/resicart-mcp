@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+exec /usr/bin/systemd-run --quiet --pipe --wait --collect \
+  --property=User=localcart \
+  --property=Group=localcart \
+  --property=PartOf=localcart-openai-tunnel.service \
+  --property=WorkingDirectory=/opt/localcart/app \
+  --property=IPAddressDeny=any \
+  --property=IPAddressAllow=127.0.0.1/32 \
+  --property=NoNewPrivileges=yes \
+  --property=ProtectSystem=strict \
+  --property=ProtectHome=yes \
+  --property=PrivateTmp=yes \
+  --property=PrivateDevices=yes \
+  --property=RestrictSUIDSGID=yes \
+  --property=LockPersonality=yes \
+  --property=RestrictAddressFamilies='AF_UNIX AF_INET AF_INET6' \
+  --property=ReadWritePaths=/srv/localcart/config/ozon-mcp/address-state \
+  --property=ReadWritePaths=/srv/localcart/config/ozon-mcp/diagnostics \
+  --property=ReadWritePaths=-/srv/localcart/config/ozon-mcp/private-traces \
+  --property=ReadWritePaths=/srv/localcart/state \
+  --property=UMask=0077 \
+  --property=MemoryMax=512M \
+  --property=TasksMax=80 \
+  --setenv=HOME=/srv/localcart \
+  --setenv=XDG_CACHE_HOME=/srv/localcart/state \
+  --setenv=XDG_STATE_HOME=/srv/localcart/state \
+  --setenv=XDG_CONFIG_HOME=/srv/localcart/config \
+  --setenv=LOCALCART_ACCOUNT_LOCK_ROOT=/srv/localcart/state/account-session-locks \
+  --setenv=PYTHONPATH=/opt/localcart/app/src \
+  --setenv=LOCALCART_PROXY=socks5h://127.0.0.1:19633 \
+  /opt/localcart/venv/bin/python /opt/localcart/app/scripts/localcart-native.py shopping

@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "ozon": {
+      "command": "/usr/bin/ssh",
+      "args": [
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ClearAllForwardings=yes",
+        "YOUR_WSL_HOST",
+        "/usr/bin/env",
+        "OZON_INSTANCE=claude",
+        "/home/YOUR_LINUX_USER/.local/bin/ozon-mcp-http"
+      ]
+    }
+  }
+}

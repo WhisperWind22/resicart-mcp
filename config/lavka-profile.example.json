@@ -1,0 +1,8 @@
+{
+  "catalog_pages": [
+    "https://lavka.yandex.ru/catalog/grocery"
+  ],
+  "expected_location": "",
+  "location_selector": null,
+  "price_unit": "rub"
+}

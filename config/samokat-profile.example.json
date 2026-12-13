@@ -1,0 +1,11 @@
+{
+  "catalog_pages": [
+    "https://samokat.ru/category/gotovaya-eda-sladkoe-k-chayu/"
+  ],
+  "expected_location": "",
+  "location_selector": {
+    "attribute": "data-qa-id",
+    "value": "address_button_description_text"
+  },
+  "price_unit": "rub"
+}

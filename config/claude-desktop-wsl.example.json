@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "ozon": {
+      "command": "C:\\Windows\\System32\\wsl.exe",
+      "args": [
+        "--distribution",
+        "Ubuntu-24.04",
+        "--user",
+        "YOUR_LINUX_USER",
+        "--exec",
+        "/usr/bin/env",
+        "OZON_INSTANCE=claude",
+        "/home/YOUR_LINUX_USER/.local/bin/ozon-mcp-http"
+      ]
+    }
+  }
+}

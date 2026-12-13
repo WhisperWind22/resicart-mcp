@@ -1,0 +1,9 @@
+[Unit]
+Description=Observe fresh Ozon session imports for explicit courier restoration
+
+[Path]
+PathChanged=/srv/localcart/config/ozon-mcp/ozon-cookies.json
+Unit=localcart-courier-keeper.service
+
+[Install]
+WantedBy=multi-user.target

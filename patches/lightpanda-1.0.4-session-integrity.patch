@@ -1,0 +1,124 @@
+diff --git a/src/browser/webapi/storage/Cookie.zig b/src/browser/webapi/storage/Cookie.zig
+index 9110e39..c25c7ab 100644
+--- a/src/browser/webapi/storage/Cookie.zig
++++ b/src/browser/webapi/storage/Cookie.zig
+@@ -146,6 +146,12 @@ pub fn parse(allocator: Allocator, url: [:0]const u8, str: []const u8) !Cookie {
+         const sep = std.mem.findScalarPos(u8, attribute, 0, '=') orelse attribute.len;
+         const key_string = trim(attribute[0..sep]);
+
++        // CHIPS is not implemented: never silently turn a partitioned cookie
++        // into an unpartitioned credential, including document.cookie writes.
++        if (std.ascii.eqlIgnoreCase(key_string, "partitioned")) {
++            return error.UnsupportedPartitionedCookie;
++        }
++
+         if (key_string.len > scrap.len) {
+             // not valid, ignore
+             continue;
+@@ -2215,3 +2221,9 @@ test "Cookie: parse rejects URL with empty host" {
+     try testing.expectError(error.InvalidDomain, Cookie.parse(testing.allocator, "http:///path", "name=value"));
+     try testing.expectError(error.InvalidDomain, Cookie.parse(testing.allocator, "http://", "name=value"));
+ }
++
++test "Cookie: reject unsupported Partitioned instead of removing its scope" {
++    try expectError(error.UnsupportedPartitionedCookie, "https://lightpanda.io/", "sid=one; Secure; Partitioned");
++    try expectError(error.UnsupportedPartitionedCookie, "https://lightpanda.io/", "sid=one; pArTiTiOnEd; Secure");
++    try expectError(error.UnsupportedPartitionedCookie, "https://lightpanda.io/", "sid=; Max-Age=0; Secure; Partitioned");
++}
+diff --git a/src/browser/webapi/storage/CookieStore.zig b/src/browser/webapi/storage/CookieStore.zig
+index feb40ad..0aa785e 100644
+--- a/src/browser/webapi/storage/CookieStore.zig
++++ b/src/browser/webapi/storage/CookieStore.zig
+@@ -393,6 +393,8 @@ fn matchCookies(
+ }
+
+ fn storeCookie(exec: *const Execution, init_: CookieInit, is_delete: bool) !void {
++    // The jar has no CHIPS support; refusing is safer than erasing the scope.
++    if (init_.partitioned) return error.UnsupportedPartitionedCookie;
+     const session = exec.session;
+     const url = exec.url.*;
+
+@@ -652,3 +654,18 @@ test "CookieStore: cross-site frame" {
+         try testing.expectEqual("set_none", items[0].name.str());
+     }
+ }
++
++test "CookieStore: reject partitioned writes and deletes before jar mutation" {
++    defer testing.test_session.closeAllPages();
++    const frame = try testing.createFrame();
++    frame.url = "https://lightpanda.io/";
++    const exec = &frame.js.execution;
++    const jar = &frame._session.cookie_jar;
++    defer jar.clearRetainingCapacity();
++    try jar.populateFromResponse(frame.url, "sid=original; Secure; Path=/");
++    try std.testing.expectError(error.UnsupportedPartitionedCookie, storeCookie(exec, .{ .name = "sid", .value = "changed", .partitioned = true }, false));
++    try std.testing.expectError(error.UnsupportedPartitionedCookie, storeCookie(exec, .{ .name = "sid", .value = "", .partitioned = true, .expires = 0 }, true));
++    try testing.expectEqual(1, jar.len);
++    var it = jar.iterator();
++    try testing.expectEqual("original", it.next().?.value);
++}
+diff --git a/src/server/cdp/domains/network.zig b/src/server/cdp/domains/network.zig
+index c9058b3..a26c66a 100644
+--- a/src/server/cdp/domains/network.zig
++++ b/src/server/cdp/domains/network.zig
+@@ -658,7 +658,8 @@ pub const RequestWriter = struct {
+             }
+             if (try transfer.getCookieString(transfer.arena.allocator())) |cookies| {
+                 try jws.objectField("Cookie");
+-                try jws.write(cookies[0 .. cookies.len - 1]);
++                // getCookieString returns a sentinel slice whose length already excludes NUL.
++                try jws.write(cookies);
+             }
+             try jws.endObject();
+         }
+@@ -1972,3 +1973,19 @@ test "cdp.Network: worker requests emit network events" {
+         .request = .{ .url = api_url },
+     }, .{ .session_id = "SID-NW" });
+ }
++
++test "cdp.Network: cookie request header retains its final byte" {
++    var ctx = try testing.context();
++    defer ctx.deinit();
++    const bc = try ctx.loadBrowserContext(.{ .id = "BID-COOKIE-LAST", .session_id = "SID-COOKIE-LAST" });
++    try bc.session.cookie_jar.populateFromResponse("http://127.0.0.1:9582/", "fixture_first=one; Path=/");
++    try bc.session.cookie_jar.populateFromResponse("http://127.0.0.1:9582/", "fixture_last=x; Path=/");
++    try ctx.processMessage(.{ .id = 1, .method = "Network.enable" });
++    try ctx.expectSentResult(null, .{ .id = 1 });
++    const page = try bc.session.createPage();
++    try page.navigate("http://127.0.0.1:9582/empty.html", .{});
++    try testing.waitForPage(bc);
++    try ctx.expectSentEvent("Network.requestWillBeSent", .{
++        .request = .{ .headers = .{ .Cookie = "fixture_first=one; fixture_last=x" } },
++    }, .{ .session_id = "SID-COOKIE-LAST" });
++}
+diff --git a/src/server/cdp/domains/storage.zig b/src/server/cdp/domains/storage.zig
+index 14a2160..a008c76 100644
+--- a/src/server/cdp/domains/storage.zig
++++ b/src/server/cdp/domains/storage.zig
+@@ -170,12 +170,8 @@ pub fn setCdpCookies(cookie_jar: *CookieJar, params: []const CdpCookie) !usize {
+ }
+
+ fn buildCdpCookie(allocator: Allocator, param: CdpCookie) !Cookie {
+-    // Silently ignore partitionKey since we don't support partitioned cookies (CHIPS).
+-    // This allows Puppeteer's frame.setCookie() to work, which may send cookies with
+-    // partitionKey as part of its cookie-setting workflow.
+-    if (param.partitionKey != null) {
+-        log.debug(.not_implemented, "partition key", .{ .src = "buildCdpCookie" });
+-    }
++    // The jar has no CHIPS support: refuse rather than broadening its scope.
++    if (param.partitionKey != null) return error.InvalidCookie;
+     // Chrome's MakeCookieFromProtocolValues: an https url makes the cookie
+     // Secure whatever `secure` says, and a `domain` overrides the url's host.
+     // Only a domain with a leading dot is a Domain attribute; without one,
+@@ -419,3 +415,11 @@ pub const ResCookie = struct {
+     secure: bool = false,
+     sameSite: ?[]const u8 = null,
+ };
++
++test "cdp.Storage: partitioned seed is refused without jar mutation" {
++    var jar = CookieJar.init(std.testing.allocator, null);
++    defer jar.deinit();
++    const cookies = [_]CdpCookie{.{ .name = "sid", .value = "secret", .domain = "example.com", .secure = true, .partitionKey = .{ .topLevelSite = "https://example.com", .hasCrossSiteAncestor = false } }};
++    try std.testing.expectError(error.InvalidCookie, setCdpCookies(&jar, &cookies));
++    try std.testing.expectEqual(@as(usize, 0), jar.len);
++}

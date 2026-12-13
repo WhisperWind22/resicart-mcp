@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {MCP,tools} from '../extensions/resicart-browser-mcp/protocol.mjs';
+import {validateConfig,deadlineFor,envelope,Tunnel} from '../extensions/resicart-browser-mcp/tunnel.mjs';
+const id='tunnel_'+ 'a'.repeat(32);
+const config={tunnelId:id,apiKey:'test-local-key-not-real'};
+const rpc=(method,params={},id=1)=>({jsonrpc:'2.0',id,method,params});
+const command=(m=rpc('ping'))=>({request_id:'r1',shard_token:'opaque',command_type:'jsonrpc',channel:'main',jsonrpc:m});
+test('initialize exposes one explicit non-idempotent address write',async()=>{
+ const m=new MCP({status:async()=>({}),execute:async()=>({})});
+ const r=await m.handle(rpc('initialize',{protocolVersion:'2025-11-25'}));
+ assert.equal(r.result.protocolVersion,'2025-11-25');
+ assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name),['set_browser_delivery_address']);
+ assert.equal(tools.find(t=>t.name==='set_browser_delivery_address').annotations.idempotentHint,false);
+ assert.ok(!(await m.handle(rpc('tools/list'))).error);
+});
+test('unknown tools and unknown fields never reach browser',async()=>{
+ let calls=0;const m=new MCP({status:async()=>({}),execute:async()=>{calls++;return {};}});
+ for(const params of [{name:'buy',arguments:{}},{name:'search_browser_products',arguments:{store:'ozon',query:'milk',url:'https://evil.test'}}]){
+  const r=await m.handle(rpc('tools/call',params));assert.equal(r.error.code,-32602);
+ }assert.equal(calls,0);
+});
+test('error messages do not echo raw merchant exception',async()=>{
+ const m=new MCP({status:async()=>({}),execute:async()=>{throw Error('cookie=SECRET');}});
+ const r=await m.handle(rpc('tools/call',{name:'read_browser_catalog',arguments:{store:'ozon'}}));
+ assert.equal(r.result.isError,true);assert.ok(!JSON.stringify(r).includes('SECRET'));
+});
+test('notification acknowledgment never executes tools',async()=>{
+ let n=0;const m=new MCP({execute:async()=>n++});
+ assert.equal(await m.handle({jsonrpc:'2.0',method:'tools/call',params:{name:'read_browser_catalog',arguments:{store:'ozon'}}}),null);assert.equal(n,0);
+});
+test('opaque ID preserved including zero and string',async()=>{
+ const m=new MCP({});for(const id of [0,'abc'])assert.equal((await m.handle(rpc('ping',{},id))).id,id);
+});
+test('tunnel config is origin-fixed and accepts namespaced IDs',()=>{
+ assert.equal(validateConfig(config).tunnelId,id);
+ assert.ok(validateConfig({...config,tunnelId:'tunnel_ab12_'+'0'.repeat(32)}));
+ for(const bad of ['../secret','https://evil.test','tunnel_a'])assert.throws(()=>validateConfig({...config,tunnelId:bad}));
+ assert.throws(()=>validateConfig({...config,apiKey:'x\r\nAuthorization:bad'}));
+ assert.throws(()=>validateConfig({...config,baseURL:'https://evil.test'}));
+});
+test('timeout is receipt-relative; malformed uses legacy bounded default',()=>{
+ assert.equal(deadlineFor({response_timeout:'3s'},100),3100);
+ assert.equal(deadlineFor({response_timeout:'0s'},100),100);
+ assert.equal(deadlineFor({response_timeout:'broken'},100),60100);
+ assert.equal(deadlineFor({response_timeout:'1ms'},100),101);
+});
+test('shard token never in JSON body; correct notification and termination ack',()=>{
+ const c=command();assert.ok(!JSON.stringify(envelope(c,{jsonrpc:'2.0',id:1,result:{}})).includes('opaque'));
+ assert.equal(envelope(c,null).resp_type,'notify_ack');
+ assert.equal(envelope({...c,command_type:'session_termination'},null).resp_type,'session_termination_response');
+});
+test('terminal post retry reuses body without rerunning tool',async()=>{
+ let executions=0,posts=[];let failures=1;
+ const t=new Tunnel(config,{handle:async()=>{executions++;return {jsonrpc:'2.0',id:1,result:{ok:true}};}},{
+  fetcher:async(url,options)=>{posts.push(options);if(failures--)throw Error('network');return new Response('{"status":"ok"}',{status:200});},
+  sleep:async()=>{}});
+ await t.process(command(),performance.now());assert.equal(executions,1);assert.equal(posts.length,2);assert.equal(posts[0].body,posts[1].body);
+ assert.equal(posts[0].headers['X-Tunnel-Shard-Token'],'opaque');
+});
+test('expired command not executed or posted',async()=>{
+ let calls=0;const t=new Tunnel(config,{handle:async()=>calls++},{fetcher:async()=>{calls++;}});
+ await t.process({...command(),response_timeout:'0s'},performance.now());assert.equal(calls,0);
+});
+test('duplicate command not executed twice',async()=>{
+ let calls=0,posts=0;const t=new Tunnel(config,{handle:async()=>{calls++;return {jsonrpc:'2.0',id:1,result:{}};}},{fetcher:async()=>{posts++;return new Response('{}');}});
+ await t.process(command(),performance.now());await t.process(command(),performance.now());assert.equal(calls,1);assert.equal(posts,2);
+});
+test('401 does not retry and credentials not exposed in status',async()=>{
+ const events=[];const t=new Tunnel(config,{},{fetcher:async()=>new Response('secret server body',{status:401}),onState:x=>events.push(x)});
+ await t.run();assert.equal(events.at(-1).code,'TUNNEL_AUTH_REQUIRED');assert.ok(!JSON.stringify(events).includes('secret'));
+});
+test('unsupported channel/type does not reach MCP',async()=>{
+ let calls=0;const t=new Tunnel(config,{handle:async()=>calls++},{fetcher:async()=>{calls++;}});
+ await t.process({...command(),command_type:'future'},performance.now());await t.process({...command(),channel:'harpoon'},performance.now());assert.equal(calls,0);
+});
+test('response Retry-After is respected without rerunning MCP',async()=>{
+ let n=0,calls=0;const waits=[];const t=new Tunnel(config,{handle:async()=>{calls++;return {jsonrpc:'2.0',id:1,result:{}};}},
+ {fetcher:async()=>++n===1?new Response('rate limit',{status:429,headers:{'Retry-After':'3'}}):new Response('{}'),sleep:async ms=>waits.push(ms)});
+ await t.process(command(),performance.now());assert.equal(calls,1);assert.ok(waits[0]>=3000);
+});
+test('404 final response is terminal without another tool call',async()=>{
+ let n=0;const t=new Tunnel(config,{handle:async()=>({jsonrpc:'2.0',id:1,result:{}})},{fetcher:async()=>{n++;return new Response('',{status:404});}});
+ await t.process(command(),performance.now());assert.equal(n,1);
+});
+test('poll limit is only a hint: process all commands in envelope',async()=>{
+ const replies=[];let polls=0;const t=new Tunnel(config,new MCP({}),{fetcher:async(url,o)=>{
+  if(url.includes('/poll'))return ++polls===1?Response.json({commands:[{...command(),request_id:'one'},{...command(rpc('ping',{},2)),request_id:'two'}]}):new Response('',{status:401});
+  replies.push(JSON.parse(o.body));return Response.json({status:'ok'});
+ }});await t.run();assert.deepEqual(replies.map(x=>x.request_id),['one','two']);
+});
+test('conflicting duplicate ID never dispatches again',async()=>{
+ let calls=0;const events=[];const t=new Tunnel(config,{handle:async()=>{calls++;return {jsonrpc:'2.0',id:1,result:{}};}},{fetcher:async()=>Response.json({status:'ok'}),onState:s=>events.push(s)});
+ await t.process(command(),performance.now());await t.process(command(rpc('tools/list')),performance.now());assert.equal(calls,1);assert.equal(events.at(-1).code,'TUNNEL_DUPLICATE_CONFLICT');
+});
+test('malformed falsy channels are not accepted as the main channel',async()=>{
+ let calls=0;const t=new Tunnel(config,{handle:async()=>calls++},{fetcher:async()=>{calls++;}});
+ for(const channel of ['',0,false,[]])await t.process({...command(),channel},performance.now());
+ assert.equal(calls,0);
+});
+
+test('legacy search names forward only to the same browser adapter with explicit store',async()=>{
+ const calls=[];const m=new MCP({execute:async(name,args)=>{calls.push({name,args});return {source:'browser_dom',address_verified:false};}});
+ const ozon=await m.handle(rpc('tools/call',{name:'search_products',arguments:{query:'milk',limit:1}}));assert.equal(ozon.result.structuredContent.source,'browser_dom');
+ assert.deepEqual(calls[0],{name:'search_browser_products',args:{store:'ozon',query:'milk',limit:1}});
+ for(const store of ['wildberries','lamoda','aliexpress']){
+  const out=await m.handle(rpc('tools/call',{name:'search_fashion_products',arguments:{store,query:'shirt'}}));assert.equal(out.result.isError,false);assert.deepEqual(calls.at(-1),{name:'search_browser_products',args:{store,query:'shirt'}});
+ }
+});
+test('legacy aliases reject old filters, sources, pagination and address options before any adapter call',async()=>{
+ let calls=0;const m=new MCP({execute:async()=>calls++});
+ for(const extra of [{sort:'popular'},{filters:[]},{page:2},{offset:0},{delivery_address:'Fixture house'},{available_only:true},{source:'browser_snapshot'},{auto_category:true}]){
+  assert.equal((await m.handle(rpc('tools/call',{name:'search_products',arguments:{query:'milk',...extra}}))).error.code,-32602);
+  assert.equal((await m.handle(rpc('tools/call',{name:'search_fashion_products',arguments:{store:'lamoda',query:'shirt',...extra}}))).error.code,-32602);
+ }
+ assert.equal(calls,0);
+});
+test('legacy connection status is explicitly browser-only and has no merchant execution',async()=>{
+ let calls=0;const m=new MCP({status:async()=>({mode:'browser_read_only',stores:[{store:'ozon',address_verified:false}]}),execute:async()=>calls++});
+ const out=await m.handle(rpc('tools/call',{name:'get_delivery_contexts',arguments:{}}));assert.equal(out.result.structuredContent.transport,'chrome-extension');assert.equal(out.result.structuredContent.mode,'browser_read_only');assert.equal(calls,0);
+ assert.equal((await m.handle(rpc('tools/call',{name:'get_delivery_contexts',arguments:{context_id:'home'}}))).error.code,-32602);
+});
+test('native browser fetch receives the global receiver rather than the Tunnel instance',async()=>{
+ let calls=0;
+ const t=new Tunnel(config,{}, {fetcher:async function(){assert.equal(this,globalThis);calls++;return new Response(null,{status:204});}});
+ await t.request('/poll',{method:'GET'},performance.now()+1000);
+ assert.equal(calls,1);t.stop();
+});
+
+
+test('failed adapter relay returns a bounded terminal failure without retrying execution',async()=>{
+ let calls=0;const posts=[];
+ const t=new Tunnel(config,{handle:async()=>{calls++;throw Error('cookie=PRIVATE-RELAY-ERROR');}},{fetcher:async(_url,options)=>{posts.push(JSON.parse(options.body));return Response.json({status:'ok'});}});
+ const c=command(rpc('ping',{},0));await t.process(c,performance.now());
+ assert.equal(calls,1);assert.equal(posts.length,1);assert.equal(posts[0].resp_code,502);assert.equal(posts[0].resp_type,'jsonrpc_response');
+ assert.deepEqual(posts[0].resp_json,{jsonrpc:'2.0',id:0,error:{code:-32603,message:'BROWSER_REQUEST_FAILED',data:{tunnel_failure:{version:1,source:'client_internal',upstream_response_received:false}}}});
+ assert.ok(!JSON.stringify(posts).includes('PRIVATE'));await t.process(c,performance.now());assert.equal(calls,1);assert.deepEqual(posts[1],posts[0]);t.stop();
+});
+test('safe failed relay preserves valid IDs, sanitizes invalid IDs and does not fabricate notification replies',async()=>{
+ for(const id of ['opaque',null,{},[],true]){
+  const posts=[];const t=new Tunnel(config,{handle:async()=>{throw Error('STOPPED');}},{fetcher:async(_url,options)=>{posts.push(JSON.parse(options.body));return Response.json({status:'ok'});}});
+  await t.process(command(rpc('ping',{},id)),performance.now());assert.equal(posts.length,1);
+  assert.equal(posts[0].resp_json.id,typeof id==='string'?id:null);assert.equal(posts[0].resp_json.error.message,'STOPPED');t.stop();
+ }
+ let posts=0;const t=new Tunnel(config,{handle:async()=>{throw Error('BROWSER_REQUEST_FAILED');}},{fetcher:async()=>{posts++;return Response.json({status:'ok'});}});
+ await t.process(command({jsonrpc:'2.0',method:'notifications/initialized'}),performance.now());assert.equal(posts,0);t.stop();
+});
+test('aborted or expired adapter failures never post a late synthesized response',async()=>{
+ for(const mode of ['stop','deadline']){
+  let now=0,posts=0,t;t=new Tunnel(config,{handle:async()=>{if(mode==='stop')t.stop();else now=10;throw Error('BROWSER_REQUEST_FAILED');}},{clock:()=>now,fetcher:async()=>{posts++;return Response.json({status:'ok'});}});
+  await t.process({...command(),response_timeout:'1ms'},0);assert.equal(posts,0);t.stop();
+ }
+});
+
+test('transport diagnostics distinguish polled, dispatched and confirmed work without identifiers',async()=>{
+ const posts=[];let polls=0;
+ const t=new Tunnel(config,new MCP({}),{fetcher:async(url,o)=>{
+  if(url.includes('/poll')){
+   if(++polls===1)return new Response(null,{status:204});
+   if(polls===2)return Response.json({commands:[command(rpc('ping'))]});
+   return new Response(null,{status:401});
+  }
+  posts.push(o);return Response.json({status:'ok'});
+ },sleep:async()=>{}});
+ await t.run();const d=t.diagnosticsStatus();
+ assert.equal(d.polls_started,3);assert.equal(d.polls_ok,2);assert.equal(d.polls_empty,1);assert.equal(d.commands_received,1);
+ assert.equal(d.dispatcher_started,1);assert.equal(d.dispatcher_completed,1);assert.equal(d.dispatcher_failed,0);assert.equal(d.responses_confirmed,1);assert.equal(d.last_response,'ok');assert.equal(d.last_command,'ping');assert.equal(d.last_failure_stage,'poll');
+ assert.ok(!JSON.stringify(d).includes(config.apiKey));assert.ok(!JSON.stringify(d).includes('opaque'));assert.ok(!JSON.stringify(d).includes(id));
+ d.commands_received=999;t.diagnosticsStatus().last_stage='tampered';assert.equal(t.diagnosticsStatus().commands_received,1);assert.equal(t.diagnosticsStatus().last_stage,'stopped');
+ const fresh=new Tunnel(config,{});assert.equal(fresh.diagnosticsStatus().commands_received,0);fresh.stop();
+});
+test('transport diagnostics retain bounded relay failures and terminal response outcomes',async()=>{
+ for(const [status,label]of [[200,'ok'],[404,'gone'],[403,'auth'],[409,'conflict'],[400,'rejected']]){
+  const t=new Tunnel(config,{handle:async()=>{throw Error('cookie=PRIVATE-DIAGNOSTIC');}},{fetcher:async()=>new Response(null,{status})});
+  await t.process(command(),performance.now());const d=t.diagnosticsStatus();
+  assert.equal(d.dispatcher_failed,1);assert.equal(d.last_response,label);assert.ok(!JSON.stringify(d).includes('PRIVATE'));
+  assert.equal(d.responses_confirmed,status===200?1:0);assert.equal(d.responses_gone,status===404?1:0);t.stop();
+ }
+ const t=new Tunnel(config,{});for(let i=0;i<1000001;i++)t.count('polls_started');assert.equal(t.diagnosticsStatus().polls_started,999999);t.stop();
+});

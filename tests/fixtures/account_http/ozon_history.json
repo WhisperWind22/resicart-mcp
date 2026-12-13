@@ -1,0 +1,11 @@
+{
+  "widgetStates": {
+    "orderList-1": {
+      "ordersV2": [
+        {
+          "link": "/my/orderdetails/?order=123456-123"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Check pinned Ozon courier target after startup or missed file events
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=30s
+AccuracySec=1s
+Unit=localcart-courier-keeper.service
+
+[Install]
+WantedBy=timers.target

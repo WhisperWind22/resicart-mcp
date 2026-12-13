@@ -1,0 +1,20 @@
+{
+  "data": {
+    "deliveryInfo": {
+      "orderId": "order-1",
+      "status": "delivered",
+      "createdAt": "2026-01-01"
+    },
+    "calculation": {
+      "currencyCode": "RUB"
+    },
+    "positions": [
+      {
+        "id": "sku1",
+        "title": "Example milk",
+        "count": 2,
+        "totalPrice": "200"
+      }
+    ]
+  }
+}

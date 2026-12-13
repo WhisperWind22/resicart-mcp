@@ -1,0 +1,206 @@
+{
+  "products": [
+    {
+      "plu": 4358516,
+      "name": "Молоко Домик в деревне ультрапастеризованное безлактозное 1.8%, 950г",
+      "prices": {
+        "regular": "154.99",
+        "discount": "139.99"
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1801489-main/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/1be4c510719509848cfb081a481b7c7b-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/12c98d5021746dca252b655c9e1b6906-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/28ced8d718fb245a35dd22aff5eab900-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/c9c3bda9334f4b200735ab62cb41c255-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 3645807,
+      "name": "Молоко детское ультрапастеризованное 3.2% Сарафаново, 970мл",
+      "prices": {
+        "regular": "139.99",
+        "discount": "126.99"
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1297125-main/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 2059346,
+      "name": "Молоко Домик в деревне стерилизованное 3.2% , 950г",
+      "prices": {
+        "regular": "134.99",
+        "discount": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1252572-main/800x800.jpeg?updated_at=2025-12-29T12:20:44.643Z",
+          "https://catalog-images.x5static.net/product/152448f583ad8cda2689f984c21cbe1e-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/f0033ab14cd5d052ed1e244da80b20b6-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/41f67521d596e7674c6552f11daa35b9-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/a67f9a9451dd9f43d87306f75f9cd5f8-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/7a48a7b4e2e249397f56dcf354e7f8a5-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/0faa0a90ebd1f7f7ef3036e3e6b31e95-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 2093081,
+      "name": "Молоко Простоквашино пастеризованное 2.5% БЗМЖ, 930мл",
+      "prices": {
+        "regular": "114.99",
+        "discount": "99.99"
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1253729-main/800x800.jpeg?updated_at=2026-03-11T12:38:37.734Z",
+          "https://catalog-images.x5static.net/product/8fc7bb93873d7827020545fbe0f16fc2-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/0ba2d1252780b2f2a8a24c02367ffc34-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/243508204a68130c9c9be8bc40ed0183-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 4259100,
+      "name": "Молоко Простоквашино питьевое пастеризованное 3.2%, 1.4л",
+      "prices": {
+        "regular": "164.99",
+        "discount": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1486396-main/800x800.jpeg?updated_at=2026-09-03T12:18:06.522Z",
+          "https://catalog-images.x5static.net/product/c394601665f353138f8abeed6c12c900-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/76f886ab720edf4de56065ca41b0bee2-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/a4a421b2b8a2a57fc3e55dc9a2159fdd-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 3922312,
+      "name": "Молоко ультрапастеризованное ЭкоНива 3.2%, 1л",
+      "prices": {
+        "regular": "124.99",
+        "discount": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1314175-main/800x800.jpeg?updated_at=2026-09-18T14:34:33.861Z",
+          "https://catalog-images.x5static.net/product/1f3370aa3039b3730fe07967a698005a-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 3431579,
+      "name": "Молоко питьевое ультрапастеризованное 3.2% Пр!ст, 970мл",
+      "prices": {
+        "regular": "114.99",
+        "discount": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1273987-main/800x800.jpeg?updated_at=2026-02-18T11:17:37.808Z",
+          "https://catalog-images.x5static.net/product/a448a00b15d4897ed87dbb7b8bf6503f-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/ff061dead3ae16f912072b7d6f831fd9-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 3425329,
+      "name": "Молоко Село Зелёное пастеризованное 3.2%, 1.947л",
+      "prices": {
+        "regular": "198.99",
+        "discount": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1272960-main/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 4391173,
+      "name": "Молоко Домик в деревне пастеризованное 3.2%, 1.4л",
+      "prices": {
+        "regular": "259.99",
+        "discount": "159.99"
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1854196-main/800x800.jpeg?updated_at=2026-06-09T09:06:23.439Z",
+          "https://catalog-images.x5static.net/product/e6c03dc73babff42afa9a767b331de38-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/ebe509ebaa71a0774b7bd6e01cca7bed-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/82fd47ba0e83b63bf1dd6b5d2ef9b82c-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/3f3b5dd3cc30d3b0873c80369b70dfde-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/366e794adb09e63e1d7b81270823903f-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/bc0503361daff04b74f662d4a3a15d75-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/9afe4b7d06228b4f99b6df42928ea1ca-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 4045383,
+      "name": "Молоко Простоквашино безлактозное ультрапастеризованное 1.5%, 970мл",
+      "prices": {
+        "regular": "114.99",
+        "discount": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1335727-main/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/1a2497320161d31839cdca9516245b42-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 3255206,
+      "name": "Молоко Домик в деревне пастеризованное 2.5%, 930мл",
+      "prices": {
+        "regular": "129.99",
+        "discount": "99.99"
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1261532-main/800x800.jpeg?updated_at=2026-06-09T09:05:45.336Z",
+          "https://catalog-images.x5static.net/product/2fc3ca62e63e7f233b75a71245899d79-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/d6f73800f2eb65f1c12721b6c052788e-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/f4af971e59f3d666a127851bc3e0f9a8-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 3199747,
+      "name": "Молоко Домик в деревне стерилизованное 2.5%, 950г",
+      "prices": {
+        "regular": "129.99",
+        "discount": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1259897-main/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/23db8b3337f1cb82e4a3aac1c558435e-additional/800x800.jpeg",
+          "https://catalog-images.x5static.net/product/08d446c9fdee7fade1b908548aad79d4-additional/800x800.jpeg"
+        ]
+      }
+    },
+    {
+      "plu": 2149746,
+      "name": "Молоко Вкуснотеево ультрапастеризованное 3.2%, 950мл",
+      "prices": {
+        "regular": "172.99",
+        "discount": null
+      },
+      "image_links": {
+        "normal": [
+          "https://catalog-images.x5static.net/product/1255231-main/800x800.jpeg?updated_at=2026-02-02T10:48:31.547Z",
+          "https://catalog-images.x5static.net/product/cd0c5aaced328046f976f0092f19f6ef-additional/800x800.jpeg"
+        ]
+      }
+    }
+  ]
+}

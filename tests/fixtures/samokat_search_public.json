@@ -1,0 +1,2362 @@
+{
+  "result": [
+    {
+      "showcaseId": "819fc7a5-9653-43b3-b5d0-bbce87f5ad14",
+      "queryCorrection": "молоко",
+      "items": [
+        {
+          "id": "b1464c02-ef08-11e8-80c5-0cc47a817925",
+          "type": "PRODUCT",
+          "name": "Молоко Домик в деревне, 2,5%, пастеризованное, 930 мл",
+          "quantity": 10,
+          "prices": {
+            "current": 8900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/9a23f456-2614-4b63-9c0b-163fc977ca57?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-domik-v-derevne-2-5-pasterizovannoe-930-ml"
+        },
+        {
+          "id": "2ee21785-f05a-11f0-9ee1-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Neo High Protein, 0,5%, безлактозное, ультрапастеризованное, 950 г",
+          "quantity": 10,
+          "prices": {
+            "current": 18900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/02/df1b1f2c-655f-42af-9962-4f25719309f0?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-neo-high-protein-0-5-bezlaktoznoe-ultrapasterizovannoe-950-g"
+        },
+        {
+          "id": "03c5ccc3-0c10-11ec-a0ee-ec0d9a21b021",
+          "type": "PRODUCT",
+          "name": "Молоко Parmalat Comfort, 1,8%, безлактозное, 1 л",
+          "quantity": 10,
+          "prices": {
+            "current": 14900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/11/0969c9a9-3e84-4328-820f-29336a601f20?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-parmalat-comfort-1-8-bezlaktoznoe-1-l"
+        },
+        {
+          "id": "3fde25d5-fa98-11e8-80c5-0cc47a817925",
+          "type": "PRODUCT",
+          "name": "Молоко Parmalat, 1,8%, ультрапастеризованное, 1 л",
+          "quantity": 10,
+          "prices": {
+            "current": 13900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/10/ca71b7ac-89ea-4a8b-bda7-7c0f62edbbd8?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-parmalat-1-8-ultrapasterizovannoe-1-l"
+        },
+        {
+          "id": "e679fc86-1d76-11ed-885a-08c0eb32014b",
+          "type": "PRODUCT",
+          "name": "Молоко Тёма, для детей, 3,2%, ультрапастеризованное, с 8 месяцев, 200 мл",
+          "quantity": 20,
+          "prices": {
+            "current": 6800
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/02/07acdcf2-2d76-4eb1-9829-1fe296c91520?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-tyoma-dlya-detey-3-2-ultrapasterizovannoe-s-8-mesyatsev-200-ml"
+        },
+        {
+          "id": "c3346e53-ef08-11e8-80c5-0cc47a817925",
+          "type": "PRODUCT",
+          "name": "Молоко Parmalat, 3,5%, ультрапастеризованное, 1 л",
+          "quantity": 9,
+          "prices": {
+            "current": 14900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/11/dc525803-b19f-40c4-8ecf-d35401fa284c?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-parmalat-3-5-ultrapasterizovannoe-1-l"
+        },
+        {
+          "id": "5369889c-50d1-11ef-ae7a-08c0eb320147",
+          "type": "PRODUCT",
+          "name": "Молоко Домик в деревне, 1,8%, без лактозы, ультрапастеризованное, 950 г",
+          "quantity": 10,
+          "prices": {
+            "current": 13500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/06/c5fdfeed-a555-4b41-be9d-a66403e4ba89?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-domik-v-derevne-1-8-bez-laktozy-ultrapasterizovannoe-950-g"
+        },
+        {
+          "id": "4d75b935-5a26-11ea-a7b3-0050560306e1",
+          "type": "PRODUCT",
+          "name": "Молоко Домик в деревне, 3,2%, ультрапастеризованное, 925 мл",
+          "quantity": 10,
+          "prices": {
+            "current": 12500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/07/b1a73a5d-e44a-4aaa-abca-ea7277639df5?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-domik-v-derevne-3-2-ultrapasterizovannoe-925-ml"
+        },
+        {
+          "id": "b741233c-ef08-11e8-80c5-0cc47a817925",
+          "type": "PRODUCT",
+          "name": "Молоко Домик в деревне, 2,5%, ультрапастеризованное, 950 г",
+          "quantity": 10,
+          "prices": {
+            "current": 13900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/07/7c149534-85e1-41b1-91da-70cd7182a93d?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-domik-v-derevne-2-5-ultrapasterizovannoe-950-g"
+        },
+        {
+          "id": "20753da8-5a22-11ea-a7b3-0050560306e1",
+          "type": "PRODUCT",
+          "name": "Молоко Агуша, для детей, 2,5%, стерилизованное, с 8 месяцев, 200 мл",
+          "quantity": 2,
+          "prices": {
+            "current": 5900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/be8e9d0b-c13e-445a-b790-b5e94abe9a49?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-agusha-dlya-detey-2-5-sterilizovannoe-s-8-mesyatsev-200-ml"
+        },
+        {
+          "id": "ab9da7e6-1276-11e9-80c5-0cc47a817925",
+          "type": "PRODUCT",
+          "name": "Молоко Агуша, 3,2%, для детей, ультрапастеризованное, витаминизированное, с 3 лет, 500 г",
+          "quantity": 10,
+          "prices": {
+            "current": 8900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/bd84a43c-6230-44e0-9148-586228ca074d?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-agusha-3-2-dlya-detey-ultrapasterizovannoe-vitaminizirovannoe-s-3-let-500-g"
+        },
+        {
+          "id": "c3346e59-ef08-11e8-80c5-0cc47a817925",
+          "type": "PRODUCT",
+          "name": "Молоко Агуша, 3,2%, для детей, ультрапастеризованное, с 3 лет, 950 г",
+          "quantity": 5,
+          "prices": {
+            "current": 15500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/3f6122fa-faf2-46fd-a2d0-7e204f40d254?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-agusha-3-2-dlya-detey-ultrapasterizovannoe-s-3-let-950-g"
+        },
+        {
+          "id": "03c5ccc5-0c10-11ec-a0ee-ec0d9a21b021",
+          "type": "PRODUCT",
+          "name": "Молоко Parmalat Comfort, 3,5%, безлактозное, 1 л",
+          "quantity": 10,
+          "prices": {
+            "current": 19900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/04/aa690b6f-5451-41b6-936a-4a9d56afed89?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-parmalat-comfort-3-5-bezlaktoznoe-1-l"
+        },
+        {
+          "id": "38ee8d70-46b3-11eb-85a3-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Молоко Самокат, 1%, пастеризованное, 900 мл",
+          "quantity": 2,
+          "prices": {
+            "current": 9500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/06/ab5c4fdb-c8d2-44b8-9e54-a582fda486d8?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-samokat-1-pasterizovannoe-900-ml"
+        },
+        {
+          "id": "344d24df-99a8-11ea-bc7d-0050560306e1",
+          "type": "PRODUCT",
+          "name": "Молоко Самокат, 2,5%, пастеризованное, 950 мл",
+          "quantity": 4,
+          "prices": {
+            "current": 9900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/1ae4887a-f367-4a56-af49-7f57b8ee8fb6?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-samokat-2-5-pasterizovannoe-950-ml"
+        },
+        {
+          "id": "0911fe3e-f6bf-11f0-9ee1-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Рогачевъ, 3,2%, стерилизованное, 1 л",
+          "quantity": 4,
+          "prices": {
+            "current": 11900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/03/c7d55c9f-02b9-4c65-b94a-3cedd230de6d?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-rogachev-3-2-sterilizovannoe-1-l"
+        },
+        {
+          "id": "6e7de04d-fdf9-11f0-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Самокат, 3,2%, ультрапастеризованное, 200 мл",
+          "quantity": 20,
+          "prices": {
+            "current": 3500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/06/45db1046-bb20-4669-bc57-0b5719931a8d?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-samokat-3-2-ultrapasterizovannoe-200-ml"
+        },
+        {
+          "id": "668a7645-7c2c-11f0-aa3c-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Самокат, 2,5%, ультрапастеризованное, в коробке, 1 л",
+          "quantity": 7,
+          "prices": {
+            "current": 12900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/03/bd0993fe-3399-497b-b4b5-b337d9f5b749?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-samokat-2-5-ultrapasterizovannoe-v-korobke-1-l"
+        },
+        {
+          "id": "6c82ad48-7c2c-11f0-aa3c-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Самокат, 3,2%, ультрапастеризованное, в коробке, 1 л",
+          "quantity": 10,
+          "prices": {
+            "current": 13900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/03/f4140e12-d592-41f5-bb8c-f9ef75932f5c?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-samokat-3-2-ultrapasterizovannoe-v-korobke-1-l"
+        },
+        {
+          "id": "5a630fe1-7c2c-11f0-aa3c-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Самокат, 1,5%, безлактозное, ультрапастеризованное, 1 л",
+          "quantity": 10,
+          "prices": {
+            "current": 14500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/02/a9f80b39-ceb4-43b0-8e07-df88055158ba?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-samokat-1-5-bezlaktoznoe-ultrapasterizovannoe-1-l"
+        },
+        {
+          "id": "5746bb00-c2ab-11ea-b7de-0050560306e1",
+          "type": "PRODUCT",
+          "name": "Молоко Самокат, 3,2%, ультрапастеризованное, с 8 месяцев, 200 мл",
+          "quantity": 1,
+          "prices": {
+            "current": 4900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/08/265b2845-398d-40c5-b1b5-63986896338d?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-samokat-3-2-ultrapasterizovannoe-s-8-mesyatsev-200-ml"
+        },
+        {
+          "id": "747d6fd2-fdf9-11f0-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Самокат, 1,5%, без лактозы, ультрапастеризованное 200 мл",
+          "quantity": 19,
+          "prices": {
+            "current": 3900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/06/ba057686-8274-49e9-bf39-84a74f79d3a5?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-samokat-1-5-bez-laktozy-ultrapasterizovannoe-200-ml"
+        },
+        {
+          "id": "c09a2d0f-e676-11e8-80c5-0cc47a817925",
+          "type": "PRODUCT",
+          "name": "Молоко Простоквашино, 2,5%, пастеризованное, 930 мл",
+          "quantity": 10,
+          "prices": {
+            "current": 10900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/06/4de89ecf-3c47-49a3-bf53-79472e5182e6?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-prostokvashino-2-5-pasterizovannoe-930-ml"
+        },
+        {
+          "id": "e7fa2e41-1ebe-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Bombbar, 1,8%, без лактозы, ультрапастеризованное, 1 л",
+          "quantity": 10,
+          "prices": {
+            "current": 24900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/08/8c64696d-9724-418a-ae11-0c5027eae120?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-bombbar-1-8-bez-laktozy-ultrapasterizovannoe-1-l"
+        },
+        {
+          "id": "e93ed972-3fe0-11ed-b106-08c0eb31fffb",
+          "type": "PRODUCT",
+          "name": "Сгущённое молоко Самокат, 8,5%, цельное, с сахаром, 270 г",
+          "quantity": 10,
+          "prices": {
+            "current": 15500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/03/37ee5c5c-60c2-43d2-8d20-6f6acea504b0?resolution=480x480"
+            }
+          ],
+          "slug": "sgushchyonnoe-moloko-samokat-8-5-tselnoe-s-sakharom-270-g"
+        },
+        {
+          "id": "23ee571d-5d18-11ee-b10a-08c0eb31fffb",
+          "type": "PRODUCT",
+          "name": "Сгущённое молоко Алексеевское, 8,5%, цельное, с сахаром, 100 г",
+          "quantity": 10,
+          "prices": {
+            "current": 5900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/10/e99ea4f2-3184-4b68-b364-288b9640feba?resolution=480x480"
+            }
+          ],
+          "slug": "sgushchyonnoe-moloko-alekseevskoe-8-5-tselnoe-s-sakharom-100-g"
+        },
+        {
+          "id": "8ebbdeba-5678-11eb-85a3-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Сгущённое молоко Алексеевское, 8,5%, цельное, с сахаром, 360 г",
+          "quantity": 10,
+          "prices": {
+            "current": 14900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/10/b177babc-f6c7-4d92-b1dc-cd7efa9416da?resolution=480x480"
+            }
+          ],
+          "slug": "sgushchyonnoe-moloko-alekseevskoe-8-5-tselnoe-s-sakharom-360-g"
+        },
+        {
+          "id": "9e8b9197-89d4-4f6b-996e-e9c705ee898d",
+          "type": "PRODUCT",
+          "name": "Творожный сырок Самокат, в бельгийском шоколаде, с варёным сгущённым молоком, 50 г",
+          "quantity": 17,
+          "prices": {
+            "current": 6900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/0c7449a9-eb4b-4660-bbe8-0b8bf12d6492?resolution=480x480"
+            }
+          ],
+          "slug": "tvorozhnyy-syrok-samokat-v-belgiyskom-shokolade-s-varyonym-sgushchyonnym-molokom-50-g"
+        },
+        {
+          "id": "6f52103d-e518-11e9-8d8e-005056030656",
+          "type": "PRODUCT",
+          "name": "Сгущённое молоко Алексеевское, 8,5%, с сахаром, дойпак, 270 г",
+          "quantity": 10,
+          "prices": {
+            "current": 12900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/10/74a2ec19-4546-4dc7-a7b4-78647af20fb8?resolution=480x480"
+            }
+          ],
+          "slug": "sgushchyonnoe-moloko-alekseevskoe-8-5-s-sakharom-doypak-270-g"
+        },
+        {
+          "id": "4e7abbf1-0715-11eb-8599-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Сгущённое молоко Алексеевское, 8,5%, с сахаром, цельное, дойпак, 650 г",
+          "quantity": 7,
+          "prices": {
+            "current": 25900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/10/892c2342-318b-4f0d-94ca-8ddb2a877ed9?resolution=480x480"
+            }
+          ],
+          "slug": "sgushchyonnoe-moloko-alekseevskoe-8-5-s-sakharom-tselnoe-doypak-650-g"
+        },
+        {
+          "id": "e93ed9d7-3fe0-11ed-b106-08c0eb31fffb",
+          "type": "PRODUCT",
+          "name": "Сгущённое варёное молоко Самокат, 8,5%, с сахаром, в ведёрке, 400 г",
+          "quantity": 6,
+          "prices": {
+            "current": 24900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/04/bff7cd91-e282-4a0e-b14f-28de64f10754?resolution=480x480"
+            }
+          ],
+          "slug": "sgushchyonnoe-varyonoe-moloko-samokat-8-5-s-sakharom-v-vedyorke-400-g"
+        },
+        {
+          "id": "fb70ccf2-0212-11ef-8861-08c0eb32014b",
+          "type": "PRODUCT",
+          "name": "Из Сербии: Молочный шоколад Самокат, молоко и фундук, с вафлей, 55 г",
+          "quantity": 18,
+          "prices": {
+            "current": 10500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/02/2168a378-3aef-4aa7-9217-5179f577e097?resolution=480x480"
+            }
+          ],
+          "slug": "iz-serbii-molochnyy-shokolad-samokat-moloko-i-funduk-s-vafley-55-g"
+        },
+        {
+          "id": "b1464c01-ef08-11e8-80c5-0cc47a817925",
+          "type": "PRODUCT",
+          "name": "Молоко Простоквашино, 3,4-4,5%, отборное, пастеризованное, 930 мл",
+          "quantity": 8,
+          "prices": {
+            "current": 12900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/06/5f04cae4-4b61-4948-8965-50ecc5e8f46d?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-prostokvashino-3-4-4-5-otbornoe-pasterizovannoe-930-ml"
+        },
+        {
+          "id": "32784efd-d7ed-11ef-aa23-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Домик в деревне, 3,2%, пастеризованное, 930 мл",
+          "quantity": 6,
+          "prices": {
+            "current": 12400
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/4e428ae8-4a02-4152-b2aa-952ed6112847?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-domik-v-derevne-3-2-pasterizovannoe-930-ml"
+        },
+        {
+          "id": "32364436-8d60-11f0-aa25-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Растительный напиток Hi, 3,2%, шоколад, 1 л",
+          "quantity": 10,
+          "prices": {
+            "current": 9500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/08/7b1d770a-b4d5-4cbb-adb8-0bf972c657e8?resolution=480x480"
+            }
+          ],
+          "slug": "rastitelnyy-napitok-hi-3-2-shokolad-1-l"
+        },
+        {
+          "id": "530ec1be-15ff-11f0-aa3c-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Соевый растительный напиток Milx, 2,5%, кешью, 1 л",
+          "quantity": 6,
+          "prices": {
+            "current": 19900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/283b52e2-7799-4f5f-afda-4130f982593f?resolution=480x480"
+            }
+          ],
+          "slug": "soevyy-rastitelnyy-napitok-milx-2-5-keshyu-1-l"
+        },
+        {
+          "id": "8b9b3331-12c1-11eb-8599-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Молоко Простоквашино, 1,5%, безлактозное, ультрапастеризованное, 970 мл",
+          "quantity": 7,
+          "prices": {
+            "current": 14900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/10/d0113086-8697-41af-b4b3-3e8816d49f9d?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-prostokvashino-1-5-bezlaktoznoe-ultrapasterizovannoe-970-ml"
+        },
+        {
+          "id": "0099201b-5f90-11ed-b96e-08c0eb32008b",
+          "type": "PRODUCT",
+          "name": "Кокосовый напиток Kara Classic, 17%, 200 мл",
+          "quantity": 7,
+          "prices": {
+            "current": 17400
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/2bfa56a9-a3b2-49e1-8863-2206b43fd37f?resolution=480x480"
+            }
+          ],
+          "slug": "kokosovyy-napitok-kara-classic-17-200-ml"
+        },
+        {
+          "id": "32364a7f-8d60-11f0-aa25-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Растительный напиток Hi, 1,8%, кокос, 1 л",
+          "quantity": 3,
+          "prices": {
+            "current": 16400
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/08/eb7e1ca1-cf51-4882-bf42-c8db98a92caf?resolution=480x480"
+            }
+          ],
+          "slug": "rastitelnyy-napitok-hi-1-8-kokos-1-l"
+        },
+        {
+          "id": "e06f5719-1f69-11f0-a5cb-7cc255b74513",
+          "type": "PRODUCT",
+          "name": "Растительный напиток Nemoloko, на соевой основе, клубничный, 1 л",
+          "quantity": 1,
+          "prices": {
+            "current": 17500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/0a76ed35-9b0a-4dc8-b5fc-d4e28cc1c43d?resolution=480x480"
+            }
+          ],
+          "slug": "rastitelnyy-napitok-nemoloko-na-soevoy-osnove-klubnichnyy-1-l"
+        },
+        {
+          "id": "b2bc3815-ce9e-11ef-aa23-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Миндальный напиток Самокат, особый, 1 л",
+          "quantity": 10,
+          "prices": {
+            "current": 18500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/c469fe96-2107-4756-a0ad-124d94215cae?resolution=480x480"
+            }
+          ],
+          "slug": "mindalnyy-napitok-samokat-osobyy-1-l"
+        },
+        {
+          "id": "c3346e5b-ef08-11e8-80c5-0cc47a817925",
+          "type": "PRODUCT",
+          "name": "Овсяный напиток Nemoloko, 3,2%, 1 л",
+          "quantity": 4,
+          "prices": {
+            "current": 14500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/2fd29800-5461-4358-bc5a-1df879feb937?resolution=480x480"
+            }
+          ],
+          "slug": "ovsyanyy-napitok-nemoloko-3-2-1-l"
+        },
+        {
+          "id": "a8cd0049-4d80-11ee-b971-08c0eb32008b",
+          "type": "PRODUCT",
+          "name": "Соево-банановый напиток Planto, 0,7%, 1 л",
+          "quantity": 4,
+          "prices": {
+            "current": 23900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/10c53bbf-a483-47b1-ac83-8a87cebb4c31?resolution=480x480"
+            }
+          ],
+          "slug": "soevo-bananovyy-napitok-planto-0-7-1-l"
+        },
+        {
+          "id": "c0afa593-4d80-11ee-b971-08c0eb32008b",
+          "type": "PRODUCT",
+          "name": "Миндальный напиток Planto, 1,2%, 1 л",
+          "quantity": 10,
+          "prices": {
+            "current": 21900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/61577306-518a-4120-92a8-c207564bd1af?resolution=480x480"
+            }
+          ],
+          "slug": "mindalnyy-napitok-planto-1-2-1-l"
+        },
+        {
+          "id": "5f012ccb-15ff-11f0-aa3c-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Соевый растительный напиток Milx, 1,1%, банановый, 500 мл",
+          "quantity": 3,
+          "prices": {
+            "current": 19000
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/c80241b2-40ed-48ee-9637-22dd237ef53d?resolution=480x480"
+            }
+          ],
+          "slug": "soevyy-rastitelnyy-napitok-milx-1-1-bananovyy-500-ml"
+        },
+        {
+          "id": "cc2a1862-0bc4-11f0-9bb2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Простоквашино, 2,5%, безлактозное, ультрапастеризованное, 970 мл",
+          "quantity": 10,
+          "prices": {
+            "current": 17400
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/0e5ef2cc-d07b-4f0d-8d57-45c06ab2f541?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-prostokvashino-2-5-bezlaktoznoe-ultrapasterizovannoe-970-ml"
+        },
+        {
+          "id": "1b9db8e9-9dee-11eb-85a9-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Козье молоко Самокат, 2,8-5,6%, цельное, 500 мл",
+          "quantity": 2,
+          "prices": {
+            "current": 12900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/8d7f4e00-3632-4e6b-a7a7-cf00409d5bc1?resolution=480x480"
+            }
+          ],
+          "slug": "koze-moloko-samokat-2-8-5-6-tselnoe-500-ml"
+        },
+        {
+          "id": "fa97a52e-b31e-11f0-a97c-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молочный напиток Parmalat Protein, 1,8%, безлактозный, с коллагеном, ультрапастеризованный, 1 л",
+          "quantity": 7,
+          "prices": {
+            "current": 25900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/07/519bab3d-1ce0-4251-a9b3-a170fa9fe9ae?resolution=480x480"
+            }
+          ],
+          "slug": "molochnyy-napitok-parmalat-protein-1-8-bezlaktoznyy-s-kollagenom-ultrapasterizovannyy-1-l"
+        },
+        {
+          "id": "a66c5bdd-0159-11eb-8599-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Молоко Село Зелёное, 2,5%, ультрапастеризованное, 950 мл",
+          "quantity": 10,
+          "prices": {
+            "current": 12300
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/37a79086-12ff-4c6d-91a4-8610e3129d72?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-selo-zelyonoe-2-5-ultrapasterizovannoe-950-ml"
+        },
+        {
+          "id": "c013b88c-0159-11eb-8599-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Молоко Село Зелёное, 3,2%, ультрапастеризованное, 950 мл",
+          "quantity": 3,
+          "prices": {
+            "current": 13300
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/5103172c-1a4c-4abf-b1e4-651402889d05?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-selo-zelyonoe-3-2-ultrapasterizovannoe-950-ml"
+        },
+        {
+          "id": "707d4635-4247-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Рогачевъ, 2,5%, питьевое, стерилизованное, 1 л",
+          "quantity": 8,
+          "prices": {
+            "current": 12500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/04/003d5bcb-85e3-4e77-95c5-a8e88471a3f4?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-rogachev-2-5-pitevoe-sterilizovannoe-1-l"
+        },
+        {
+          "id": "e24b79f3-da6f-11ef-9bb0-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Большая кружка, 3,2%, ультрапастеризованное, 200 мл",
+          "quantity": 14,
+          "prices": {
+            "current": 3700
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/f82be0b7-49c4-47c3-ac4e-6e547c77012a?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-bolshaya-kruzhka-3-2-ultrapasterizovannoe-200-ml"
+        },
+        {
+          "id": "3c258f49-5504-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Протеиновое молоко Fitness Time, 1%, ультрапастеризованное, 950 мл",
+          "quantity": 4,
+          "prices": {
+            "current": 16500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/baac1b44-6912-4cbb-a097-a79da5b43bc5?resolution=480x480"
+            }
+          ],
+          "slug": "proteinovoe-moloko-fitness-time-1-ultrapasterizovannoe-950-ml"
+        },
+        {
+          "id": "5bea621a-6d4a-11eb-85a3-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Молоко ЭкоНива, 3,2%, ультрапастеризованное, с 3 лет, 200 мл",
+          "quantity": 10,
+          "prices": {
+            "current": 4500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/11/1c600710-3a8c-47c9-9a2e-99b8428f757a?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-ekoniva-3-2-ultrapasterizovannoe-s-3-let-200-ml"
+        },
+        {
+          "id": "9cc47b32-49ce-11ef-ae7a-08c0eb320147",
+          "type": "PRODUCT",
+          "name": "Вспениватель для молока Energy, EN-298, розовый",
+          "quantity": 6,
+          "prices": {
+            "current": 32900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/d594aa9d-5206-4918-8312-0c04394642ca?resolution=480x480"
+            }
+          ],
+          "slug": "vspenivatel-dlya-moloka-energy-en-298-rozovyy"
+        },
+        {
+          "id": "39e5b94e-fa98-11e8-80c5-0cc47a817925",
+          "type": "PRODUCT",
+          "name": "Вафли Коровка, с топлёным молоком, 150 г",
+          "quantity": 10,
+          "prices": {
+            "current": 6900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/10/ce0ccce1-8096-43b8-8468-2bcd2638836e?resolution=480x480"
+            }
+          ],
+          "slug": "vafli-korovka-s-toplyonym-molokom-150-g"
+        },
+        {
+          "id": "eeb848ec-da6f-11ef-9bb0-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Свежее завтра, 1,5%, без лактозы, ультрапастеризованное, 500 мл",
+          "quantity": 3,
+          "prices": {
+            "current": 7900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/54f7acef-9e6f-4b62-9968-f7cfa2313994?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-svezhee-zavtra-1-5-bez-laktozy-ultrapasterizovannoe-500-ml"
+        },
+        {
+          "id": "e4b5406e-ad85-11f0-9bb2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Овсяная каша Самокат, быстрого приготовления, с молоком, с малиной, 40 г",
+          "quantity": 10,
+          "prices": {
+            "current": 3200
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/06/8a63b8d6-43a0-46cf-811c-31df5135a9a3?resolution=480x480"
+            }
+          ],
+          "slug": "ovsyanaya-kasha-samokat-bystrogo-prigotovleniya-s-molokom-s-malinoy-40-g"
+        },
+        {
+          "id": "8c37f78c-7ad5-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Bombbar, 1,8%, ультрапастеризованное, без лактозы, высокобелковое, 1 л",
+          "quantity": 1,
+          "prices": {
+            "current": 17500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/08/540cf7b7-f897-4319-9569-9cba5f75ebd7?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-bombbar-1-8-ultrapasterizovannoe-bez-laktozy-vysokobelkovoe-1-l"
+        },
+        {
+          "id": "ba816a62-7b9f-11ed-b96e-08c0eb32008b",
+          "type": "PRODUCT",
+          "name": "Голландские вафли Самокат, со сгущённым молоком, 150 г",
+          "quantity": 20,
+          "prices": {
+            "current": 13900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/02/749ac001-845d-4d98-b024-109e3d87cee2?resolution=480x480"
+            }
+          ],
+          "slug": "gollandskie-vafli-samokat-so-sgushchyonnym-molokom-150-g"
+        },
+        {
+          "id": "4e7095d0-12d2-11eb-8599-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Пряники Коровка, со вкусом шоколадного молока, 300 г",
+          "quantity": 9,
+          "prices": {
+            "current": 11900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/94c90845-599d-4cf8-a888-e7a1de1d7166?resolution=480x480"
+            }
+          ],
+          "slug": "pryaniki-korovka-so-vkusom-shokoladnogo-moloka-300-g"
+        },
+        {
+          "id": "cc6dabf6-7917-11f0-a5cb-7cc255b74513",
+          "type": "PRODUCT",
+          "name": "Печенье Самокат, со вкусом топлёного молока, 300 г",
+          "quantity": 10,
+          "prices": {
+            "current": 12900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/11/51d03daa-5288-4f27-bbbf-cc5ec1804664?resolution=480x480"
+            }
+          ],
+          "slug": "pechene-samokat-so-vkusom-toplyonogo-moloka-300-g"
+        },
+        {
+          "id": "66ac56bf-5d05-11ee-885f-08c0eb32014b",
+          "type": "PRODUCT",
+          "name": "Сахарное печенье Коровка, топлёное молоко, 280 г",
+          "quantity": 5,
+          "prices": {
+            "current": 9500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/00e47a5e-e17b-42ff-af51-fa5e472d2c54?resolution=480x480"
+            }
+          ],
+          "slug": "sakharnoe-pechene-korovka-toplyonoe-moloko-280-g"
+        },
+        {
+          "id": "ad9db3bc-8535-11ed-b970-08c0eb32008b",
+          "type": "PRODUCT",
+          "name": "Сахарное печенье Любятово, топлёное молоко, 267 г",
+          "quantity": 10,
+          "prices": {
+            "current": 8900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/10/4579ece7-673b-4672-ad7e-11077022210f?resolution=480x480"
+            }
+          ],
+          "slug": "sakharnoe-pechene-lyubyatovo-toplyonoe-moloko-267-g"
+        },
+        {
+          "id": "8ec95309-5221-11ee-b971-08c0eb32008b",
+          "type": "PRODUCT",
+          "name": "Медовик Самокат, с варёным сгущённым молоком, 100 г",
+          "quantity": 1,
+          "prices": {
+            "current": 21900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/cbc930a9-b086-4bc7-a9de-1d0828cd763d?resolution=480x480"
+            }
+          ],
+          "slug": "medovik-samokat-s-varyonym-sgushchyonnym-molokom-100-g"
+        },
+        {
+          "id": "3866eff4-ad86-11f0-9bb2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Овсяная каша Самокат, быстрого приготовления, с молоком, с изюмом и инжиром 40 г",
+          "quantity": 10,
+          "prices": {
+            "current": 3200
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/09/e48e7dd8-a72e-4e2d-bf63-7de08d15c006?resolution=480x480"
+            }
+          ],
+          "slug": "ovsyanaya-kasha-samokat-bystrogo-prigotovleniya-s-molokom-s-izyumom-i-inzhirom-40-g"
+        },
+        {
+          "id": "f2c511a2-6ba0-11f0-aa25-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Добрята, 1,5%, без лактозы, ультрапастеризованное, с 3 лет, 480 мл",
+          "quantity": 4,
+          "prices": {
+            "current": 12000
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/681943e8-2551-4918-a760-ef96f308b9e1?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-dobryata-1-5-bez-laktozy-ultrapasterizovannoe-s-3-let-480-ml"
+        },
+        {
+          "id": "f627be57-fd11-11f0-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Дынные слайсы Самокат, со вкусом клубники с молоком, 30 г",
+          "quantity": 8,
+          "prices": {
+            "current": 13900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/aeb37c0f-85ce-477e-9663-92f7ddb03832?resolution=480x480"
+            }
+          ],
+          "slug": "dynnye-slaysy-samokat-so-vkusom-klubniki-s-molokom-30-g"
+        },
+        {
+          "id": "2edd66e1-bf4b-4e39-b3e5-64b5e5120726",
+          "type": "PRODUCT",
+          "name": "Пирожное картошка Самокат, с варёным сгущённым молоком, 150 г",
+          "quantity": 2,
+          "prices": {
+            "current": 29900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/32b02b2b-8459-4a66-b51d-fce6f11a916d?resolution=480x480"
+            }
+          ],
+          "slug": "pirozhnoe-kartoshka-samokat-s-varyonym-sgushchyonnym-molokom-150-g"
+        },
+        {
+          "id": "adb5a3eb-ee24-11eb-a0ee-ec0d9a21b021",
+          "type": "PRODUCT",
+          "name": "Пельмени Сибирская коллекция, Сочные, с фаршем на молоке, 700 г",
+          "quantity": 10,
+          "prices": {
+            "current": 22900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/092b34ab-2158-4d82-9902-ba95f4186bd1?resolution=480x480"
+            }
+          ],
+          "slug": "pelmeni-sibirskaya-kollektsiya-sochnye-s-farshem-na-moloke-700-g"
+        },
+        {
+          "id": "169a206e-eaf9-4578-ad9c-2e0e732b1b61",
+          "type": "PRODUCT",
+          "name": "Рисовая каша Creative Kitchen, на кокосовом молоке, 220 г",
+          "quantity": 2,
+          "prices": {
+            "current": 20500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/5e9d5ac2-2aef-4fc7-80a3-dadac50844c0?resolution=480x480"
+            }
+          ],
+          "slug": "risovaya-kasha-creative-kitchen-na-kokosovom-moloke-220-g"
+        },
+        {
+          "id": "354cb1ba-6573-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Сгущённое молоко Белмолпродукт, 1%, обезжиренное, с сахаром, 270 г",
+          "quantity": 10,
+          "prices": {
+            "current": 13900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/08/74d0e6fe-dc81-464b-88ed-b00fa9370368?resolution=480x480"
+            }
+          ],
+          "slug": "sgushchyonnoe-moloko-belmolprodukt-1-obezzhirennoe-s-sakharom-270-g"
+        },
+        {
+          "id": "91b6714a-8fc1-11f0-9bb2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Из Беларуси: Сгущённое молоко Глубокое, 8,5%, с сахаром, с ароматом мяты, 380 г",
+          "quantity": 10,
+          "prices": {
+            "current": 23500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/02/9507b692-d170-4d74-b4d4-9532ca0f4851?resolution=480x480"
+            }
+          ],
+          "slug": "iz-belarusi-sgushchyonnoe-moloko-glubokoe-8-5-s-sakharom-s-aromatom-myaty-380-g"
+        },
+        {
+          "id": "321cad82-4de3-11f0-9bb2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Из Беларуси: Сгущённое молоко Глубокое, 8,5%, с сахаром, со вкусом черри-бренди, 380 г",
+          "quantity": 10,
+          "prices": {
+            "current": 23500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/02/15fce579-996f-4b3c-87a6-e338181c75fc?resolution=480x480"
+            }
+          ],
+          "slug": "iz-belarusi-sgushchyonnoe-moloko-glubokoe-8-5-s-sakharom-so-vkusom-cherri-brendi-380-g"
+        },
+        {
+          "id": "902ab258-508e-11ed-b106-08c0eb31fffb",
+          "type": "PRODUCT",
+          "name": "Печенье Самокат, в форме орешков, с варёным сгущённым молоком, 300 г",
+          "quantity": 3,
+          "prices": {
+            "current": 29900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/02/ab1bb1ec-3f7e-42ab-9d98-86fc99e5b0c3?resolution=480x480"
+            }
+          ],
+          "slug": "pechene-samokat-v-forme-oreshkov-s-varyonym-sgushchyonnym-molokom-300-g"
+        },
+        {
+          "id": "f81f5b03-0714-11eb-8599-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Варёное сгущённое молоко Алексеевское, 8,5%, цельное, с сахаром, 360г",
+          "quantity": 10,
+          "prices": {
+            "current": 16500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/09/bbebc76e-c277-4608-a0ea-d22a8ef718ea?resolution=480x480"
+            }
+          ],
+          "slug": "varyonoe-sgushchyonnoe-moloko-alekseevskoe-8-5-tselnoe-s-sakharom-360g"
+        },
+        {
+          "id": "88f0c782-876d-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко сгущённое Алексеевское, 8,5%, с сахаром, печенье, 270 г",
+          "quantity": 9,
+          "prices": {
+            "current": 13900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/10/3359c5b2-e586-48eb-aeb6-e3d5f88281d7?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-sgushchyonnoe-alekseevskoe-8-5-s-sakharom-pechene-270-g"
+        },
+        {
+          "id": "8ae24e07-9002-11ed-885d-08c0eb32014b",
+          "type": "PRODUCT",
+          "name": "Готовый завтрак Chocozavr, зерновые подушечки, шоколад и молоко, 220 г",
+          "quantity": 10,
+          "prices": {
+            "current": 18500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/11/891377d8-dbf2-4f6c-9140-3b8a815cc8fd?resolution=480x480"
+            }
+          ],
+          "slug": "gotovyy-zavtrak-chocozavr-zernovye-podushechki-shokolad-i-moloko-220-g"
+        },
+        {
+          "id": "db1b0411-ef08-11e8-80c5-0cc47a817925",
+          "type": "PRODUCT",
+          "name": "Конфеты Рот Фронт, Птичье молоко, сливочно-ванильные, 225 г",
+          "quantity": 8,
+          "prices": {
+            "current": 15900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/08/ac30b325-610e-4473-a6b7-da107e16f478?resolution=480x480"
+            }
+          ],
+          "slug": "konfety-rot-front-ptiche-moloko-slivochno-vanilnye-225-g"
+        },
+        {
+          "id": "d267201a-e700-429f-900f-13be5f211671",
+          "type": "PRODUCT",
+          "name": "Эскимо Bounty, с мякотью кокоса и кокосовым молоком, в глазури, 60 г",
+          "quantity": 20,
+          "prices": {
+            "current": 19800
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/f2c4454b-70c9-4212-80a4-3ca635e72da0?resolution=480x480"
+            }
+          ],
+          "slug": "eskimo-bounty-s-myakotyu-kokosa-i-kokosovym-molokom-v-glazuri-60-g"
+        },
+        {
+          "id": "03304ba3-7f31-11ef-b10b-08c0eb31fffb",
+          "type": "PRODUCT",
+          "name": "Соус Heinz, Тоффи карамель, с цельным сгущённым молоком, 200 г",
+          "quantity": 10,
+          "prices": {
+            "current": 15900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/46ec81e9-dbca-40da-9416-2ebbf8e498c2?resolution=480x480"
+            }
+          ],
+          "slug": "sous-heinz-toffi-karamel-s-tselnym-sgushchyonnym-molokom-200-g"
+        },
+        {
+          "id": "ecb0f18c-0ef9-11f0-aa3c-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Кокосовое молоко Import Drinks, Milk Jambo, манго, 0,33 л",
+          "quantity": 5,
+          "prices": {
+            "current": 17900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/12/f5e97f9a-7c2e-4830-845d-44bf7f00daa1?resolution=480x480"
+            }
+          ],
+          "slug": "kokosovoe-moloko-import-drinks-milk-jambo-mango-0-33-l"
+        },
+        {
+          "id": "2bdbfe3b-548a-11ed-885b-08c0eb32014b",
+          "type": "PRODUCT",
+          "name": "Пломбир Вологодский пломбир, на варёном сгущённом молоке, в вафельном стаканчике, 100 г",
+          "quantity": 10,
+          "prices": {
+            "current": 7900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/04/f2ff2d8c-4282-4064-8a1c-1f9f1225dc53?resolution=480x480"
+            }
+          ],
+          "slug": "plombir-vologodskiy-plombir-na-varyonom-sgushchyonnom-moloke-v-vafelnom-stakanchike-100-g"
+        },
+        {
+          "id": "109f6246-48de-11eb-85a3-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Творожный сырок Самокат, в молочном шоколаде, со сгущённым варёным молоком, 40 г",
+          "quantity": 9,
+          "prices": {
+            "current": 4900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/05577526-32b3-4f07-aefe-ebe2507b1bfa?resolution=480x480"
+            }
+          ],
+          "slug": "tvorozhnyy-syrok-samokat-v-molochnom-shokolade-so-sgushchyonnym-varyonym-molokom-40-g"
+        },
+        {
+          "id": "83f3b933-3f1f-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Творожный сырок 36 копеек, Картошка, со сгущённым молоком, глазированный, 40 г",
+          "quantity": 8,
+          "prices": {
+            "current": 5000
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/09/2e5f2a9a-d2c8-4839-ac8f-01ec4549500d?resolution=480x480"
+            }
+          ],
+          "slug": "tvorozhnyy-syrok-36-kopeek-kartoshka-so-sgushchyonnym-molokom-glazirovannyy-40-g"
+        },
+        {
+          "id": "06ee82de-028f-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Овсяные хлопья Быстров, с клубникой и молоком, без варки, в пакетах, 240 г",
+          "quantity": 5,
+          "prices": {
+            "current": 19900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/02/2a4a76d3-0cbc-4800-9095-5ac521b060dc?resolution=480x480"
+            }
+          ],
+          "slug": "ovsyanye-khlopya-bystrov-s-klubnikoy-i-molokom-bez-varki-v-paketakh-240-g"
+        },
+        {
+          "id": "bee93d3c-01af-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Творожный сырок Самокат, с варёным сгущённым молоком, в глазури со вкусом карамели, с печеньем, 50г",
+          "quantity": 10,
+          "prices": {
+            "current": 8900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/03/626438ee-1265-4646-a74b-a29537c3d078?resolution=480x480"
+            }
+          ],
+          "slug": "tvorozhnyy-syrok-samokat-s-varyonym-sgushchyonnym-molokom-v-glazuri-so-vkusom-karameli-s-pechenem-50g"
+        },
+        {
+          "id": "2960d020-fabe-11f0-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Блинное пирожное Самокат, «Крепвиль», с кремом из творожного сыра и сгущенного молока, 125 г",
+          "quantity": 4,
+          "prices": {
+            "current": 29900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/07/54dfce95-230d-40c5-8bdc-0a13445b1b30?resolution=480x480"
+            }
+          ],
+          "slug": "blinnoe-pirozhnoe-samokat-krepvil-s-kremom-iz-tvorozhnogo-syra-i-sgushchennogo-moloka-125-g"
+        },
+        {
+          "id": "e0a296e6-2908-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Бисквитное пирожное Milka Шоколадный перекус, с цельным молоком, в молочном шоколаде, 27 г",
+          "quantity": 6,
+          "prices": {
+            "current": 9800
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/03/f4a9ccb8-5599-4a2d-be70-fa4cc039d756?resolution=480x480"
+            }
+          ],
+          "slug": "biskvitnoe-pirozhnoe-milka-shokoladnyy-perekus-s-tselnym-molokom-v-molochnom-shokolade-27-g"
+        },
+        {
+          "id": "42f189e5-01d0-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Бисквитное пирожное Orion Bungo, с двойной начинкой, со вкусом шоколада и молока, 120 г",
+          "quantity": 10,
+          "prices": {
+            "current": 12500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/08/d2171675-ab78-40e3-9779-519e72724469?resolution=480x480"
+            }
+          ],
+          "slug": "biskvitnoe-pirozhnoe-orion-bungo-s-dvoynoy-nachinkoy-so-vkusom-shokolada-i-moloka-120-g"
+        },
+        {
+          "id": "1a1b8739-c243-11ec-b96b-08c0eb32008b",
+          "type": "PRODUCT",
+          "name": "Мороженое Bounty, с кокосовым молоком, мякотью кокоса и молочным шоколадом, в ведёрке, 272 г",
+          "quantity": 7,
+          "prices": {
+            "current": 79900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/07/52046546-0365-44c5-9878-da6683b32b6e?resolution=480x480"
+            }
+          ],
+          "slug": "morozhenoe-bounty-s-kokosovym-molokom-myakotyu-kokosa-i-molochnym-shokoladom-v-vedyorke-272-g"
+        },
+        {
+          "id": "b628adc8-9eb9-11f0-aa26-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молочный кофейный напиток Самокат, Латте, на безлактозном молоке, без добавления сахара, 245 мл",
+          "quantity": 3,
+          "prices": {
+            "current": 14900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/11/84fc373d-b2ff-4fad-bf65-7d296a855fc8?resolution=480x480"
+            }
+          ],
+          "slug": "molochnyy-kofeynyy-napitok-samokat-latte-na-bezlaktoznom-moloke-bez-dobavleniya-sakhara-245-ml"
+        },
+        {
+          "id": "998c9e28-29b7-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Овсяная каша Creative Kitchen, молочная, с варёным сгущённым молоком и миндальными лепестками, 250 г",
+          "quantity": 1,
+          "prices": {
+            "current": 14900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/03/abfcff87-73b4-44d3-877c-12e724368b70?resolution=480x480"
+            }
+          ],
+          "slug": "ovsyanaya-kasha-creative-kitchen-molochnaya-s-varyonym-sgushchyonnym-molokom-i-mindalnymi-lepestkami-250-g"
+        },
+        {
+          "id": "f90332d0-875a-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Бисквитное пирожное Milino, без сахара, с кремом с цельным молоком и молочным белком, 28 г",
+          "quantity": 10,
+          "prices": {
+            "current": 9200
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/07/787165aa-7018-48a5-af89-4777c1ff25be?resolution=480x480"
+            }
+          ],
+          "slug": "biskvitnoe-pirozhnoe-milino-bez-sakhara-s-kremom-s-tselnym-molokom-i-molochnym-belkom-28-g"
+        },
+        {
+          "id": "7da410e3-85a2-11eb-85a3-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Из Испании: Гель для душа Dicora Urban Fit, молоко и дыня, с витамином А, 400 мл",
+          "quantity": 1,
+          "prices": {
+            "current": 34900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/09/13a9c605-2af8-4caa-bda3-3b4e15eb9513?resolution=480x480"
+            }
+          ],
+          "slug": "iz-ispanii-gel-dlya-dusha-dicora-urban-fit-moloko-i-dynya-s-vitaminom-a-400-ml"
+        },
+        {
+          "id": "c33e06c3-08c5-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Напиток Nawon, Cocogurt, с соком манго, с мякотью кокоса и пребиотиком, без газа, 0,25 л",
+          "quantity": 10,
+          "prices": {
+            "current": 14900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/02/91959208-cc73-4ba7-9ce0-7e35763a1747?resolution=480x480"
+            }
+          ],
+          "slug": "napitok-nawon-cocogurt-s-sokom-mango-s-myakotyu-kokosa-i-prebiotikom-bez-gaza-0-25-l"
+        },
+        {
+          "id": "bd43583f-08c5-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Напиток Nawon, Cocogurt, с соком клубники, с мякотью кокоса и пребиотиком, без газа, 0,25 л",
+          "quantity": 10,
+          "prices": {
+            "current": 14900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/02/52b2e080-8b15-4a32-958d-99b8ffa66766?resolution=480x480"
+            }
+          ],
+          "slug": "napitok-nawon-cocogurt-s-sokom-klubniki-s-myakotyu-kokosa-i-prebiotikom-bez-gaza-0-25-l"
+        },
+        {
+          "id": "290c94c2-15ff-11f0-aa3c-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Соевый растительный напиток Milx, 1,1%, банановый, 1 л",
+          "quantity": 3,
+          "prices": {
+            "current": 16500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/6032c991-4f06-4534-b99a-4b5db17174f3?resolution=480x480"
+            }
+          ],
+          "slug": "soevyy-rastitelnyy-napitok-milx-1-1-bananovyy-1-l"
+        },
+        {
+          "id": "49ebe1fa-1ef5-11ed-ae72-08c0eb320147",
+          "type": "PRODUCT",
+          "name": "Молоко М, 3,2%, ультрапастеризованное, 950 г",
+          "quantity": 10,
+          "prices": {
+            "current": 14500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/ef8c1fa1-7d8e-4683-84dc-3d9d0d23a84c?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-m-3-2-ultrapasterizovannoe-950-g"
+        },
+        {
+          "id": "864cf350-0158-11eb-8599-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Молоко Село Зелёное, 3,2%, пастеризованное, 1,947 л",
+          "quantity": 2,
+          "prices": {
+            "current": 20900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/11/ff41fe60-8e73-4228-ad11-3d9da5b0d6c9?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-selo-zelyonoe-3-2-pasterizovannoe-1-947-l"
+        },
+        {
+          "id": "502b12b0-4023-11ed-b106-08c0eb31fffb",
+          "type": "PRODUCT",
+          "name": "Молоко Эконива ультрапастеризованное, с 3 лет, 3,2%, 1 л",
+          "quantity": 10,
+          "prices": {
+            "current": 11900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/e85d9020-8dc6-4e42-b166-e5bf62e74e37?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-ekoniva-ultrapasterizovannoe-s-3-let-3-2-1-l"
+        },
+        {
+          "id": "c077901c-23a4-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молочный напиток Parmalat, Спокойной ночи, 1,8%, без лактозы, с экстрактом липы, 1 л",
+          "quantity": 8,
+          "prices": {
+            "current": 19500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/11/27d2d147-2316-4ac4-b1b0-a1aee514be1e?resolution=480x480"
+            }
+          ],
+          "slug": "molochnyy-napitok-parmalat-spokoynoy-nochi-1-8-bez-laktozy-s-ekstraktom-lipy-1-l"
+        },
+        {
+          "id": "0d26440a-4f74-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко ProteinRex, 1,8%, безлактозное, ультрапастеризованное, высокобелковое, 500 мл",
+          "quantity": 9,
+          "prices": {
+            "current": 14900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/24dda615-d7b3-4831-b13d-f8c4ae182e39?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-proteinrex-1-8-bezlaktoznoe-ultrapasterizovannoe-vysokobelkovoe-500-ml"
+        },
+        {
+          "id": "f1ff1520-9c99-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Сгущённое молоко Koshechka, 6%, чёрное, 270 г",
+          "quantity": 10,
+          "prices": {
+            "current": 15500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/08/91e42431-b38a-44c7-9442-7032e3d6e97d?resolution=480x480"
+            }
+          ],
+          "slug": "sgushchyonnoe-moloko-koshechka-6-chyornoe-270-g"
+        },
+        {
+          "id": "0cfe1e6a-c2c1-11ea-b7de-0050560306e1",
+          "type": "PRODUCT",
+          "name": "Вафельные рулетики Яшкино, со вкусом сгущённого молока, 160 г",
+          "quantity": 10,
+          "prices": {
+            "current": 9800
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/65b7fad4-e034-4d43-ad90-22c1561380cd?resolution=480x480"
+            }
+          ],
+          "slug": "vafelnye-ruletiki-yashkino-so-vkusom-sgushchyonnogo-moloka-160-g"
+        },
+        {
+          "id": "7e5fee21-c9b6-11eb-85ac-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Сыр Самокат, «Грано Кози», полутвёрдый, из козьего молока, 150 г",
+          "quantity": 1,
+          "prices": {
+            "current": 42900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/6a9e6101-e77c-42ec-a741-f7d43e2f3e0e?resolution=480x480"
+            }
+          ],
+          "slug": "syr-samokat-grano-kozi-polutvyordyy-iz-kozego-moloka-150-g"
+        },
+        {
+          "id": "1ab2dc9a-2fdd-11f0-9bb2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Бисквитное пирожное Milino, глазированное, с кремом и цельным молоком, 30 г",
+          "quantity": 6,
+          "prices": {
+            "current": 6700
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/9e2b4c28-98c5-4826-b59a-eeaa9be3a15c?resolution=480x480"
+            }
+          ],
+          "slug": "biskvitnoe-pirozhnoe-milino-glazirovannoe-s-kremom-i-tselnym-molokom-30-g"
+        },
+        {
+          "id": "d5202d3a-ef08-11e8-80c5-0cc47a817925",
+          "type": "PRODUCT",
+          "name": "Молочный шоколад Ritter Sport, альпийское молоко, 30% какао, 100 г",
+          "quantity": 17,
+          "prices": {
+            "current": 18500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/04/7fd21ed2-2d38-43a6-8b7d-2baf2f524f0a?resolution=480x480"
+            }
+          ],
+          "slug": "molochnyy-shokolad-ritter-sport-alpiyskoe-moloko-30-kakao-100-g"
+        },
+        {
+          "id": "7c80a0ba-019e-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Сливки Самокат, 20%, ультрапастеризованные, 200 мл",
+          "quantity": 20,
+          "prices": {
+            "current": 8500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/06/12bb7e2b-54a3-4b44-882a-8e1529cb2c34?resolution=480x480"
+            }
+          ],
+          "slug": "slivki-samokat-20-ultrapasterizovannye-200-ml"
+        },
+        {
+          "id": "c9017b94-2121-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Растительный напиток Самокат, кокос и банан, 1 л",
+          "quantity": 4,
+          "prices": {
+            "current": 16900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/08/5c2b5bdb-9d70-45ed-ae7d-2b1d6b63d706?resolution=480x480"
+            }
+          ],
+          "slug": "rastitelnyy-napitok-samokat-kokos-i-banan-1-l"
+        },
+        {
+          "id": "4e395b42-7c2c-11f0-aa3c-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Сливки Самокат, 10%, питьевые, ультрапастеризованные, 200 мл",
+          "quantity": 20,
+          "prices": {
+            "current": 4900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/04/0d1e6255-64bd-4b31-8b94-70d07e47d108?resolution=480x480"
+            }
+          ],
+          "slug": "slivki-samokat-10-pitevye-ultrapasterizovannye-200-ml"
+        },
+        {
+          "id": "cca1530c-4d80-11ee-b971-08c0eb32008b",
+          "type": "PRODUCT",
+          "name": "Миндальный напиток Planto, без сахара, 1,2%, 1 л",
+          "quantity": 7,
+          "prices": {
+            "current": 27300
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/03/0ed32c40-33ba-45fc-b89b-73226ff79833?resolution=480x480"
+            }
+          ],
+          "slug": "mindalnyy-napitok-planto-bez-sakhara-1-2-1-l"
+        },
+        {
+          "id": "6abdcf61-43da-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Растительный напиток Овсяша, 1,5%, без сахара, мультизлаковый, с 3 лет, 1 л",
+          "quantity": 6,
+          "prices": {
+            "current": 15500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/06/5977e9a0-4dff-4fdd-8355-ed8c6326bd0c?resolution=480x480"
+            }
+          ],
+          "slug": "rastitelnyy-napitok-ovsyasha-1-5-bez-sakhara-multizlakovyy-s-3-let-1-l"
+        },
+        {
+          "id": "0ed90bb1-7ea2-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Кокосовый напиток Kara Barista, 11%, 1 л",
+          "quantity": 4,
+          "prices": {
+            "current": 39900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/07/98e34676-677d-420e-9e06-f5c3e822f80d?resolution=480x480"
+            }
+          ],
+          "slug": "kokosovyy-napitok-kara-barista-11-1-l"
+        },
+        {
+          "id": "522cba40-d962-11ef-aa23-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Растительный напиток Hi, 3,2%, банан, 1 л",
+          "quantity": 4,
+          "prices": {
+            "current": 14400
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/08/3f53fabf-89ea-4415-a6cb-9adec5d3801a?resolution=480x480"
+            }
+          ],
+          "slug": "rastitelnyy-napitok-hi-3-2-banan-1-l"
+        },
+        {
+          "id": "a0d9903d-7e9b-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Растительный коктейль Hi, 1%, медовая дыня, 1 л",
+          "quantity": 7,
+          "prices": {
+            "current": 17900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/07/6412bcd8-b539-4dfc-99cf-aaad1bee82c5?resolution=480x480"
+            }
+          ],
+          "slug": "rastitelnyy-kokteyl-hi-1-medovaya-dynya-1-l"
+        },
+        {
+          "id": "ce892cce-1564-4e9a-84bd-c9ac0da104a8",
+          "type": "PRODUCT",
+          "name": "Куриное яйцо Самокат, СО, с ярким желтком, коричневое, 10 шт.",
+          "quantity": 10,
+          "prices": {
+            "current": 14500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/10/cd42a0d6-bec6-4cc8-9c71-e8a60b852b29?resolution=480x480"
+            }
+          ],
+          "slug": "kurinoe-yaytso-samokat-so-s-yarkim-zheltkom-korichnevoe-10-sht"
+        },
+        {
+          "id": "3a3b6cc8-0517-42fb-9801-31c9db37a84d",
+          "type": "PRODUCT",
+          "name": "Куриное яйцо Самокат, с йодом и селеном, С1, коричневое, 10 шт.",
+          "quantity": 8,
+          "prices": {
+            "current": 13500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/10/72b5f09f-c7ec-4060-8e4f-35aad5133ca9?resolution=480x480"
+            }
+          ],
+          "slug": "kurinoe-yaytso-samokat-s-yodom-i-selenom-s1-korichnevoe-10-sht"
+        },
+        {
+          "id": "fb1f1789-75d2-11ef-b10b-08c0eb31fffb",
+          "type": "PRODUCT",
+          "name": "Овсяная каша Самокат, ассорти, 5 шт., 200 г",
+          "quantity": 8,
+          "prices": {
+            "current": 8900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/12/becbbdd8-055f-4970-99f9-a95501d018e3?resolution=480x480"
+            }
+          ],
+          "slug": "ovsyanaya-kasha-samokat-assorti-5-sht-200-g"
+        },
+        {
+          "id": "d020e126-37a2-11eb-859a-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Овсяные хлопья Самокат, 400 г",
+          "quantity": 1,
+          "prices": {
+            "current": 6500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/03/d3544186-a6f2-4c7b-a87c-88d2b489fc82?resolution=480x480"
+            }
+          ],
+          "slug": "ovsyanye-khlopya-samokat-400-g"
+        },
+        {
+          "id": "0bb46e73-93e4-11f0-aa3c-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Овсяная каша Самокат, 17% протеина, с клубникой, быстрого приготовления, без добаления сахара, 40 г",
+          "quantity": 15,
+          "prices": {
+            "current": 6900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/12/ea2ebe97-ed4b-435c-aa15-9c10a36d1e8b?resolution=480x480"
+            }
+          ],
+          "slug": "ovsyanaya-kasha-samokat-17-proteina-s-klubnikoy-bystrogo-prigotovleniya-bez-dobaleniya-sakhara-40-g"
+        },
+        {
+          "id": "11bf607e-93e4-11f0-aa3c-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Овсяная каша Самокат, 17% протеина, с черникой, быстрого приготовления, без добаления сахара, 40 г",
+          "quantity": 11,
+          "prices": {
+            "current": 6900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/12/1c6e9a65-69e8-4c93-826c-410bd6574c9a?resolution=480x480"
+            }
+          ],
+          "slug": "ovsyanaya-kasha-samokat-17-proteina-s-chernikoy-bystrogo-prigotovleniya-bez-dobaleniya-sakhara-40-g"
+        },
+        {
+          "id": "d9ac4673-37a2-11eb-859a-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Овсяные хлопья Самокат, Геркулес, 400 г",
+          "quantity": 9,
+          "prices": {
+            "current": 6900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/12/91b57f58-5903-43ff-981b-efa9535d7b50?resolution=480x480"
+            }
+          ],
+          "slug": "ovsyanye-khlopya-samokat-gerkules-400-g"
+        },
+        {
+          "id": "24a1b04a-2446-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Растительный напиток Hungry Panda, ультрапастеризованный, овсяное печенье, 1 л",
+          "quantity": 2,
+          "prices": {
+            "current": 15900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/03/8bff3a5e-f840-4811-bb7c-1d23f1ee94f7?resolution=480x480"
+            }
+          ],
+          "slug": "rastitelnyy-napitok-hungry-panda-ultrapasterizovannyy-ovsyanoe-pechene-1-l"
+        },
+        {
+          "id": "dbb129f0-7e2e-11ee-b10b-08c0eb31fffb",
+          "type": "PRODUCT",
+          "name": "Сыр «Фета» Самокат, 250 г",
+          "quantity": 5,
+          "prices": {
+            "current": 22900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/02/85184c39-3f09-4419-b497-288199e47da9?resolution=480x480"
+            }
+          ],
+          "slug": "syr-feta-samokat-250-g"
+        },
+        {
+          "id": "1702d722-1e14-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Медовые звёздочки Самокат, с мармеладом, со вкусом бабл-гам, 108 г",
+          "quantity": 1,
+          "prices": {
+            "current": 19900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/04/bfa18bda-a814-42ba-94cc-45163753c790?resolution=480x480"
+            }
+          ],
+          "slug": "medovye-zvyozdochki-samokat-s-marmeladom-so-vkusom-babl-gam-108-g"
+        },
+        {
+          "id": "b72f4bb8-7ba2-11ed-885b-08c0eb32014b",
+          "type": "PRODUCT",
+          "name": "Шоколадные шарики Самокат, 200 г",
+          "quantity": 2,
+          "prices": {
+            "current": 9900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/12/16ef832d-7ed2-4564-af10-b0974eed9ef4?resolution=480x480"
+            }
+          ],
+          "slug": "shokoladnye-shariki-samokat-200-g"
+        },
+        {
+          "id": "e4155d4f-37a2-11eb-859a-1c34dae33151",
+          "type": "PRODUCT",
+          "name": "Гречневые хлопья Самокат, 400 г",
+          "quantity": 4,
+          "prices": {
+            "current": 9500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/03/2d09051e-7f60-4a36-81a9-5d2d543c8a63?resolution=480x480"
+            }
+          ],
+          "slug": "grechnevye-khlopya-samokat-400-g"
+        },
+        {
+          "id": "ffa389a8-c92a-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Шарики Самокат, со вкусом чёрной смородины, 200 г",
+          "quantity": 10,
+          "prices": {
+            "current": 14900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/10/bcf8dcef-568c-4d8c-aa6c-80695adfe449?resolution=480x480"
+            }
+          ],
+          "slug": "shariki-samokat-so-vkusom-chyornoy-smorodiny-200-g"
+        },
+        {
+          "id": "7edc86e2-a33b-11ef-ae7a-08c0eb320147",
+          "type": "PRODUCT",
+          "name": "Творог Самокат, 9%, 180 г",
+          "quantity": 13,
+          "prices": {
+            "current": 10500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/a54142d7-31a5-4e34-818b-9775e29b95a1?resolution=480x480"
+            }
+          ],
+          "slug": "tvorog-samokat-9-180-g"
+        },
+        {
+          "id": "5252b734-6124-11ee-885f-08c0eb32014b",
+          "type": "PRODUCT",
+          "name": "Печенье-сэндвич Самокат, с начинкой суфле, 160 г",
+          "quantity": 1,
+          "prices": {
+            "current": 21500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/956f67c8-e113-45f8-ad41-96fb7392ef12?resolution=480x480"
+            }
+          ],
+          "slug": "pechene-sendvich-samokat-s-nachinkoy-sufle-160-g"
+        },
+        {
+          "id": "33934ccb-96bb-11ea-bc7d-0050560306e1",
+          "type": "PRODUCT",
+          "name": "Молоко Самокат, 3,2%, пастеризованное, 950 мл",
+          "quantity": 0,
+          "prices": {
+            "current": 10900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/05/cefa2b02-1d01-4ec0-88fe-d905ff86ae04?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-samokat-3-2-pasterizovannoe-950-ml"
+        },
+        {
+          "id": "54953dd3-ce9e-11ef-aa23-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Кокосовый напиток Самокат, 1 л",
+          "quantity": 0,
+          "prices": {
+            "current": 17500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/268e420e-0f7d-4f69-ba9a-75467d66561a?resolution=480x480"
+            }
+          ],
+          "slug": "kokosovyy-napitok-samokat-1-l"
+        },
+        {
+          "id": "d0ed31c9-ce9e-11ef-aa23-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Банановый напиток Самокат, 1 л",
+          "quantity": 0,
+          "prices": {
+            "current": 16900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/1599fe69-988b-47b4-b3a7-004297763f5f?resolution=480x480"
+            }
+          ],
+          "slug": "bananovyy-napitok-samokat-1-l"
+        },
+        {
+          "id": "4b4bf2c1-f5c0-11ef-9bb0-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Фундуковый напиток Самокат, ультрапастеризованный, 1 л",
+          "quantity": 0,
+          "prices": {
+            "current": 15900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/11/bea7b3a0-5404-4945-9409-efe7a48abf74?resolution=480x480"
+            }
+          ],
+          "slug": "fundukovyy-napitok-samokat-ultrapasterizovannyy-1-l"
+        },
+        {
+          "id": "e8bed3fa-da6f-11ef-9bb0-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Молоко Свежее завтра, 2,5%, ультрапастеризованное, 500 мл",
+          "quantity": 0,
+          "prices": {
+            "current": 7900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/bacd5f0f-8ddf-4bef-92e5-03aa9dc48080?resolution=480x480"
+            }
+          ],
+          "slug": "moloko-svezhee-zavtra-2-5-ultrapasterizovannoe-500-ml"
+        },
+        {
+          "id": "a2959087-3b51-11ed-b96c-08c0eb32008b",
+          "type": "PRODUCT",
+          "name": "Снежок Северное молоко Вологодский, 2,5%, 470 г",
+          "quantity": 0,
+          "prices": {
+            "current": 5700
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/eb38e038-deca-4415-8751-85cc74e42284?resolution=480x480"
+            }
+          ],
+          "slug": "snezhok-severnoe-moloko-vologodskiy-2-5-470-g"
+        },
+        {
+          "id": "7bfc7109-0665-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Овсяная каша Dostaевский, на кокосовом молоке, с манго, 220 г",
+          "quantity": 0,
+          "prices": {
+            "current": 22900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/10/127dacae-7970-48d8-a0dd-2f11f95848e3?resolution=480x480"
+            }
+          ],
+          "slug": "ovsyanaya-kasha-dostaevskiy-na-kokosovom-moloke-s-mango-220-g"
+        },
+        {
+          "id": "43b1da34-794e-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Сырники Самокат, с маком, с варёным сгущённым молоком, 150 г",
+          "quantity": 0,
+          "prices": {
+            "current": 20900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/06/4cf13831-3122-4bba-98f8-60b8929c8e96?resolution=480x480"
+            }
+          ],
+          "slug": "syrniki-samokat-s-makom-s-varyonym-sgushchyonnym-molokom-150-g"
+        },
+        {
+          "id": "c865ba1d-87da-11ef-8861-08c0eb32014b",
+          "type": "PRODUCT",
+          "name": "Молочный шоколад Алёнка Стань звездой, Много молока, 90 г",
+          "quantity": 0,
+          "prices": {
+            "current": 19900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/e024da2d-5e0e-4c98-a7e0-d1c144ac8b66?resolution=480x480"
+            }
+          ],
+          "slug": "molochnyy-shokolad-alyonka-stan-zvezdoy-mnogo-moloka-90-g"
+        },
+        {
+          "id": "658c953c-48a3-11ee-b10a-08c0eb31fffb",
+          "type": "PRODUCT",
+          "name": "Питьевой йогурт Самокат, 3,2%, из козьего молока, злаки и фундук, 300 г",
+          "quantity": 0,
+          "prices": {
+            "current": 9900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/2018d987-f184-4d8c-9001-f5671469353a?resolution=480x480"
+            }
+          ],
+          "slug": "pitevoy-yogurt-samokat-3-2-iz-kozego-moloka-zlaki-i-funduk-300-g"
+        },
+        {
+          "id": "7c80a245-019e-11f1-9ee2-be3af2b6059f",
+          "type": "PRODUCT",
+          "name": "Сливки Самокат, 10%, безлактозные, ультрапастеризованные, 200 мл",
+          "quantity": 0,
+          "prices": {
+            "current": 7500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/06/1d138591-9a93-4f92-ae7d-1335ac41e980?resolution=480x480"
+            }
+          ],
+          "slug": "slivki-samokat-10-bezlaktoznye-ultrapasterizovannye-200-ml"
+        },
+        {
+          "id": "771d84cc-f0c1-11ee-b973-08c0eb32008b",
+          "type": "PRODUCT",
+          "name": "Cухой завтрак «Шоколадная гранола» Самокат, 250 г",
+          "quantity": 0,
+          "prices": {
+            "current": 12900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/12/bfc589ad-3f2d-4a2a-8968-03c7770c1903?resolution=480x480"
+            }
+          ],
+          "slug": "cukhoy-zavtrak-shokoladnaya-granola-samokat-250-g"
+        },
+        {
+          "id": "711364dc-b85e-11ef-ae7a-08c0eb320147",
+          "type": "PRODUCT",
+          "name": "Cухой завтрак «Гранола» Самокат, 23% протеина, с малиной и семечками тыквы, 250 г",
+          "quantity": 0,
+          "prices": {
+            "current": 27900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/12/11de9d8d-247b-4eac-80fc-7f305aa91684?resolution=480x480"
+            }
+          ],
+          "slug": "cukhoy-zavtrak-granola-samokat-23-proteina-s-malinoy-i-semechkami-tykvy-250-g"
+        },
+        {
+          "id": "4960d5a9-08da-11ed-885a-08c0eb32014b",
+          "type": "PRODUCT",
+          "name": "Сухой завтрак «Шоколадная гранола» Самокат, банан и фундук, 250 г",
+          "quantity": 0,
+          "prices": {
+            "current": 13900
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/12/574d1996-0832-4d28-b717-f9df99954ae1?resolution=480x480"
+            }
+          ],
+          "slug": "sukhoy-zavtrak-shokoladnaya-granola-samokat-banan-i-funduk-250-g"
+        },
+        {
+          "id": "4960d5a4-08da-11ed-885a-08c0eb32014b",
+          "type": "PRODUCT",
+          "name": "Сухой завтрак «Гранола» Самокат, клубника и семена льна, 250 г",
+          "quantity": 0,
+          "prices": {
+            "current": 15500
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2025/12/89529937-fd14-4acf-a1a2-3caf01a253b6?resolution=480x480"
+            }
+          ],
+          "slug": "sukhoy-zavtrak-granola-samokat-klubnika-i-semena-lna-250-g"
+        },
+        {
+          "id": "302d0b6d-a77a-11ef-b973-08c0eb32008b",
+          "type": "PRODUCT",
+          "name": "Злаково-фруктовый батончик Gipopo, с яблоком, бананом, и клубникой, с 12 месяцев, 20 г",
+          "quantity": 0,
+          "prices": {
+            "current": 4400
+          },
+          "media": [
+            {
+              "type": "IMAGE",
+              "url": "https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/01/424c9804-4ab3-434d-8672-e7f38ec7661d?resolution=480x480"
+            }
+          ],
+          "slug": "zlakovo-fruktovyy-batonchik-gipopo-s-yablokom-bananom-i-klubnikoy-s-12-mesyatsev-20-g"
+        }
+      ]
+    }
+  ]
+}

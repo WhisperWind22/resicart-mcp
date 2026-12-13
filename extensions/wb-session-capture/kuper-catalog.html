@@ -1,0 +1,9 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ResiCart — каталог Купера</title><link rel="stylesheet" href="oneclick.css"></head>
+<body><main class="dashboard"><header class="brand"><strong>ResiCart</strong></header><h1>Передать каталог Купера</h1>
+<p>Откройте обычный поиск Купера в этом окне Chrome. Выберите вкладку: передача один раз перезагрузит её и прочитает только ответ поиска товаров. Cookies, заголовки и личный аккаунт не передаются.</p>
+<label>Вкладка поиска <select id="tab"></select></label><button id="list" class="secondary">Обновить список</button>
+<div class="diagnostic-actions"><button id="capture">Передать товары</button><button id="cancel" class="secondary" disabled>Остановить</button><button id="receipt" class="secondary" disabled>Проверить квитанцию</button></div>
+<p id="message" role="status" aria-live="polite"></p>
+<p>Снимок действует 10 минут от исходного запроса. В MCP выберите source=browser_snapshot, available_only=false и ту же поисковую фразу. Это сведения каталога: вход в аккаунт, доставку, сроки и остатки они не подтверждают.</p>
+<p>Настройки автообновления других магазинов сохраняются. После проверки магазина или неизвестного исхода передача не повторяется автоматически.</p><p><a href="connect.html">Подключения</a></p>
+</main><script type="module" src="kuper-catalog-ui.mjs"></script></body></html>

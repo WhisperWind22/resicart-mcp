@@ -1,0 +1,163 @@
+{
+  "isOpened": true,
+  "sections": [
+    {
+      "items": [
+        {
+          "key": "283951",
+          "title": {
+            "text": "без антибиотиков"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81187",
+          "title": {
+            "text": "без ароматизаторов"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81190",
+          "title": {
+            "text": "без вкусовых добавок"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81191",
+          "title": {
+            "text": "без глутамата натрия"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81192",
+          "title": {
+            "text": "без глютена"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81193",
+          "title": {
+            "text": "без ГМО"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "283952",
+          "title": {
+            "text": "без гормонов роста"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81194",
+          "title": {
+            "text": "без загустителей"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "150308",
+          "title": {
+            "text": "без заменителя молочного жира"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81195",
+          "title": {
+            "text": "без злаков"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81196",
+          "title": {
+            "text": "без искусственных добавок"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81197",
+          "title": {
+            "text": "без искусственных красителей"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81201",
+          "title": {
+            "text": "без консервантов"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81205",
+          "title": {
+            "text": "без лактозы"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81208",
+          "title": {
+            "text": "без молочного белка"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81209",
+          "title": {
+            "text": "без пальмового масла"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "269270",
+          "title": {
+            "text": "без подсластителей"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81211",
+          "title": {
+            "text": "без сахара"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81215",
+          "title": {
+            "text": "без сои"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "268571",
+          "title": {
+            "text": "без углеводов"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "283953",
+          "title": {
+            "text": "без хлора"
+          },
+          "hasParanja": true
+        },
+        {
+          "key": "81219",
+          "title": {
+            "text": "без яиц"
+          },
+          "hasParanja": true
+        }
+      ]
+    }
+  ]
+}

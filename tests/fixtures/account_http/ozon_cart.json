@@ -1,0 +1,25 @@
+{
+  "widgetStates": {
+    "cartSplit-1": {
+      "cartItems": [
+        {
+          "product": {
+            "id": "12345",
+            "titleColumn": {
+              "text": "Synthetic item"
+            },
+            "priceColumn": {}
+          },
+          "controls": {
+            "quantity": {
+              "current": 2
+            }
+          },
+          "checkbox": {
+            "isChecked": true
+          }
+        }
+      ]
+    }
+  }
+}

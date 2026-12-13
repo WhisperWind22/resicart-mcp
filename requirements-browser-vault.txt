@@ -1,0 +1,2 @@
+# Optional local OS credential store; no browser/server dependency for session-only use.
+keyring==25.7.0

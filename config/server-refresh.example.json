@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "enabled": false,
+  "config_dir": "/home/USER/.config/ozon-mcp",
+  "state_dir": "/home/USER/.local/state/localcart/server-refresh",
+  "browser": "chromium",
+  "timeout": 60,
+  "cooldown": 900,
+  "refresh_before": 300,
+  "max_seed_age": 86400,
+  "min_available_mb": 512,
+  "jobs": [
+    {
+      "store": "wildberries",
+      "scope": "catalog",
+      "context_id": "home",
+      "renew_cookie_names": [],
+      "identity_cookie_names": [],
+      "account_consent": false,
+      "yandex_sso_consent": false
+    }
+  ]
+}

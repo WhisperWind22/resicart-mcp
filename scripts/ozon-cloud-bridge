@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Optional shared Streamable HTTP frontend. Authentication is enforced by Access.
+# Bind only to loopback; never tunnel the cookie receiver on port 18765.
+set -euo pipefail
+if [[ "${1:-}" == --help ]]; then
+  printf '%s\n' 'Usage: ozon-cloud-bridge [shopping]' \
+    'Requires mcp-proxy and ~/.local/bin/ozon-mcp-http.' \
+    'Loopback only: http://127.0.0.1:18766/mcp. NOT authenticated by itself.' \
+    'Publish ONLY behind Cloudflare Access Service Auth; see docs/CLOUD-MCP.ru.md.'
+  exit 0
+fi
+mode=()
+if [[ $# == 1 && "$1" =~ ^(shopping|addressed)$ ]]; then
+  mode=("$1")
+elif [[ $# != 0 ]]; then
+  echo 'Only shopping or addressed mode is accepted.' >&2; exit 2
+fi
+command -v mcp-proxy >/dev/null || { echo 'Install separately: uv tool install mcp-proxy' >&2; exit 2; }
+launcher="$HOME/.local/bin/ozon-mcp-http"
+[[ -x "$launcher" ]] || { echo 'Install the existing ozon-mcp-http launcher first.' >&2; exit 2; }
+args=(--host=127.0.0.1 --port=18766 --stateless --no-pass-environment --env OZON_INSTANCE cloud)
+for key in HOME PATH USER LOGNAME LANG LC_ALL XDG_CONFIG_HOME SHOPPING_CONTEXT_ID XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS; do
+  if [[ -n "${!key:-}" ]]; then args+=(--env "$key" "${!key}"); fi
+done
+exec env -u OPENAI_API_KEY -u CONTROL_PLANE_API_KEY -u OPENAI_ADMIN_KEY \
+  -u CF_ACCESS_CLIENT_SECRET -u TUNNEL_TOKEN \
+  mcp-proxy "${args[@]}" -- "$launcher" ${mode[@]+"${mode[@]}"}

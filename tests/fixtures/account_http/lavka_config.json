@@ -1,0 +1,21 @@
+{
+  "web_city": "2",
+  "locale": "ru-RU",
+  "position": [
+    30.0,
+    59.0
+  ],
+  "depot_type": "regular",
+  "depot_id": "depot-fixture",
+  "address": {
+    "city": "Test City",
+    "street": "Test Street",
+    "house": "1",
+    "flat": "2"
+  },
+  "delivery_type": "eats_dispatch",
+  "delivery_time_info": {
+    "tariff": "default",
+    "kind": "on_demand"
+  }
+}

@@ -1,0 +1,34 @@
+title = "ResiCart secret scanning"
+
+[extend]
+useDefault = true
+
+# Do not skip tests or fixtures: a captured session can leak there too.
+[[allowlists]]
+description = "Generated local dependencies and VCS internals only"
+paths = [
+  '''(^|/)\.venv/''',
+  '''(^|/)\.git/''',
+  '''(^|/)__pycache__/''',
+  '''(^|/)\.pytest_cache/''',
+  '''(^|/)\.ruff_cache/''',
+]
+
+# Preserve the default detector. Exceptions require BOTH the exact source path
+# and the exact non-credential fixture; no tests/fixtures directory is skipped.
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Exact synthetic Lamoda review-image filename used in URL-policy tests"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(^|/)tests/test_lamoda_review_urls\.py$''']
+regexes = ['''^12345678-abcd-1234-abcd-123456789abc-Abc123Def45-A9\.jpeg$''']
+
+[[rules.allowlists]]
+description = "Invalid query literal adjacent to a credential-rejection test"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(^|/)tests/test_wb_history_extension\.mjs$''']
+regexes = ['''^exclude_b2b=maybe$''']

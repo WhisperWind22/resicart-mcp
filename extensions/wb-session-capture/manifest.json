@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "ResiCart Shopping Sessions",
+  "version": "0.15.8",
+  "description": "Обновление подключённых магазинов одной кнопкой. Без DevTools; сессии передаются только вашему MCP.",
+  "devtools_page": "devtools.html",
+  "background": {
+    "service_worker": "catalog-background.mjs",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "ResiCart — обновить магазины"
+  },
+  "permissions": [
+    "storage",
+    "nativeMessaging",
+    "activeTab",
+    "alarms",
+    "debugger"
+  ],
+  "optional_permissions": [
+    "cookies",
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "https://*.ozon.ru/*",
+    "https://*.wildberries.ru/*",
+    "https://lavka.yandex.ru/*",
+    "https://*.yandex.ru/*",
+    "https://*.lamoda.ru/*",
+    "https://*.samokat.ru/*",
+    "https://*.kuper.ru/*",
+    "https://*.lenta.com/*",
+    "https://*.perekrestok.ru/*",
+    "https://*.5ka.ru/*",
+    "https://*.magnit.ru/*",
+    "https://*.dixy.ru/*",
+    "https://*.aliexpress.ru/*"
+  ],
+  "incognito": "split",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
+  },
+  "minimum_chrome_version": "120"
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Expire private Ozon reproduction traces independently of MCP requests
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+AccuracySec=1s
+Unit=localcart-private-trace-prune.service
+
+[Install]
+WantedBy=timers.target

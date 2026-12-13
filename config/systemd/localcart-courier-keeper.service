@@ -1,0 +1,26 @@
+[Unit]
+Description=Restore explicitly pinned Ozon courier target after a session import
+ConditionPathExists=/srv/localcart/config/ozon-mcp/address-state/courier-policy.json
+
+[Service]
+Type=oneshot
+User=localcart
+Group=localcart
+Environment=HOME=/srv/localcart
+Environment=XDG_CACHE_HOME=/srv/localcart/state
+Environment=SHOPPING_CONFIG_DIR=/srv/localcart/config/ozon-mcp
+Environment=PYTHONPATH=/opt/localcart/app/src
+Environment=LOCALCART_PROXY=socks5h://127.0.0.1:19633
+ExecStart=/opt/localcart/venv/bin/python -B -m ozon_mcp.courier_keeper
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+ReadWritePaths=/srv/localcart/config/ozon-mcp/address-state
+ReadWritePaths=/srv/localcart/config/ozon-mcp/diagnostics
+ReadWritePaths=-/srv/localcart/config/ozon-mcp/private-traces
+ReadWritePaths=/srv/localcart/state
+UMask=0077
+TimeoutStartSec=100

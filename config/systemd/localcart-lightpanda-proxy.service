@@ -1,0 +1,28 @@
+[Unit]
+Description=ResiCart loopback HTTPS CONNECT bridge to approved SOCKS egress
+Requires=localcart-socks-firewall.service
+After=localcart-socks-firewall.service localcart-router-socks.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=localcart
+Group=localcart
+Environment=PYTHONPATH=/opt/localcart/app/src
+ExecStart=/opt/localcart/lightpanda-venv/bin/python -B -m ozon_mcp.lightpanda_proxy --listen-port 19634 --socks-port 19633
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=5s
+KillMode=control-group
+MemoryMax=64M
+TasksMax=16
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+UMask=0077
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

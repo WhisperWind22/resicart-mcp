@@ -1,0 +1,2 @@
+# Optional DESKTOP helper only. Do not install in the MCP image/runtime.
+playwright>=1.55,<2

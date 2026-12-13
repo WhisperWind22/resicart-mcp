@@ -1,0 +1,15 @@
+# REQUIRED: create a Cloudflare Access self-hosted application for the ENTIRE
+# hostname below, with a Service Auth policy allowing only your service token.
+# Tunnel alone is NOT authentication. Do not use a quick/public unauthenticated tunnel.
+tunnel: REPLACE_WITH_TUNNEL_UUID
+credentials-file: /home/REPLACE_WITH_USER/.cloudflared/REPLACE_WITH_TUNNEL_UUID.json
+
+ingress:
+  - hostname: ozon-mcp.example.com
+    path: ^/mcp/?$
+    service: http://127.0.0.1:18766
+    originRequest:
+      httpHostHeader: 127.0.0.1:18766
+  - service: http_status:404
+# No /status, /sse, cookies, import endpoint, browser debugging port, SSH or shell.
+# Cookie receiver 127.0.0.1:18765 MUST NEVER be added here.

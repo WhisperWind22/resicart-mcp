@@ -1,0 +1,105 @@
+/** Fetch one already-observed public product photograph, never merchant cookies. */
+import {fail} from './schema.mjs';
+export const MAX_IMAGE_BYTES=512*1024;
+const HOST={ozon_fresh:/^ir(?:-[0-9]+)?\.ozone\.ru$/,ozon:/^ir(?:-[0-9]+)?\.ozone\.ru$/,wildberries:/^basket-[0-9]{2,3}\.wbbasket\.ru$/,
+ lamoda:/^[a-z0-9-]+\.lmcdn\.ru$/,lavka:/^avatars\.mds\.yandex\.net$/,
+ aliexpress:/^(?:[a-z0-9-]+\.)?(?:alicdn\.com|aliexpress-media\.com)$/};
+export const IMAGE_ORIGINS=Object.freeze({ozon_fresh:['https://*.ozone.ru/*'],ozon:['https://*.ozone.ru/*'],wildberries:['https://*.wbbasket.ru/*'],
+ lamoda:['https://*.lmcdn.ru/*'],lavka:['https://avatars.mds.yandex.net/*'],
+ aliexpress:['https://*.alicdn.com/*','https://alicdn.com/*','https://*.aliexpress-media.com/*','https://aliexpress-media.com/*']});
+export const imagePermissions=ids=>({origins:[...new Set(ids.flatMap(id=>IMAGE_ORIGINS[id]??[]))]});
+export function publicImageURL(store,value){
+ try{const u=new URL(value);
+  if(typeof value!=='string'||value.length>2000||u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash||!HOST[store]?.test(u.hostname))return null;
+  return u.href;
+ }catch{return null;}
+}
+function signature(bytes){
+ if(bytes.length>=16&&String.fromCharCode(...bytes.slice(4,8))==='ftyp'){
+  const size=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0);
+  if(size>=16&&size<=bytes.length&&size%4===0){
+   const brands=[String.fromCharCode(...bytes.slice(8,12))];
+   for(let i=16;i<size;i+=4)brands.push(String.fromCharCode(...bytes.slice(i,i+4)));
+   if(brands.includes('avif')&&!brands.includes('avis'))return 'image/avif';
+  }
+ }
+ if(bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return 'image/jpeg';
+ if(bytes.length>=8&&[137,80,78,71,13,10,26,10].every((b,i)=>bytes[i]===b))return 'image/png';
+ if(bytes.length>=12&&String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP')return 'image/webp';
+ return null;
+}
+function base64(bytes){
+ const pieces=[];for(let i=0;i<bytes.length;i+=16384)pieces.push(String.fromCharCode(...bytes.subarray(i,i+16384)));
+ return btoa(pieces.join(''));
+}
+// Browser codec operations do not accept AbortSignal. Stop waiting on abort and
+// close a decoded bitmap even if it arrives after the caller's deadline.
+function bounded(promise,signal,late=()=>{}){
+ return new Promise((resolve,reject)=>{
+  let settled=false;
+  const abort=()=>{if(!settled){settled=true;reject(new Error('STOPPED'));}};
+  if(signal.aborted)abort();else signal.addEventListener('abort',abort,{once:true});
+  Promise.resolve(promise).then(value=>{
+   signal.removeEventListener('abort',abort);
+   if(settled){late(value);return;}settled=true;resolve(value);
+  },error=>{signal.removeEventListener('abort',abort);if(!settled){settled=true;reject(error);}});
+ });
+}
+async function supportedImage(bytes,mime,signal){
+ if(mime!=='image/avif')return {bytes,mime};
+ if(typeof globalThis.createImageBitmap!=='function'||typeof globalThis.OffscreenCanvas!=='function')fail('IMAGE_TYPE_UNSUPPORTED');
+ let bitmap;
+ try{
+  bitmap=await bounded(globalThis.createImageBitmap(new Blob([bytes],{type:mime})),signal,b=>b.close());
+  const {width,height}=bitmap;
+  if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||width>4096||height>4096||width*height>16000000)fail('IMAGE_TOO_LARGE');
+  if(signal.aborted)fail('STOPPED');
+  const canvas=new OffscreenCanvas(width,height),context=canvas.getContext('2d');
+  if(!context)fail('IMAGE_TYPE_UNSUPPORTED');context.drawImage(bitmap,0,0);
+  const blob=await bounded(canvas.convertToBlob({type:'image/webp',quality:.85}),signal);
+  if(!['image/webp','image/png','image/jpeg'].includes(blob.type))fail('IMAGE_TYPE_UNSUPPORTED');
+  if(blob.size>MAX_IMAGE_BYTES)fail('IMAGE_TOO_LARGE');
+  const output=new Uint8Array(await bounded(blob.arrayBuffer(),signal));
+  if(output.byteLength>MAX_IMAGE_BYTES)fail('IMAGE_TOO_LARGE');
+  if(signature(output)!==blob.type)fail('IMAGE_TYPE_UNSUPPORTED');
+  return {bytes:output,mime:blob.type};
+ }finally{bitmap?.close();}
+}
+export async function fetchProductImage(store,url,{fetcher=globalThis.fetch,signal}={}){
+ if(signal?.aborted)fail('STOPPED');
+ if(publicImageURL(store,url)!==url)fail('IMAGE_NOT_AVAILABLE');
+ const bound=AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(10000)]);
+ let response,reader;
+ try{
+  response=await fetcher(url,{method:'GET',credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal:bound});
+  if(bound.aborted)fail(signal?.aborted?'STOPPED':'BROWSER_TIMEOUT');
+  if(!response.ok||response.redirected||response.url&&response.url!==url)fail('IMAGE_NOT_AVAILABLE');
+  let mime=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  // Observed Lamoda CDN JPEGs also use generic binary metadata; inspect only this bounded body.
+  const lamodaBinary=store==='lamoda'&&mime==='application/octet-stream';
+  if(!lamodaBinary&&!['image/jpeg','image/png','image/webp','image/avif'].includes(mime))fail('IMAGE_TYPE_UNSUPPORTED');
+  const declared=response.headers.get('content-length');
+  if(declared!==null&&(!/^[0-9]+$/.test(declared)||Number(declared)>MAX_IMAGE_BYTES))fail('IMAGE_TOO_LARGE');
+  reader=response.body?.getReader();if(!reader)fail('IMAGE_NOT_AVAILABLE');
+  const parts=[];let size=0;
+  while(true){
+   if(bound.aborted)fail(signal?.aborted?'STOPPED':'BROWSER_TIMEOUT');
+   const {done,value}=await reader.read();if(done)break;
+   size+=value.byteLength;if(size>MAX_IMAGE_BYTES)fail('IMAGE_TOO_LARGE');parts.push(value);
+  }
+  if(bound.aborted)fail(signal?.aborted?'STOPPED':'BROWSER_TIMEOUT');
+  const bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.byteLength;}
+  const detected=signature(bytes);
+  if(lamodaBinary)mime=detected;
+  if(!detected||detected!==mime)fail('IMAGE_TYPE_UNSUPPORTED');
+  const output=await supportedImage(bytes,mime,bound);
+  if(bound.aborted)fail(signal?.aborted?'STOPPED':'BROWSER_TIMEOUT');
+  return {type:'image',data:base64(output.bytes),mimeType:output.mime};
+ }catch(e){
+  if(signal?.aborted)fail('STOPPED');if(bound.aborted)fail('BROWSER_TIMEOUT');
+  if(['IMAGE_NOT_AVAILABLE','IMAGE_TYPE_UNSUPPORTED','IMAGE_TOO_LARGE'].includes(e?.message))throw e;
+  fail('IMAGE_NOT_AVAILABLE');
+ }finally{
+  if(reader)await reader.cancel().catch(()=>{});else await response?.body?.cancel().catch(()=>{});
+ }
+}

@@ -1,0 +1,20 @@
+[Unit]
+Description=Prune expired private traces and Dixy renewal checkpoints
+
+[Service]
+Type=oneshot
+User=localcart
+Group=localcart
+Environment=SHOPPING_CONFIG_DIR=/srv/localcart/config/ozon-mcp
+Environment=PYTHONPATH=/opt/localcart/app/src
+ExecStart=/opt/localcart/venv/bin/python -B -m ozon_mcp.private_trace --prune
+ExecStart=/opt/localcart/venv/bin/python -B -m ozon_mcp.dixy_refresh prune --context home
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/localcart/config/ozon-mcp/private-traces
+ReadWritePaths=-/srv/localcart/config/ozon-mcp/contexts/home/dixy-refresh
+UMask=0077
+TimeoutStartSec=15

@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Optional offline Chromium DOM regressions. All pages are synthetic; no shop requests."""
+import unittest
+from browser_test_support import extension_root, launch_options, require_playwright
+
+require_playwright()
+from playwright.sync_api import sync_playwright
+EXT = extension_root()
+URLS = {
+    'ozon': 'https://www.ozon.ru/product/fixture-123/',
+    'wildberries': 'https://www.wildberries.ru/catalog/123/detail.aspx',
+    'lavka': 'https://lavka.yandex.ru/good/fixture-milk',
+}
+class DOMTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pw = sync_playwright().start()
+        cls.browser = cls.pw.chromium.launch(**launch_options(cls.pw))
+        cls.reader = (EXT/'page-reader.mjs').read_text().replace('export function readPage', 'function readPage', 1)
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close(); cls.pw.stop()
+    def read(self, store, html, kind='product'):
+        context=self.browser.new_context(service_workers='block')
+        context.route('**/*', lambda route: route.abort())
+        page=context.new_page()
+        page.route('**/*', lambda route: route.abort())
+        page.set_content('<html><body>'+html+'</body></html>')
+        try:
+            # A synthetic location fixture avoids administrator-blocked merchant navigation.
+            # Real Chromium renders DOM; URL and Chrome APIs are not live integration.
+            return page.evaluate('(args)=>{const location={href:args.expectedURL};'+self.reader+';return readPage(args)}',dict(store=store,kind=kind,limit=10,expectedURL=URLS[store]))
+        finally:
+            context.close()
+    def test_visible_price_precedes_conflicting_jsonld(self):
+        r=self.read('lavka','''<script type="application/ld+json">{"@type":"Product","url":"https://lavka.yandex.ru/good/fixture-milk","name":"Milk","offers":{"price":159,"priceCurrency":"RUB"}}</script><h1>Milk</h1><div data-testid="product-price">142 ₽ вместо 169 ₽</div>''')
+        x=r['items'][0]
+        self.assertEqual(x['price_text'],'142 ₽ вместо 169 ₽'); self.assertEqual(x['price_source'],'visible_dom')
+        self.assertEqual(len(x['price_candidates']),2)
+        self.assertEqual(x['price_candidates'][1]['source'],'json_ld')
+    def test_rating_heading_does_not_become_wb_product_name(self):
+        r=self.read('wildberries','<h1>4,9</h1><h2 class="product-page__title">Кабель HOCO 1 м</h2><div class="price-block__final-price">294 ₽</div>')
+        self.assertEqual(r['items'][0]['name'],'Кабель HOCO 1 м');self.assertEqual(r['items'][0]['price_text'],'294 ₽')
+    def test_unbound_product_jsonld_is_not_current_product(self):
+        r=self.read('ozon','<script type="application/ld+json">{"@type":"Product","name":"Recommended product","offers":{"price":5}}</script>')
+        self.assertEqual(r.get('error'),'CATALOG_NOT_READY')
+    def test_gallery_excludes_recommendations_and_external_hosts(self):
+        r=self.read('ozon','<h1>Cable</h1><div data-widget="webGallery"><img src="https://ir.ozone.ru/a.jpg"><img src="https://ir.ozone.ru/b.jpg"><img src="https://evil.test/a.jpg"></div><aside><img src="https://ir.ozone.ru/other.jpg"></aside>')
+        self.assertEqual(r['items'][0]['image_urls'],['https://ir.ozone.ru/a.jpg','https://ir.ozone.ru/b.jpg'])
+    def test_description_and_characteristics_are_product_scoped(self):
+        r=self.read('ozon','<h1>Cable</h1><div data-widget="webDescription">Public cable description</div><div data-widget="webCharacteristics"><dl><dt>Длина</dt><dd>1 м</dd></dl></div><aside><dl><dt>Private</dt><dd>SECRET</dd></dl></aside>')
+        self.assertEqual(r['items'][0]['characteristics'],[dict(name='Длина',value='1 м')])
+        self.assertNotIn('SECRET',str(r))
+    def test_loaded_reviews_preserve_variant_uncertainty(self):
+        r=self.read('wildberries','<h1>Cable</h1><div class="feedback__item" data-feedback-id="fixture-review"><div class="feedback__text">Нормальный кабель</div><time datetime="2026-11-01">1 ноября</time><div class="feedback__rating" aria-label="5 из 5"></div></div>',kind='reviews')
+        self.assertEqual(r['reviews'][0]['text'],'Нормальный кабель')
+        self.assertEqual(r['reviews'][0]['rating'],5)
+        self.assertEqual(r['reviews'][0]['scope'],'unknown')
+        self.assertFalse(r['complete'])
+    def test_no_reviews_is_not_verified_empty(self):
+        r=self.read('ozon','<h1>Cable</h1>',kind='reviews')
+        self.assertEqual(r.get('error'),'REVIEWS_NOT_OBSERVED')
+    def test_delivery_reads_only_dedicated_header_not_body_addresses(self):
+        r=self.read('ozon','<header><div data-widget="addressBookBar">Доставка: Тестовая улица, дом 1</div></header><p>Другой адрес SECRET</p>',kind='delivery')
+        self.assertIn('Тестовая',r['delivery']['label']);self.assertNotIn('SECRET',str(r))
+        self.assertFalse(r['delivery']['address_verified'])
+    def test_filters_read_only_observed_control_labels(self):
+        r=self.read('ozon','<aside data-widget="searchResultsFilters"><fieldset><legend>Бренд</legend><label><input type="checkbox" name="brand" value="10" checked>Fixture</label></fieldset></aside>',kind='filters')
+        self.assertEqual(r['filters'][0]['options'][0]['label'],'Fixture')
+        self.assertTrue(r['filters'][0]['options'][0]['selected'])
+
+    def test_recommendation_price_is_not_product_price(self):
+        r=self.read('ozon','<h1>Cable</h1><aside><div itemprop="price">99 ₽</div></aside>')
+        self.assertIsNone(r['items'][0]['price_text'])
+    def test_jsonld_null_rating_is_unknown_not_zero(self):
+        r=self.read('ozon','<h1>Cable</h1><script type="application/ld+json">{"@type":"Product","sku":"123","name":"Cable","aggregateRating":{"ratingValue":null,"reviewCount":null}}</script>')
+        self.assertIsNone(r['items'][0]['rating'])
+    def test_ambiguous_visible_price_is_not_chosen_arbitrarily(self):
+        r=self.read('lavka','<h1>Milk</h1><div data-testid="product-price">100 ₽</div><div data-testid="product-price">200 ₽</div>')
+        self.assertIsNone(r['items'][0]['price_text'])
+    def lavka_query(self,html,query='milk'):
+        context=self.browser.new_context(service_workers='block');context.route('**/*',lambda route:route.abort());page=context.new_page()
+        page.route('**/*',lambda route:route.abort());page.set_content(html)
+        source=(EXT/'lavka-search.mjs').read_text().replace('export function setLavkaQuery','function setLavkaQuery',1)
+        try:
+            return page.evaluate('(args)=>{const location={href:args.expectedURL};'+source+";let submitted=false,events=0;document.querySelector('form')?.addEventListener('submit',e=>{e.preventDefault();submitted=true});document.querySelector('input')?.addEventListener('input',()=>events++);const result=setLavkaQuery(args);return {result,submitted,events,value:document.querySelector('input')?.value};}",dict(expectedURL='https://lavka.yandex.ru/search',query=query))
+        finally: context.close()
+    def test_lavka_uses_native_input_event_without_form_submission(self):
+        r=self.lavka_query('<form><input type="search" value="old"><button>Submit</button></form><a href="https://lavka.yandex.ru/good/old">Old product</a>')
+        self.assertEqual(r['value'],'milk');self.assertEqual(r['events'],1);self.assertFalse(r['submitted'])
+        self.assertEqual(r['result']['previous_query'],'old');self.assertIn('/good/old',r['result']['before_signature'])
+    def test_lavka_refuses_ambiguous_search_inputs(self):
+        r=self.lavka_query('<input type="search"><input type="search">')
+        self.assertEqual(r['result'].get('error'),'SEARCH_UI_REQUIRED');self.assertEqual(r['events'],0)
+    def test_lavka_refuses_login_and_checkout_controls(self):
+        for html,error in [('<input type="password"><input type="search">','LOGIN_REQUIRED'),('<form action="/checkout"><input type="search"></form>','SEARCH_UI_REQUIRED')]:
+            r=self.lavka_query(html);self.assertEqual(r['result'].get('error'),error);self.assertEqual(r['events'],0)
+
+if __name__=='__main__': unittest.main(verbosity=2)

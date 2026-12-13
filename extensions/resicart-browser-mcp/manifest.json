@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "ResiCart Browser MCP (experimental)",
+  "version": "0.4.27",
+  "minimum_chrome_version": "120",
+  "description": "Personal shopping MCP in your Chrome. Separate optional OpenAI Tunnel; no cookie export or local server.",
+  "permissions": [
+    "scripting",
+    "storage",
+    "offscreen",
+    "alarms"
+  ],
+  "optional_permissions": ["nativeMessaging"],
+  "host_permissions": [
+    "https://api.openai.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://www.ozon.ru/*",
+    "https://ozon.ru/*",
+    "https://www.wildberries.ru/*",
+    "https://wildberries.ru/*",
+    "https://www.lamoda.ru/*",
+    "https://lamoda.ru/*",
+    "https://lavka.yandex.ru/*",
+    "https://aliexpress.ru/*",
+    "https://www.aliexpress.ru/*",
+    "https://*.ozone.ru/*",
+    "https://*.wbbasket.ru/*",
+    "https://*.lmcdn.ru/*",
+    "https://avatars.mds.yandex.net/*",
+    "https://*.alicdn.com/*",
+    "https://alicdn.com/*",
+    "https://*.aliexpress-media.com/*",
+    "https://aliexpress-media.com/*"
+  ],
+  "action": {
+    "default_title": "ResiCart: MCP в браузере"
+  },
+  "background": {
+    "service_worker": "background.mjs",
+    "type": "module"
+  },
+  "incognito": "not_allowed",
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; connect-src https://api.openai.com https://*.ozone.ru https://*.wbbasket.ru https://*.lmcdn.ru https://avatars.mds.yandex.net https://*.alicdn.com https://alicdn.com https://*.aliexpress-media.com https://aliexpress-media.com; base-uri 'none'; form-action 'none'; frame-src 'none'"
+  }
+}

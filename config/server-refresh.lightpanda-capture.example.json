@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "enabled": false,
+  "config_dir": "/home/USER/.config/ozon-mcp",
+  "state_dir": "/home/USER/.local/state/localcart/server-refresh",
+  "browser": "lightpanda",
+  "lightpanda_binary": "/home/USER/.local/bin/lightpanda-1.0.4-localcart1",
+  "timeout": 60,
+  "cooldown": 900,
+  "refresh_before": 300,
+  "max_seed_age": 86400,
+  "min_available_mb": 256,
+  "jobs": [
+    {
+      "store": "ozon",
+      "scope": "catalog",
+      "context_id": "home",
+      "refresh_mode": "capture",
+      "renew_cookie_names": [],
+      "identity_cookie_names": [
+        "__Secure-user-id"
+      ],
+      "account_consent": false,
+      "yandex_sso_consent": false
+    }
+  ],
+  "lightpanda_manifest": "/home/USER/.local/share/localcart/lightpanda-capabilities.json"
+}

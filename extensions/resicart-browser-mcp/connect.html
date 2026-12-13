@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ResiCart — MCP в Chrome</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<header><p class="eyebrow">LOCALCART · BROWSER MCP <span id="parser-version"></span> · EXPERIMENTAL</p><h1>Магазины прямо из Chrome</h1><p class="lead">Без отдельного сервера и переноса cookies. Используется ваш вход в этом профиле Chrome.</p></header>
+<section class="notice"><strong>Каталоги и доставка.</strong> Поиск, расширенные карточки, сравнение, фотографии и загруженные отзывы. Продолжение поиска использует сохранённые карточки; Ozon может подгрузить следующую порцию. Фильтры и выбранная подпись доставки доступны только как наблюдения. Адрес доставки Ozon и Лавки можно менять по запросу из чата. Наличие и доставка по адресу не подтверждаются.</section>
+<div class="layout"><section class="card"><h2>1. Разрешите магазины</h2><p>Расширение работает только со своими вкладками выбранных магазинов. Другие вкладки не читаются. Для фотографий запрашивается отдельный доступ к публичным CDN магазинов.</p><div id="stores"></div><p class="small">Лавка: расширение пробует её видимый поисковый input. При неоднозначном поле или неподтверждённом обновлении выдачи вернётся ошибка. Чтение уже открытого каталога доступно отдельно.</p></section>
+<section class="card"><h2>2. Подключите свой туннель</h2>
+<label for="tunnel-id">Tunnel ID</label><input id="tunnel-id" type="text" placeholder="tunnel_…" maxlength="80" spellcheck="false" autocomplete="off">
+<label for="runtime-key">Личный runtime key: только Tunnels Read + Use</label><input id="runtime-key" type="password" maxlength="512" autocomplete="off" spellcheck="false">
+<label for="config-file">Или импортируйте личное подключение (.json)</label><input id="config-file" type="file" accept="application/json,.json">
+<p class="small">Импорт заполняет поля этой вкладки и не подключается автоматически. Используйте только свой файл с ограниченным runtime key.</p>
+<p class="small">Ключ нужен только соединению с OpenAI и не передаётся магазину или модели. Без сохранения он остаётся в памяти до полного выхода из Chrome или перезагрузки расширения.</p>
+<label class="check"><input type="checkbox" id="remember-connection">Запоминать подключение и подключаться при запуске Chrome</label>
+<p class="small">По умолчанию ключ сохраняется в этом профиле Chrome без дополнительного пароля и не синхронизируется с другими устройствами. Работает на Windows, macOS и Linux без установки помощника.</p>
+<details><summary>Способ сохранения — дополнительные настройки</summary>
+<label for="connection-storage">Где хранить подключение</label><select id="connection-storage"><option value="browser">В Chrome — без дополнительных паролей</option><option value="system">В системном хранилище — нужен помощник</option></select>
+<p class="small">В Chrome ключ хранится без отдельного шифрования расширением; доступ к файлам профиля позволяет его прочитать. Необязательный системный вариант использует macOS Keychain или Windows Credential Manager по инструкции START-BROWSER-MCP-PERSISTENCE.ru.md.</p>
+<p id="system-copy-status" class="small" hidden>Осталась прежняя копия ключа в системном хранилище. Она не используется для подключения через Chrome. Её можно удалить отдельно, если помощник доступен.</p>
+<button id="forget-system-copy" hidden disabled>Удалить старую системную копию</button>
+</details>
+<label class="check"><input type="checkbox" id="consent">Разрешаю передавать найденные карточки, публичные отзывы и выбранную подпись доставки в мой облачный чат через OpenAI. Это личное экспериментальное подключение.</label>
+<div class="actions"><button id="connect" class="primary">Подключить MCP</button><button id="disconnect" disabled>Отключить</button></div>
+<div class="actions"><button id="reconnect-saved" disabled>Подключить сохранённое</button><button id="forget-connection" disabled>Забыть подключение</button></div>
+<p id="saved-status" class="small">Сохранённого подключения нет.</p>
+<p id="status" class="status" role="status" aria-live="polite">Не подключено</p><p id="code" class="small code"></p>
+</section></div>
+<section class="card"><h2>Проверка без облака</h2><p>Откройте магазин кнопкой выше, войдите и выберите доставку. Эта проверка не требует ключа и ничего не покупает.</p><div class="test-row"><select id="test-store" aria-label="Магазин для проверки"></select><select id="test-mode" aria-label="Режим проверки"><option value="search">Поиск</option><option value="catalog">Открытый каталог</option><option value="delivery">Подпись доставки</option></select><input id="test-query" value="футболка" maxlength="200" aria-label="Запрос"><button id="test">Проверить чтение</button></div><pre id="test-result" aria-live="polite">Результат появится здесь. Секреты не выводятся.</pre></section>
+<section class="card"><h2>Диагностика подключения</h2><p>Скопируйте версию расширения, способ сохранения и коды состояния для разбора проблемы. В сводку не входят ключи, адрес доставки и содержимое страниц.</p><button id="copy-diagnostics">Скопировать диагностику</button><p id="diagnostic-status" class="small" role="status" aria-live="polite"></p><textarea id="diagnostic-output" aria-label="Диагностическая сводка для копирования" readonly hidden rows="10" spellcheck="false"></textarea></section>
+<details class="card"><summary>Подключение ChatGPT и ограничения</summary>
+<p>Создайте отдельный приватный Secure MCP Tunnel в OpenAI и добавьте его как собственное MCP-подключение по инструкции README.md внутри расширения. Не используйте одновременно тот же Tunnel ID для Python MCP и расширения.</p>
+<p>После подключения эту страницу можно закрыть: MCP и туннель работают в фоне расширения. Вкладки магазинов тоже можно закрывать — поиск откроет новую, а карточка восстановится по свежей ссылке. Chrome должен продолжать работать. С включённым сохранением соединение восстанавливается после запуска браузера; иначе ключ нужно ввести снова. «Отключить» выключает автозапуск, сохраняя ключ в выбранном хранилище; «Забыть» удаляет сохранённое подключение из него. Старые ссылки товаров требуют нового поиска.</p>
+<p>При CAPTCHA или новом входе нажмите «Открыть», выполните проверку на сайте и нажмите «Проверка пройдена». Автоматического решения CAPTCHA, перебора браузерных отпечатков или скрытого резервного транспорта нет.</p>
+<p>Сначала вызовите <code>localcart_echo</code> из чата. Проверьте <code>browser_capabilities</code> — полный перенос серверных функций пока не завершён. Затем <code>search_browser_products</code> или <code>read_browser_catalog</code>. Возможность получения задач из OpenAI зависит от вашего подключения; offline-тест не доказывает работу в облаке.</p>
+</details>
+<footer>Режим без отдельного сервера. При переносе прежний исполнитель туннеля отключается после проверки.</footer>
+</main><script type="module" src="connect.mjs"></script></body></html>

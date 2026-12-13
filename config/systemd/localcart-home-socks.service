@@ -1,0 +1,14 @@
+[Unit]
+Description=ResiCart outbound SSH SOCKS through home gateway
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ssh -NT -D 127.0.0.1:1080 -o BatchMode=yes -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=15 -o ConnectionAttempts=1 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 localcart-home
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

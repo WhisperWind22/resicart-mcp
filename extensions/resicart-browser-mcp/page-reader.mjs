@@ -1,0 +1,745 @@
+/** Chrome isolated world. No fetch/cookies/storage; optional exact Ozon review-section reveal. Text is untrusted. */
+export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuery,diagnostics=false,revealReviews=false,revealDetails=false,searchCollection=false,reviewCollection=false,advanceReviews=false,expectedReviewTail}){
+ const fresh=store==='ozon_fresh';if(fresh)store='ozon';
+ const clean=(v,n=300)=>typeof v==='string'?v.toWellFormed().replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').trim().slice(0,n):'';
+ const defs={
+  ozon:{hosts:['ozon.ru','www.ozon.ru'],product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},
+  wildberries:{hosts:['wildberries.ru','www.wildberries.ru'],product:/^\/catalog\/\d+\/detail\.aspx$/},
+  lamoda:{hosts:['lamoda.ru','www.lamoda.ru'],product:/^\/p\/[a-zA-Z0-9_-]+\/[^?#]*$/},
+  lavka:{hosts:['lavka.yandex.ru'],product:/^\/(?:(?:supermarket\/)?good|product|products|item|goods)\/[a-zA-Z0-9_-]+\/?$/},
+  aliexpress:{hosts:['aliexpress.ru','www.aliexpress.ru'],product:/^\/item\/(?:[01]_)?[1-9][0-9]{8,19}\.html$/}
+ };
+ const d=defs[store];if(!d||location.href!==expectedURL)return {error:'PAGE_CHANGED'};
+ const current=new URL(location.href);
+ if(current.protocol!=='https:'||!d.hosts.includes(current.hostname)||current.port||current.username||current.password)return {error:'WRONG_PAGE'};
+ const visible=e=>!!e&&!!e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&getComputedStyle(e).display!=='none';
+ const title=clean(document.title,300),intro=clean(document.body?.innerText,1000);
+ if(/captcha|smartcaptcha|challenge/i.test(current.pathname)||store==='lamoda'&&/^\/xpvnsulc\/?$/.test(current.pathname)||
+  /подозрительная активность|доступ ограничен|подтвердите,? что вы|проверка браузера|access denied|verify you are human/i.test(title+' '+intro)||
+  [...document.querySelectorAll('iframe[src*="captcha"],iframe[src*="challenge"]')].some(visible))return {error:'CHALLENGE_REQUIRED'};
+ if(/\/(?:login|signin|auth)(?:\/|$)/i.test(current.pathname)||[...document.querySelectorAll('input[type="password"]')].some(visible))return {error:'LOGIN_REQUIRED'};
+ const canonical=value=>{try{const u=new URL(value,location.href);if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!d.hosts.includes(u.hostname)||!d.product.test(decodeURI(u.pathname)))return null;if(store==='aliexpress'){u.hostname='aliexpress.ru';u.pathname=u.pathname.replace(/^\/item\/[01]_/, '/item/');}if(fresh&&(u.searchParams.getAll('miniapp').length!==1||u.searchParams.get('miniapp')!=='supermarket'))return null;u.search=fresh?'?miniapp=supermarket':'';return u.href;}catch{return null;}};
+ const photo=value=>{if(typeof value!=='string'||!value.trim())return null;try{const u=new URL(value,location.href);if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||u.href.length>2000)return null;
+  const h=u.hostname;const suffix={ozon:['ozone.ru'],wildberries:['wbbasket.ru','wbstatic.net','wildberries.ru'],lamoda:['lamoda.ru','lamoda.net','lmcdn.ru'],lavka:['yandex.net','yandex.ru'],aliexpress:['alicdn.com','aliexpress-media.com']}[store];
+  if(!suffix.some(s=>h===s||h.endsWith('.'+s))||store==='aliexpress'&&!/^(?:[a-z0-9-]+\.)?(?:alicdn\.com|aliexpress-media\.com)$/.test(h))return null;u.search='';return u.href;}catch{return null;}};
+ const meaningful=name=>!!clean(name)&&!/^\s*[0-5](?:[.,]\d{1,2})?(?:\s*\/\s*5)?\s*$/.test(clean(name));
+ const firstVisible=selectors=>{for(const selector of selectors){const el=[...document.querySelectorAll(selector)].find(visible);if(el)return el;}return null;};
+ // Keep rendered payment conditions, but never promote a struck/hidden amount.
+ // Traverse only the already selected price block, with a fixed DOM budget.
+ const readPriceText=(node,max=180,excludedSelector=null)=>{
+  if(!node)return '';
+  const excluded=el=>{const style=getComputedStyle(el);return !!(excludedSelector&&el.matches?.(excludedSelector))||/^(?:DEL|S|STRIKE)$/.test(el.tagName)||style.display==='none'||style.visibility==='hidden'||/line-through/.test(style.textDecorationLine??'');};
+  let ancestor=node,depth=0;for(;ancestor&&depth<32;ancestor=ancestor.parentElement,depth++)if(excluded(ancestor))return '';
+  if(ancestor)return '';
+  let budget=200,overflow=false;
+  const read=(el,depth)=>{
+   if(--budget<0||depth>12){overflow=true;return '';}
+   if(el.nodeType===3)return el.textContent??'';
+   if(el.nodeType&&el.nodeType!==1)return '';
+   if(excluded(el))return '';
+   if(el.tagName==='BR')return ' ';
+   let value=el.childNodes?.length?'':el.innerText??'';
+   for(const child of el.childNodes??[]){value+=read(child,depth+1);if(overflow)break;}
+   return /^(?:inline|contents)/.test(getComputedStyle(el).display)?value:' '+value+' ';
+  };
+  const value=clean(read(node,0),max+1);return overflow||value.length>max?'':value;
+ };
+ const identity=value=>{const url=canonical(value);if(!url)return null;const p=new URL(url).pathname;
+  if(store==='lavka')return p.replace(/\/$/,'');
+  return p.match(({ozon:/([0-9]+)\/?$/,wildberries:/\/catalog\/([0-9]+)\/detail\.aspx$/,lamoda:/^\/p\/([^/]+)\//,aliexpress:/\/item\/([0-9]+)\.html$/})[store])?.[1]?.toLowerCase()??null;};
+ // Read only bounded, named public widget states. Never execute their actions
+ // or return tracking/action payloads to the caller.
+ const freshOffers=new Map();let freshSource=null;
+ if(fresh){
+  if(kind==='filters')return {error:'FRESH_OPERATION_UNSUPPORTED'};
+  const freshCatalog=/^\/category\/(?:supermarket-[a-zA-Z0-9_-]+|hleb-94622000)\/?$/.test(current.pathname)||
+   current.searchParams.get('deny_category_prediction')==='true'&&(
+    current.searchParams.get('category_was_predicted')==='true'&&current.pathname==='/category/frukty-i-yagody-92012000/'||
+    current.searchParams.get('brand_was_predicted')==='true'&&/^\/category\/supermarket-25000\/[a-z0-9][a-z0-9-]*-[0-9]+\/$/.test(current.pathname));
+  if(current.searchParams.getAll('miniapp').length!==1||current.searchParams.get('miniapp')!=='supermarket'||
+   !((['product','reviews'].includes(kind)||kind==='delivery'&&!!canonical(location.href))?!!canonical(location.href):freshCatalog))return {error:'FRESH_CHANNEL_UNVERIFIED'};
+  const awaitingWidgets=['loading','interactive'].includes(document.readyState);
+  let stateBytes=0;
+  const states=(prefix,max)=>{
+   const nodes=[...document.querySelectorAll('[id^="state-'+prefix+'-"][data-state]')];
+   if(nodes.length>max)throw Error('FRESH_OFFER_UNVERIFIED');
+   return nodes.map(node=>{
+    const raw=node.getAttribute('data-state');stateBytes+=raw?.length??0;
+    if(typeof raw!=='string'||raw.length>524288||stateBytes>2097152)throw Error('FRESH_OFFER_UNVERIFIED');
+    const value=JSON.parse(raw);if(!value||typeof value!=='object'||Array.isArray(value))throw Error('FRESH_OFFER_UNVERIFIED');return value;
+   });
+  };
+  const digits=value=>typeof value==='string'&&/^\d{1,100}$/.test(value)||Number.isSafeInteger(value)&&value>=0;
+  const put=(sku,schema,capacity)=>{
+   if(!digits(sku)||!digits(schema)||!Number.isSafeInteger(capacity)||capacity<=0)return false;
+   const value={sku:String(sku),delivery_schema:String(schema),purchase_capacity:capacity};
+   const old=freshOffers.get(value.sku);
+   if(old&&JSON.stringify(old)!==JSON.stringify(value)||freshOffers.size>=500&&!old)throw Error('FRESH_OFFER_UNVERIFIED');
+   freshOffers.set(value.sku,value);return true;
+  };
+  try{
+   const bars=states('searchBarDesktop',2);
+   if(!bars.length&&awaitingWidgets)return {error:'CATALOG_NOT_READY'};
+   if(bars.length!==1||bars[0].context?.contextTitle?.toLowerCase()!=='ozon fresh'||bars[0].context?.link!=='/category/supermarket-25000/?miniapp=supermarket&text={value}')return {error:'FRESH_CHANNEL_UNVERIFIED'};
+   if(!['product','reviews'].includes(kind)&&current.searchParams.has('text')&&
+    (current.searchParams.getAll('text').length!==1||bars[0].text!==current.searchParams.get('text')||expectedQuery!==undefined&&bars[0].text!==expectedQuery))return {error:'SEARCH_QUERY_UNVERIFIED'};
+   if(['product','reviews'].includes(kind)){
+    const productSKU=identity(location.href),offers=states('webAddToCart',4);
+    if(!offers.length&&awaitingWidgets)return {error:'CATALOG_NOT_READY'};
+    for(const state of offers){
+     // Native PDP can wrap the offer and its toCart button in firstButton.
+     const offer=state.firstButton?.toCart?state.firstButton:state;
+     const button=offer.toCart??offer.firstButton,action=button?.action,params=action?.params;
+     if(String(offer.sku)!==productSKU||button?.backgroundColor!=='bgFreshPrimary'||action?.id!=='addToCart'||
+      String(params?.sku)!==productSKU||String(params?.selectedDeliverySchema)!==String(offer.deliverySchema)||
+      !Number.isSafeInteger(offer.minAddToCartQuantity)||offer.minAddToCartQuantity<1||offer.freeRest<offer.minAddToCartQuantity||
+      !put(offer.sku,offer.deliverySchema,offer.freeRest))return {error:'FRESH_OFFER_UNVERIFIED'};
+    }
+    freshSource='native_product_offer';
+   }else if(kind!=='delivery'){
+    const grids=states('tileGridDesktop',20);
+    if(!grids.length&&awaitingWidgets)return {error:'CATALOG_NOT_READY'};
+    for(const grid of grids){
+     if(!Array.isArray(grid.items)||grid.items.length>500)return {error:'FRESH_OFFER_UNVERIFIED'};
+     for(const item of grid.items){
+      for(const button of [item.multiButton?.ozonButton,item.multiButton?.expressButton]){
+       const body=button?.addToCart,common=body?.actionButton?.common;
+       if(common?.testInfo?.automatizationId!=='freshAddToCart')continue;
+       const params=common.action?.params,url=canonical(item.action?.link);
+       if(button.type!=='addToCart'||body.theme?.styleWrapper?.style!=='DEFAULT_FRESH'||!url||!digits(item.sku)||
+        identity(url)!==String(item.sku)||String(body.skuId)!==String(item.sku)||common.action?.id!=='addToCart'||String(params?.id)!==String(item.sku)||!digits(params?.selectedDeliverySchema))return {error:'FRESH_OFFER_UNVERIFIED'};
+       // Zero capacity is not commissioned as a current Fresh offer.
+       if(body.quantityButton?.maxItems===0)continue;
+       if(!put(item.sku,params.selectedDeliverySchema,body.quantityButton?.maxItems))return {error:'FRESH_OFFER_UNVERIFIED'};
+      }
+     }
+    }
+    freshSource='native_catalog_offer';
+   }
+  }catch{return {error:'FRESH_OFFER_UNVERIFIED'};}
+  if(kind!=='delivery'&&!freshOffers.size)return {error:document.readyState==='loading'?'CATALOG_NOT_READY':'FRESH_OFFER_UNVERIFIED'};
+ }
+ const productPhoto=(img,url)=>{
+  const sources=[img?.currentSrc,img?.src];
+  // WB renders an alternate CDN but exposes its original public image URL.
+  if(store==='wildberries')sources.push(img?.getAttribute?.('data-src-pb'));
+  for(const source of sources){const value=photo(source);if(value&&(store!=='wildberries'||new URL(value).pathname.includes('/'+identity(url)+'/images/')))return value;}
+  return null;
+ };
+ const deliveryLabel=()=>{
+  const selectors={ozon:['header[data-widget="header"] [data-widget="addressBookBarWeb"]','[data-widget="addressBookBar"]','[data-widget="deliveryAddress"]'],wildberries:['header#header [data-testid="geo-delivery-points-popup-open"]','.header__address','[data-testid="delivery-address"]'],lamoda:['header .js-header-geo-wrapper .ui-geo-chooser__message','[data-testid="delivery-location"]','.header__location'],lavka:['header[data-testid="headerArea"] [data-testid="header-address-selection-button"]','[data-testid="address-button"]','[data-testid="delivery-address"]'],aliexpress:['[data-spm="header"]:is([class^="ShipToHeaderItem_ShipToHeaderItem__container__"],[class*=" ShipToHeaderItem_ShipToHeaderItem__container__"]) :is([class^="ShipToHeaderItem_GeoTooltip__text__"],[class*=" ShipToHeaderItem_GeoTooltip__text__"])','[data-testid="delivery-address"]']}[store];
+  if(store==='ozon'){
+   const labels=[...document.querySelectorAll('header[data-widget="header"] [data-widget="addressBookBarWeb"] .checkout_a4r[data-content]')].filter(visible);
+   if(labels.length===1){const label=clean(labels[0].innerText,300);if(label)return label;}
+  }
+  return clean(firstVisible(selectors)?.innerText,300)||null;
+ };
+ const finish=payload=>location.href===expectedURL?{page_url:location.href,...payload,delivery_context:{label:deliveryLabel(),document_ready:['loading','interactive','complete'].includes(document.readyState)?document.readyState:'unknown'},...(fresh?{fresh_channel_verified:true}:{}),complete:false,address_verified:false}:{error:'PAGE_CHANGED'};
+ // The native PDP paginator initially contains a placeholder. Scrolling
+ // that exact section into view mounts descriptions, specs and review tabs.
+ const detailPaginators=store==='ozon'&&['product','reviews'].includes(kind)&&canonical(location.href)?
+  [...document.querySelectorAll('[data-widget="blockVertical"] > [data-widget="paginator"]')]:[];
+ const detailPaginator=detailPaginators.length===1&&visible(detailPaginators[0])&&
+  detailPaginators[0].querySelector(':scope > [data-widget-disallow="[5]"]')&&
+  !detailPaginators[0].querySelector('[data-widget="webDescription"],[data-widget="webCharacteristics"],[data-widget="webReviewTabs"]')?
+  detailPaginators[0]:null;
+ const detailsState=detailPaginator?{product_details_pending:true,product_details_visibility:document.visibilityState}:{};
+ if(revealDetails===true){
+  const ack=(attempted,outcome)=>({page_url:location.href,details_action:{attempted,outcome}});
+  if(!detailPaginator||document.readyState!=='complete'||document.visibilityState!=='visible'||!detailPaginator.isConnected)
+   return ack(false,'not_ready');
+  if(location.href!==expectedURL)return {error:'PAGE_CHANGED'};
+  try{detailPaginator.scrollIntoView({block:'start',behavior:'instant'});}catch{return {error:'BROWSER_REQUEST_FAILED'};}
+  return location.href===expectedURL?ack(true,'dispatched'):{error:'PAGE_CHANGED'};
+ }
+ // Lavka exposes order-level delivery conditions separately from every PDP.
+ // Only the observed info button may open this read-only modal; mode and
+ // confirmation controls are never dispatched by the reader.
+ const lavkaDeliveryUI=()=>{
+  const all=[...document.querySelectorAll('[role="dialog"]')];if(all.length>8)return {outcome:'ambiguous'};
+  const modals=all.filter(e=>visible(e)&&e.getAttribute('aria-hidden')!=='true');
+  if(modals.length){
+   if(modals.length!==1)return {outcome:'ambiguous'};
+   const modal=modals[0],roots=[...modal.querySelectorAll('[data-testid="delivery-conditions"]')];
+   if(modal.getAttribute('data-testid')!=='modal'||modal.getAttribute('aria-modal')!=='true'||modal.getAttribute('aria-hidden')!=='false')return {outcome:'blocked'};
+   if(roots.length!==1||!visible(roots[0])||roots[0].closest('[role="dialog"]')!==modal)return {outcome:roots.length>1?'ambiguous':'blocked'};
+   const headings=[...roots[0].querySelectorAll(':scope > h3')];
+   if(headings.length!==1||!visible(headings[0])||clean(headings[0].innerText,301)!=='Условия доставки')return {outcome:'blocked'};
+   return {outcome:'already_open',root:roots[0]};
+  }
+  const roots=[...document.querySelectorAll('[data-testid="min-cart-delivery-conditions"]')];
+  if(roots.length>8)return {outcome:'ambiguous'};
+  const shown=roots.filter(visible);if(shown.length!==1)return {outcome:shown.length>1?'ambiguous':'unavailable'};
+  const buttons=[...shown[0].querySelectorAll('button[type="button"][data-testid="about-delivery-conditions-button"]')];
+  if(buttons.length!==1)return {outcome:buttons.length>1?'ambiguous':'unavailable'};
+  const button=buttons[0];
+  if(!visible(button)||button.isConnected===false||button.disabled||button.getAttribute('disabled')!==null||button.getAttribute('aria-disabled')==='true')return {outcome:'unavailable'};
+  return {outcome:'ready',button};
+ };
+ const lavkaDeliveryTerms=root=>{
+  if(!root)return undefined;
+  const caption=(node,max=300)=>{if(!visible(node))return null;const value=clean(node.innerText,max+1);return value&&value.length<=max?value:null;};
+  const covered=(node,parts,max=8000)=>{const text=caption(node,max);return text!==null&&text.replace(/\s/g,'')===parts.filter(Boolean).join('').replace(/\s/g,'');};
+  const headings=[...root.querySelectorAll(':scope > h3')],bodies=[...root.querySelectorAll(':scope > div[class^="body__"]')],footers=[...root.querySelectorAll(':scope > div[class^="retailFooter__"]')];
+  if(headings.length!==1||bodies.length!==1||footers.length!==1||caption(headings[0])!=='Условия доставки'||caption(footers[0])!=='Хорошо')return undefined;
+  const body=bodies[0],offers=[...body.querySelectorAll('[data-testid="select-offer-radio-buttons"]')],lists=[...body.querySelectorAll(':scope > ul[class^="conditionsList__"]')],infos=[...body.querySelectorAll('[data-testid="delivery-collapsible-description"]')];
+  if(offers.length!==1||lists.length!==1||infos.length!==1||!visible(offers[0])||!visible(lists[0])||!visible(infos[0]))return undefined;
+  const buttons=[...offers[0].querySelectorAll('button')];if(buttons.length<1||buttons.length>8)return undefined;
+  const options=[],types=new Set();
+  for(const button of buttons){
+   const type=button.getAttribute('data-testid');
+   if(!['on-demand-radio-button','personal-logistic-radio-button'].includes(type)||types.has(type)||button.getAttribute('type')!=='button'||!visible(button))return undefined;
+   types.add(type);const values=[];
+   for(const field of ['title','subtitle-left','subtitle-right']){
+    const nodes=[...button.querySelectorAll('[data-testid="select-radio-button-'+field+'"]')];
+    if(nodes.length!==1||!caption(nodes[0]))return undefined;values.push(caption(nodes[0]));
+   }
+   if(!covered(button,[values[0],values[1],'·',values[2]]))return undefined;
+   options.push({method_text:values[0],when_text:values[1],cost_text:values[2]});
+  }
+  if(!covered(offers[0],buttons.map(button=>caption(button,1000))))return undefined;
+  const rows=[...lists[0].querySelectorAll(':scope > li')];if(rows.length>8)return undefined;
+  const tariffs=[];
+  for(const row of rows){
+   const items=[...row.querySelectorAll(':scope > div[class^="item__"]')];if(items.length!==1)return undefined;
+   const spans=[...items[0].querySelectorAll(':scope > span')];
+   if(spans.length!==2||!caption(spans[0])||!caption(spans[1])||!covered(items[0],spans.map(node=>caption(node)))||!covered(row,[caption(items[0],1000)]))return undefined;
+   tariffs.push({delivery_cost_text:caption(spans[0]),order_total_text:caption(spans[1])});
+  }
+  if(!covered(lists[0],rows.map(row=>caption(row,1000))))return undefined;
+  const infoButtons=[...infos[0].querySelectorAll(':scope > button')];
+  if(infoButtons.length!==1||caption(infoButtons[0])!=='Информация о Лавке и партнерах'||!covered(infos[0],[caption(infoButtons[0])]))return undefined;
+  if(!covered(body,[caption(offers[0],8000),caption(lists[0],8000),caption(infos[0])])||!covered(root,[caption(headings[0]),caption(body,8000),caption(footers[0])]))return undefined;
+  if(!covered(root.closest('[role="dialog"]'),[caption(root,8000)]))return undefined;
+  return {source:'lavka_delivery_conditions_modal',title_text:'Условия доставки',options,tariffs};
+ };
+ if(kind==='delivery_prepare'){
+  const ack=(attempted,outcome,error)=>({page_url:location.href,delivery_action:{attempted,outcome},...(error?{error}:{})});
+  if(store!=='lavka')return ack(false,'unavailable');
+  const ui=lavkaDeliveryUI();if(ui.outcome!=='ready')return ack(false,ui.outcome);
+  let attempted=false;
+  try{
+   if(location.href!==expectedURL)return ack(false,'blocked','PAGE_CHANGED');
+   if(ui.button.isConnected===false||!visible(ui.button)||ui.button.disabled||ui.button.getAttribute('disabled')!==null||ui.button.getAttribute('aria-disabled')==='true')return ack(false,'unavailable');
+   attempted=true;ui.button.click();
+   return location.href===expectedURL?ack(true,'dispatched'):ack(true,'unknown','PAGE_CHANGED');
+  }catch{return ack(attempted,'unknown','BROWSER_REQUEST_FAILED');}
+ }
+ if(kind==='delivery'){
+  const label=deliveryLabel();
+  const selection_state=store==='ozon'&&/(?:^|[\s·•.])(?:Укажите адрес|Уточнить адрес)(?=$|[\s·•.])/.test(label)?'not_selected':'unknown';
+  const ui=store==='lavka'?lavkaDeliveryUI():null,terms=ui?lavkaDeliveryTerms(ui.root):undefined;
+  const delivery_ui=ui?{prepare_available:ui.outcome==='ready',terms_modal_open:ui.outcome==='already_open'}:undefined;
+  return label?finish({delivery:{label,selection_state,source:'visible_delivery_label',address_verified:false,selection_verified:false,courier_mode_verified:false,stock_verified:false,...(terms?{terms}:{})},...(delivery_ui?{delivery_ui}:{})}):finish({error:'DELIVERY_NOT_OBSERVED',...(delivery_ui?{delivery_ui}:{})});
+ }
+ if(kind==='filters'){
+  const root=firstVisible(['[data-widget="searchResultsFilters"]','[data-testid="filters"]']);
+  const filters=[];
+  for(const group of [...(root?.querySelectorAll('fieldset,[data-filter-id]')??[])].slice(0,12)){
+   if(!visible(group))continue;
+   const label=clean(group.querySelector('legend,[data-filter-title]')?.innerText,100);if(!label)continue;
+   const options=[];
+   for(const input of [...group.querySelectorAll('input[type="checkbox"],input[type="radio"]')].slice(0,50)){
+    const labels=[...(input.labels??[])].filter(visible);const label=clean(labels.map(x=>x.innerText).join(' '),200);
+    if(!label||input.disabled)continue;
+    options.push({label,value:clean(input.value,200)||null,field:clean(input.name,100)||null,selected:!!input.checked});if(options.length>=20)break;
+   }
+   if(options.length)filters.push({label,options,complete:false,semantics:'unknown',apply_supported:false});
+  }
+  // The observed Ozon sidebar uses blank native labels plus a sibling caption.
+  // Scope the fallback to that sidebar and one native control per bounded row.
+  if(!filters.length&&store==='ozon')for(const group of [...document.querySelectorAll('aside [type="checkboxesFilter"]')].slice(0,12)){
+   if(!visible(group)||!visible(group.previousElementSibling))continue;
+   const label=clean(group.previousElementSibling.innerText,100);if(!label)continue;
+   const options=[],counts=new Map(),controlSelector='input[type="checkbox"],input[type="radio"]';
+   for(const input of [...group.querySelectorAll(controlSelector)].slice(0,50)){
+    if(!visible(input)||input.disabled)continue;
+    const labels=[...(input.labels??[])].filter(visible);if(labels.length!==1)continue;
+    let caption=clean(labels[0].innerText,200);
+    if(!caption){
+     let node=input.parentElement;
+     for(let depth=0;depth<4&&node&&group.contains(node);depth++,node=node.parentElement){
+      const controls=node.querySelectorAll(controlSelector);if(controls.length!==1)break;
+      if(controls[0]!==input)break;
+      if(visible(node)){caption=clean(node.innerText,200);if(caption)break;}
+     }
+    }
+    if(!caption)continue;counts.set(caption,(counts.get(caption)??0)+1);
+    options.push({label:caption,value:clean(input.value,200)||null,field:clean(input.name,100)||null,selected:!!input.checked});
+   }
+   const unique=options.filter(o=>counts.get(o.label)===1).slice(0,20);
+   if(unique.length)filters.push({label,options:unique,complete:false,semantics:'unknown',apply_supported:false});
+  }
+  return filters.length?finish({filters}):{error:'FILTERS_NOT_OBSERVED'};
+ }
+ if(kind==='reviews'&&store==='aliexpress'){
+  const match=!current.hash&&current.pathname.match(/^\/item\/([1-9][0-9]{8,19})\/reviews$/);
+  if(!match)return {error:'WRONG_PAGE'};
+  const product=canonical('/item/'+match[1]+'.html');
+  const rows=document.querySelectorAll('ul[class^="RedReviewsProductFeedbackList_ReviewList__reviewList__"] > li[data-review-id]');
+  const reviews=[],seen=new Set();
+  const first=(node,selector)=>[...node.querySelectorAll(selector)].find(visible);
+  for(const row of [...rows].slice(0,150)){
+   if(!visible(row))continue;
+   const id=row.getAttribute('data-review-id');
+   if(!/^[1-9][0-9]{0,19}$/.test(id??'')||seen.has(id))continue;
+   const body=first(row,'[class^="red-review-item-components_Content__text__"]');
+   const text=clean(body?.innerText,2000);if(!text)continue;
+   const header=first(row,'[class^="red-review-item-components_StarGroup__wrapper__"]');
+   const stars=header?[...header.querySelectorAll('svg[class*=" red-review-item-components_StarGroup__star__"]')].filter(visible):[];
+   const pictures=[...row.querySelectorAll('[class^="red-reviews-image-carousel_RedReviewsImageCarousel__imageItem__"]')].filter(visible).slice(0,30);
+   const photos=pictures.map(node=>{
+    const img=node.querySelector('picture[aria-label="reviewImage"] img');
+    return img&&(photo(img.currentSrc)||photo(img.src)||photo(img.getAttribute('data-src')));
+   }).filter(Boolean);
+   seen.add(id);
+   reviews.push({review_id:id,text,
+    rating:stars.length===5?stars.filter(star=>!star.matches('[class*=" red-review-item-components_StarGroup__starEmpty__"]')).length:null,
+    date_text:clean(first(row,'[class^="red-review-item-components_Header__subtitle__"]')?.innerText,100)||null,
+    variant_text:clean(first(row,'[class^="red-review-item-components_SubHeader__skuProperties__"]')?.innerText,200)||null,
+    scope:'unknown',purchase_verified:false,
+    image_urls:[...new Set(photos)].slice(0,4)});
+   if(reviews.length>=limit)break;
+  }
+  return reviews.length?finish({product_url:product,reviews,scope:'loaded_reviews_variant_unknown'}):{error:'REVIEWS_NOT_OBSERVED'};
+ }
+ if(kind==='reviews'){
+  const standalone=store==='ozon'&&!fresh&&!current.search&&current.pathname.endsWith('/reviews/');
+  const product=canonical(standalone?current.pathname.slice(0,-'reviews/'.length):location.href);
+  if(!product)return {error:'WRONG_PAGE'};
+  const reviews=[],ids=new Set();
+  const selector='[data-review-id],[data-review-uuid],.feedback__item,.product-feedback__item';
+  const allNodes=[...document.querySelectorAll(selector)],nodes=allNodes.slice(0,150);
+  const nativeCard=node=>store==='ozon'&&node.getAttribute('data-review-uuid')&&visible(node.closest('[data-widget="webListReviews"]'));
+  const nativeNodes=nodes.filter(node=>visible(node)&&!node.parentElement?.closest(selector)&&nativeCard(node));
+  const reviewText=node=>visible(node)?clean(node.innerText,2000):'';
+  const genericReviewText=node=>reviewText(node.querySelector('[itemprop="reviewBody"],[data-review-text],[data-testid="review-text"],.feedback__text'));
+  const nativeReviewText=node=>{
+   if(!nativeCard(node))return '';
+   const older=node.querySelectorAll('span.rpProduct_d2a');
+   // A second native card layout nests the public text separately from author and votes.
+   const nested=node.querySelectorAll('div.rpProduct_d3a > div > span.rpProduct_a3d');
+   if(older.length+nested.length>150)return '';
+   const ownedNested=[...nested].filter(body=>body.closest('[data-review-uuid]')===node);
+   const bodies=[...new Set([...older,...ownedNested])].filter(visible);
+   return bodies.length===1?reviewText(bodies[0]):'';
+  };
+  const paginators=new Set(nativeNodes.map(node=>node.closest('[data-widget="paginator"]')).filter(Boolean));
+  const nativeTail=nativeNodes.at(-1),tailID=clean(nativeTail?.getAttribute('data-review-uuid'),128)||null;
+  const navigation=reviewCollection===true&&store==='ozon'?{tail_id:tailID,mounted_count:nativeNodes.length,scan_limited:allNodes.length>150,
+   can_load_more:!!tailID&&paginators.size===1&&nativeNodes.every(node=>node.closest('[data-widget="paginator"]')===[...paginators][0])}:null;
+  if(advanceReviews===true){
+   const ack=(attempted,outcome,error)=>finish({review_advance:{attempted,outcome},...(error?{error}:{}),review_navigation:navigation});
+   if(!navigation?.can_load_more||navigation.scan_limited||document.readyState!=='complete'||document.visibilityState!=='visible')return ack(false,'refused','REVIEWS_NOT_OBSERVED');
+   if(!expectedReviewTail||tailID!==expectedReviewTail)return ack(false,'tail_changed');
+   let attempted=false;try{if(location.href!==expectedURL||nativeTail.isConnected===false)return ack(false,'refused','PAGE_CHANGED');
+    attempted=true;nativeTail.scrollIntoView({block:'end',behavior:'instant'});return ack(true,'dispatched');
+   }catch{return ack(attempted,'unknown','BROWSER_REQUEST_FAILED');}
+  }
+  let review_ui=null,reviewCandidates=[],reviewSections=[];
+  if(diagnostics===true||revealReviews===true){
+   const count=values=>Math.min(100,values.length),anchors=[...document.querySelectorAll('[data-widget="webSingleProductScore"] a[href]')].slice(0,30);
+   const sku=identity(product),label=a=>typeof a.innerText==='string'?a.innerText.slice(0,200):'';
+   const basename=current.pathname.split('/').filter(Boolean).at(-1);
+   const expectedHrefs=['product/'+sku+'/reviews','product/'+basename+'/reviews'];
+   const exactHref=a=>expectedHrefs.includes(a.getAttribute('href'));
+   const labelPattern=a=>/^[0-5](?:[.,][0-9])?\s*[•·]\s*[0-9\s\u2009\u202f]+\s+отзыв(?:а|ов)?$/i.test(label(a).trim());
+   const sameSKU=exactHref;
+   reviewCandidates=anchors.filter(a=>visible(a)&&exactHref(a)&&a.getAttribute('target')==='_self'&&labelPattern(a));
+   // The native section already exists under the comments anchor in SSR. Scroll
+   // it into view instead of clicking a relative href before router hydration.
+   const sections=[...document.querySelectorAll('[data-widget="webReviewTabs"]')];
+   if(sections.length<=8)reviewSections=sections.filter(section=>{
+    const anchor=section.closest('[data-widget="paginator"]')?.previousElementSibling;
+    return visible(section)&&anchor?.id==='comments'&&anchor.getAttribute('data-widget')==='webAnchor';
+   });
+   const bullet=anchors.some(a=>label(a).includes('•')),middot=anchors.some(a=>label(a).includes('·'));
+   let generic=0,fallback=0,nonempty=0;
+   for(const node of nodes){
+    if(!visible(node)||node.parentElement?.closest(selector))continue;
+    const hasGeneric=!!genericReviewText(node);if(hasGeneric)generic++;
+    const hasFallback=!!nativeReviewText(node);if(hasFallback)fallback++;
+    if(hasGeneric||hasFallback)nonempty++;
+   }
+   review_ui={document_ready:['loading','interactive','complete'].includes(document.readyState)?document.readyState:'unknown',
+    document_visibility:['visible','hidden','prerender'].includes(document.visibilityState)?document.visibilityState:'unknown',
+    score_widget_count:count([...document.querySelectorAll('[data-widget="webSingleProductScore"]')]),score_anchor_count:count([...document.querySelectorAll('[data-widget="webSingleProductScore"] a[href]')]),
+    score_visible_anchor_count:count(anchors.filter(visible)),score_raw_href_match_count:count(anchors.filter(a=>exactHref(a))),
+    score_same_sku_count:count(anchors.filter(sameSKU)),score_target_self_count:count(anchors.filter(a=>a.getAttribute('target')==='_self')),
+    score_label_present_count:count(anchors.filter(a=>label(a).trim())),score_label_newline_count:count(anchors.filter(a=>/[\r\n]/.test(label(a)))),
+    score_label_pattern_count:count(anchors.filter(labelPattern)),score_label_review_noun_count:count(anchors.filter(a=>/отзыв/i.test(label(a)))),
+    score_separator:bullet&&middot?'mixed':bullet?'bullet':middot?'middot':'none',
+    score_candidate_count:count(reviewCandidates),review_section_count:count(sections),review_section_candidate_count:count(reviewSections),
+    review_widget_count:count([...document.querySelectorAll('[data-widget="webListReviews"]')]),review_uuid_count:count([...document.querySelectorAll('[data-review-uuid]')]),
+    review_node_count:count(nodes),review_visible_node_count:count(nodes.filter(visible)),review_generic_body_count:Math.min(100,generic),review_fallback_body_count:Math.min(100,fallback),review_nonempty_body_count:Math.min(100,nonempty)};
+  }
+  for(const node of nodes){
+   if(!visible(node)||node.parentElement?.closest(selector))continue;
+   const bodyText=genericReviewText(node)||nativeReviewText(node);
+   const id=clean(node.getAttribute('data-review-id')||node.getAttribute('data-review-uuid')||node.getAttribute('data-feedback-id'),128)||null;
+   if(id&&ids.has(id))continue;
+   const ratingNode=node.querySelector('[itemprop="ratingValue"],.feedback__rating,[data-testid="review-rating"]');
+   const ratingText=clean(ratingNode?.getAttribute('content')||ratingNode?.getAttribute('aria-label')||ratingNode?.innerText,80);
+   const match=ratingText.match(/^([0-5](?:[.,]\d)?)\s*(?:из\s*5|\/\s*5|зв[её]зд[аы]?)?$/i);
+   const time=node.querySelector('time');
+   let rating=match?Number(match[1].replace(',','.')):null,date=clean(time?.getAttribute('datetime')||time?.innerText,100)||null;
+   const native=!!nativeCard(node);
+   if(native){
+    const own=selector=>[...node.querySelectorAll(selector)].filter(el=>visible(el)&&el.closest('[data-review-uuid]')===node);
+    if(!date){
+     const dates=own(':scope .rpProduct_d0a > .rpProduct_a1d');
+     if(dates.length===1)date=reviewText(dates[0]).slice(0,100)||null;
+    }
+    if(rating===null){
+     const groups=own(':scope .rpProduct_d0a > .rpProduct_d1a > .a5d5_5_8-a');
+     if(groups.length===1){
+      const stars=[...groups[0].children];
+      if(stars.length===5&&stars.every(el=>el.matches('svg.a5d5_5_8-a8')&&visible(el)))
+       rating=stars.filter(el=>el.classList.contains('a5d5_5_8-a9')).length||null;
+     }
+    }
+   }
+   if(!bodyText&&!(native&&id&&rating!==null))continue;
+   if(id)ids.add(id);
+   reviews.push({review_id:id,text:bodyText||null,rating,date_text:date,
+    variant_text:clean(node.querySelector('[data-testid="review-variant"],.feedback__params')?.innerText,200)||null,
+    scope:'unknown',purchase_verified:false,
+    image_urls:[...new Set([...node.querySelectorAll('img')].filter(visible).map(x=>photo(x.currentSrc||x.src)).filter(Boolean))].slice(0,4)});
+   if(reviews.length>=limit)break;
+  }
+  if(!reviews.length&&revealReviews===true&&store==='ozon'){
+   // The same observed predicate supplies both readiness telemetry and action.
+   // This invocation never clicks the relative score href or follows a supplied URL.
+   const ack=(attempted,outcome,error)=>({page_url:location.href,review_action:{attempted,outcome},...(review_ui?{review_ui}:{}),...(error?{error}:{})});
+   if(review_ui?.document_ready!=='complete'||review_ui?.document_visibility!=='visible'||reviewCandidates.length!==1||reviewSections.length!==1)return ack(false,'not_ready','REVIEWS_NOT_OBSERVED');
+   const section=reviewSections[0];let attempted=false;
+   try{
+    if(location.href!==expectedURL)return ack(false,'refused','PAGE_CHANGED');
+    if(section.isConnected===false||!visible(section))return ack(false,'not_ready','REVIEWS_NOT_OBSERVED');
+    attempted=true;section.scrollIntoView({block:'start',behavior:'instant'});
+    return location.href===expectedURL?ack(true,'dispatched'):ack(true,'unknown','PAGE_CHANGED');
+   }catch{return ack(attempted,'unknown','BROWSER_REQUEST_FAILED');}
+  }
+  if(reviews.length&&revealReviews===true&&store==='ozon')return finish({product_url:product,reviews,scope:'loaded_reviews_variant_unknown',review_action:{attempted:false,outcome:'already_loaded'},...(review_ui?{review_ui}:{})});
+  return reviews.length?finish({product_url:product,reviews,...(navigation?{review_navigation:navigation}:{}),scope:'loaded_reviews_variant_unknown',...(review_ui?{review_ui}:{})}):{error:'REVIEWS_NOT_OBSERVED',...detailsState,
+   ...(store==='ozon'&&!fresh&&!standalone&&reviewCandidates.length===1?{native_review_route_observed:true}:{}),
+   ...(review_ui?{review_ui}:{})};
+ }
+ if(expectedQuery!==undefined&&!fresh){
+  if(store!=='lavka')return {error:'SEARCH_QUERY_UNVERIFIED'};
+  const inputs=[...document.querySelectorAll('input[type="search"],input[role="searchbox"],input[placeholder*="Поиск"],input[placeholder*="Найти"]')].filter(visible);
+  if(inputs.length!==1||inputs[0].value!==expectedQuery)return {error:'SEARCH_QUERY_UNVERIFIED'};
+ }
+ // Delivery is a separate native PDP observation; no cart/address actions.
+ const productDelivery=url=>{
+  const textOf=node=>{if(!visible(node))return null;const value=clean(node.innerText,301);return value&&value.length<=300?value:null;};
+  const covered=(node,values)=>{const value=textOf(node);return value!==null&&value.replace(/\s/g,'')===values.filter(Boolean).join('').replace(/\s/g,'');};
+  if(store==='lamoda'){
+   const roots=[...document.querySelectorAll('.ui-product-page__delivery-info')];
+   if(roots.length>8)return undefined;
+   const shown=roots.filter(visible);if(shown.length!==1)return undefined;
+   const root=shown[0],cities=[...root.querySelectorAll('.ui-product-page__delivery-action-city')];
+   if(cities.length!==1)return undefined;
+   const city=cities[0],to_text=textOf(city),cityParent=city.parentElement;
+   if(!to_text||cityParent?.parentElement!==root||textOf(cityParent)!=='Доставим в '+to_text)return undefined;
+   const rows=[...root.querySelectorAll(':scope > div')];if(rows.length>12)return undefined;
+   const options=[],types=new Set();
+   for(const row of rows){
+    if(row===cityParent||!visible(row)||row.matches('.ui-product-page__delivery-info-tryon-or-verify'))continue;
+    const matched=['courier','pickup'].filter(type=>row.matches('.ui-product-page__delivery-info-'+type));
+    if(matched.length!==1||types.has(matched[0]))return undefined;types.add(matched[0]);
+    const type=matched[0],methods=[...row.querySelectorAll('.ui-product-page__delivery-action-'+type)];
+    if(methods.length!==1)return undefined;
+    const method=methods[0],parent=method.parentElement,caption=method.nextElementSibling;
+    if(!parent||parent.children.length!==2||parent.children[0]!==method||parent.children[1]!==caption||caption?.tagName!=='SPAN')return undefined;
+    const method_text=textOf(method),terms=textOf(caption);
+    if(!method_text||!terms||textOf(parent)!==method_text+' — '+terms||textOf(row)!==textOf(parent))return undefined;
+    // Preserve the lower bound and every trailing fee condition as wording.
+    // An unfamiliar caption stays intact instead of guessing its date or fee.
+    const split=terms.match(/^(.+?),\s*((?:от\s+)?[0-9][0-9\s]*(?:[.,][0-9]{1,2})?\s*₽(?:\s+.*)?)$/u);
+    options.push({method_text,fulfillment_mode:type,when_text:split?split[1]:terms,cost_text:split?split[2]:null,selected:null,source:'visible_dom'});
+   }
+   return options.length?{product_sku:identity(url),to_text,ships_from_text:null,options}:undefined;
+  }
+  if(store==='wildberries'){
+   const summaries=[...document.querySelectorAll('.product-page[data-testid="'+identity(url)+'"] :is([class^="productSummary--"],[class*=" productSummary--"])')];
+   if(summaries.length>8)return undefined;
+   const shown=summaries.filter(visible);if(shown.length!==1)return undefined;
+   const blocks=[...shown[0].querySelectorAll('[class^="productPageDelivery--"]')];
+   if(blocks.length>8)return undefined;
+   const active=blocks.filter(visible);if(active.length!==1)return undefined;
+   const infos=[...active[0].querySelectorAll('[class^="deliveryInfoWrap--"]')];
+   if(infos.length!==1)return undefined;
+   const summary_text=textOf(active[0]);
+   if(!summary_text||summary_text!==textOf(infos[0]))return undefined;
+   return {product_sku:identity(url),source:'visible_dom',summary_text,to_text:null,ships_from_text:null,options:[]};
+  }
+  if(store==='aliexpress'){
+   const roots=[...document.querySelectorAll('[data-testid="RedProductDelivery"]')];
+   if(roots.length>8)return undefined;
+   const shown=roots.filter(visible);if(shown.length!==1)return undefined;
+   const lists=[...shown[0].querySelectorAll('ul[class^="RedProductDelivery_RedProductDelivery__deliveryMethodsList__"]')].filter(visible);
+   if(lists.length!==1)return undefined;
+   const rows=[...lists[0].querySelectorAll(':scope > li')];if(!rows.length||rows.length>8)return undefined;
+   const options=[];
+   for(const row of rows){
+    if(!visible(row))continue;
+    if(!row.matches('[class^="RedProductDelivery_DeliveryMethodItem__item__"]'))return undefined;
+    const summaries=[...row.querySelectorAll(':scope > p[class^="RedProductDelivery_DeliveryMethodItem__datePrice__"]')];
+    if(summaries.length!==1||!visible(summaries[0]))return undefined;
+    const spans=[...summaries[0].querySelectorAll(':scope > span')],costs=[...summaries[0].querySelectorAll('[class*=" RedProductDelivery_DeliveryMethodItem__price__"]')];
+    if(spans.length!==2||costs.length!==1||costs[0]!==spans[1]||!visible(spans[0]))return undefined;
+    const methods=[...spans[0].querySelectorAll('[class^="RedProductDelivery_DeliveryMethodItem__groupName__"]')];
+    if(methods.length!==1||methods[0].parentElement!==spans[0])return undefined;
+    const method_text=textOf(methods[0]),cost_text=textOf(costs[0]),parts=[...spans[0].childNodes];
+    if(!method_text||!cost_text||parts.length>8||parts.some(part=>part.nodeType!==3&&part!==methods[0]))return undefined;
+    const when=clean(parts.filter(part=>part.nodeType===3).map(part=>part.textContent).join(''),301);
+    if(when.length>300||!covered(spans[0],[when,method_text])||!covered(summaries[0],[textOf(spans[0]),cost_text])||!covered(row,[textOf(summaries[0])]))return undefined;
+    const fulfillment_mode=/^в пункт выдачи$/i.test(method_text)?'pickup':/^почтой$/i.test(method_text)?'postal':'unknown';
+    options.push({method_text,fulfillment_mode,when_text:when||null,cost_text,selected:null,source:'visible_dom'});
+   }
+   return options.length?{product_sku:identity(url),to_text:null,ships_from_text:null,options}:undefined;
+  }
+  if(store!=='ozon')return undefined;
+  const roots=[...document.querySelectorAll('[data-widget="webStickyColumn"] .pdp_a5b')];
+  if(roots.length>8)return undefined;
+  const candidates=roots.filter(root=>{
+   if(!visible(root))return false;
+   const headings=[...root.querySelectorAll('h2')];
+   return headings.length===1&&textOf(headings[0])==='Доставка и возврат';
+  });
+  if(candidates.length!==1)return undefined;
+  const root=candidates[0],rows=[...root.querySelectorAll('.pdp_aq8')];
+  if(rows.length>20)return undefined;
+  const options=[];let to_text=null,ships_from_text=null,address_note_text=null,stock_note_text=null,addressSeen=false;
+  const label=(body,selector,required=false)=>{
+   const nodes=[...body.querySelectorAll(selector)];
+   if(nodes.length>1||required&&nodes.length!==1)return {invalid:true};
+   if(!nodes.length)return {text:null};
+   const value=textOf(nodes[0]);return value?{text:value}:{invalid:true};
+  };
+  for(const row of rows){
+   if(!visible(row))continue;
+   const addresses=[...row.querySelectorAll('.pdp_t7')];
+   if(addresses.length){
+    if(addressSeen||addresses.length!==1||!visible(addresses[0]))return undefined;
+    addressSeen=true;
+    const city=label(addresses[0],':scope > span.tsCompact400Small',true),warehouse=label(addresses[0],':scope > span.tsBody300XSmall');
+    if(city.invalid||warehouse.invalid||!covered(addresses[0],[city.text,warehouse.text])||!covered(row,[textOf(addresses[0])]))return undefined;
+    to_text=city.text;
+    if(warehouse.text&&/склад|^из\s/i.test(warehouse.text))ships_from_text=warehouse.text;else address_note_text=warehouse.text;
+    continue;
+   }
+   if(row.querySelector('.pdp_a8q')&&!clean(row.innerText,301))continue;
+   const bodies=[...row.querySelectorAll(':scope > span.q6b3_10_2-a')];
+   if(bodies.length!==1||!visible(bodies[0]))return undefined;
+   if(row.matches?.('.pdp_aq8.pdp_aq9')){
+    const icons=[...row.querySelectorAll(':scope > .pdp_qa8')],captions=[...bodies[0].querySelectorAll(':scope > span.tsCompact400Small')];
+    if(stock_note_text!==null||icons.length!==1||!visible(icons[0])||captions.length!==2)return undefined;
+    const status=textOf(captions[0]),quantity=textOf(captions[1]);
+    if(status!=='В наличии'||!/^— осталось [1-9][0-9]{0,8} штук!$/u.test(quantity??'')||
+     !covered(bodies[0],[status,quantity])||!covered(row,[textOf(bodies[0])]))return undefined;
+    // This is retailer wording, not stock or address availability evidence.
+    stock_note_text=textOf(bodies[0]);continue;
+   }
+   const method=label(bodies[0],':scope > span.tsCompact400Small',true),when=label(bodies[0],':scope > span.tsBody300XSmall');
+   const badges=[...row.querySelectorAll('.pdp_qa9 [title]')].filter(visible);
+   if(method.invalid||when.invalid||badges.length>1)return undefined;
+   const cost_text=badges.length?textOf(badges[0]):null;
+   if(badges.length&&(!cost_text||clean(badges[0].getAttribute('title'),301)!==cost_text))return undefined;
+   if(!covered(bodies[0],[method.text,when.text])||!covered(row,[textOf(bodies[0]),cost_text]))return undefined;
+   const fulfillment_mode=/^Курьером(?:\s|$)/i.test(method.text)?'courier':/^Пункты выдачи и постаматы$/i.test(method.text)?'pickup':'unknown';
+   options.push({method_text:method.text,fulfillment_mode,when_text:when.text,cost_text,selected:null,source:'visible_dom'});
+   if(options.length>8)return undefined;
+  }
+  return options.length?{product_sku:identity(url),to_text,ships_from_text,address_note_text,stock_note_text,options}:undefined;
+ };
+ const rows=[],seen=new Set();let search_navigation=null,price_ui=null;
+ const add=(url,name,price,image)=>{url=canonical(url);name=clean(name);if(fresh&&(!url||!freshOffers.has(identity(url))))return;if(!url||!meaningful(name)||seen.has(url)||kind==='product'&&identity(url)!==identity(location.href))return;
+  const price_text=clean(price,180)||null;
+  seen.add(url);rows.push({url,name,price_text,price_source:price_text?'visible_dom':null,
+   price_candidates:price_text?[{text:price_text,source:'visible_dom'}]:[],image_url:photo(image)});};
+ if(kind==='product'){
+  const url=canonical(location.href);if(!url)return {error:'WRONG_PAGE'};
+  const skuBound=['ozon','wildberries','lamoda','aliexpress'].includes(store);
+  const matchingSKU=value=>skuBound&&['string','number'].includes(typeof value)&&String(value).toLowerCase()===identity(url);
+  const matchingURL=value=>{try{if(typeof value!=='string'||!value.trim())return false;const candidate=new URL(value,location.href);if(candidate.search)return false;if(fresh)candidate.search='?miniapp=supermarket';return identity(candidate.href)===identity(url);}catch{return false;}};
+  const consistentIdentity=value=>!!value&&typeof value==='object'&&!Array.isArray(value)&&
+   (!Object.hasOwn(value,'url')||matchingURL(value.url))&&(!skuBound||!Object.hasOwn(value,'sku')||matchingSKU(value.sku));
+  // WB's React layout binds its rendered product root to the current SKU.
+  const wbRoot='.product-page[data-testid="'+identity(url)+'"]';
+  const names={ozon:['[data-widget="webProductHeading"] h1','h1'],wildberries:['.product-page__title','h1[itemprop="name"]','h1',wbRoot+' h2[class*="productTitle--"]'],lamoda:['[itemprop="name"]','h1'],lavka:['[data-testid="product-title"]','h1'],aliexpress:['h1','[data-testid="product-title"]']}[store];
+  let name=null;for(const selector of names){const node=[...document.querySelectorAll(selector)].find(x=>visible(x)&&meaningful(x.innerText));if(node){name=clean(node.innerText);break;}}
+  let structured=null;
+  // JSON-LD must explicitly identify this product. An unbound recommendation
+  // cannot become the current item merely by omitting its URL.
+  for(const script of [...document.querySelectorAll('script[type="application/ld+json"]')].slice(0,8)){
+   if(script.textContent.length>131072)continue;
+   try{let objects=JSON.parse(script.textContent);objects=Array.isArray(objects)?objects:objects?.['@graph']??[objects];
+    if(!Array.isArray(objects))continue;
+    for(const o of objects.slice(0,30)){
+     if(!o||(o['@type']!=='Product'&&!(Array.isArray(o['@type'])&&o['@type'].includes('Product'))))continue;
+     const bound=consistentIdentity(o)&&(matchingURL(o.url)||matchingSKU(o.sku));
+     if(bound&&meaningful(o.name)){structured=o;break;}
+    }
+   }catch{}
+   if(structured)break;
+  }
+  name=name||clean(structured?.name);if(!meaningful(name))return {error:'CATALOG_NOT_READY'};
+  const priceSelectors={ozon:['[data-widget="webPrice"]'],wildberries:['.price-block__final-price','.product-page__price-block',wbRoot+' [data-testid="product-price-wallet"]'],lamoda:['.x-premium-product-prices','.x-product-price','[data-testid="product-price"]'],lavka:['[data-testid="product-price"]','[class*="product-price"]'],aliexpress:['[data-testid="HazeProductPrice"] [class^="HazeProductPrice_SnowPrice__blockMain__"]','[data-testid="product-price"]','[class*="product-price"]']}[store];
+  let priceNode=null,visiblePrice='';
+  if(diagnostics===true&&store==='aliexpress'){
+   const candidates=[...document.querySelectorAll(priceSelectors[0])];
+   const node=candidates[0];let ancestor=node,depth=0,excluded='none';
+   for(;ancestor&&depth<32;ancestor=ancestor.parentElement,depth++){
+    const style=getComputedStyle(ancestor);
+    if(style.display==='none'||style.visibility==='hidden'){excluded='hidden';break;}
+    if(/^(?:DEL|S|STRIKE)$/.test(ancestor.tagName)||/line-through/.test(style.textDecorationLine??'')){excluded='struck';break;}
+   }
+   price_ui={candidate_count:Math.min(100,candidates.length),visible_count:Math.min(100,candidates.filter(visible).length),readable_count:Math.min(100,candidates.filter(x=>!!readPriceText(x)).length),ancestor_depth:depth,ancestor_excluded:excluded};
+  }
+  for(const selector of [...priceSelectors,'[data-testid="product-price"]']){
+   // In the native Ozon price widget this historical amount uses a drawn strike.
+   const excluded=store==='ozon'&&selector===priceSelectors[0]?'.pdp_j6b > span.pdp_jb4.pdp_b5j.pdp_j3b':null;
+   const matches=[...document.querySelectorAll(selector)].filter(visible)
+    .map(node=>({node,caption:readPriceText(node,180,excluded)})).filter(x=>x.caption);
+   if(matches.length>1)break; // Ambiguous prices must not be chosen by DOM order.
+   if(matches.length===1){
+    priceNode=matches[0].node;visiblePrice=matches[0].caption;break;
+   }
+  }
+  if(store==='aliexpress'&&!priceNode&&['loading','interactive'].includes(document.readyState))return {error:'CATALOG_NOT_READY'};
+  if(store==='wildberries'&&priceNode?.getAttribute('data-testid')==='product-price-wallet')visiblePrice=clean(visiblePrice+' с WB Кошельком',180);
+  const offered=Array.isArray(structured?.offers)?structured.offers.length===1?structured.offers[0]:null:structured?.offers;
+  // A bound Product does not authorize a different SKU/variant in its Offer.
+  const offer=consistentIdentity(offered)&&(!Object.hasOwn(offered,'itemOffered')||consistentIdentity(offered.itemOffered))?offered:null;
+  const rawPrice=offer?.price;const ldPrice=(typeof rawPrice==='number'&&Number.isFinite(rawPrice)&&rawPrice>=0||typeof rawPrice==='string'&&/^\d+(?:\.\d{1,2})?$/.test(rawPrice))?clean(String(rawPrice)+' '+String(offer.priceCurrency??''),180):null;
+  const candidates=[];if(visiblePrice)candidates.push({text:visiblePrice,source:'visible_dom'});if(ldPrice)candidates.push({text:ldPrice,source:'json_ld'});
+  const gallery={ozon:['[data-widget="webGallery"]'],wildberries:['.product-page__slider','.product-page__gallery',wbRoot+' [class*="mediaSlider--"]'],lamoda:['.x-product-gallery','[data-testid="product-gallery"]'],lavka:['[data-testid="product-gallery"]'],aliexpress:['[data-testid="product-gallery"]']}[store];
+  const images=[];for(const selector of gallery)for(const img of [...document.querySelectorAll(selector+' img')].filter(visible).slice(0,16)){const value=productPhoto(img,url);if(value)images.push(value);}
+  for(const v of (Array.isArray(structured?.image)?structured.image:[structured?.image]).slice(0,8)){const value=photo(typeof v==='object'?v?.url:v);if(value)images.push(value);}
+  const image_urls=[...new Set(images)].slice(0,8);
+  let nativeDescription='';
+  if(store==='ozon'){
+   // Ozon can render a separate package-contents widget with the same section ID.
+   for(const section of document.querySelectorAll('[data-widget="webDescription"] #section-description')){
+    const heading=section.querySelector('h2');
+    if(!visible(section)||!visible(heading)||clean(heading.innerText)!=='Описание')continue;
+    const lines=section.innerText.trim().split(/\n+/);
+    if(lines[0]==='Описание')lines.shift();
+    else if(lines[0])lines[0]=lines[0].replace(/^Описание\s+/,'');
+    const control=lines.at(-1)?.trim();
+    if(/^(?:Показать полностью|Свернуть)$/.test(control??'')&&
+     [...section.querySelectorAll('button')].some(node=>visible(node)&&clean(node.innerText)===control))lines.pop();
+    nativeDescription=clean(lines.join(' '),12001);
+    if(nativeDescription)break;
+   }
+  }
+  const domDescription=nativeDescription||clean(firstVisible(['[itemprop="description"]','[data-testid="product-description"]','.product-page__description'])?.innerText,12001);
+  // Only the Product object already bound to the current PDP can supply text.
+  const structuredDescription=store==='ozon'&&typeof structured?.description==='string'&&!/<[^>]+>/.test(structured.description)?clean(structured.description,12001):'';
+  const description=domDescription||structuredDescription;
+  const brandNode=firstVisible(['[itemprop="brand"]','[data-testid="product-brand"]','.product-page__brand']);
+  const characteristics=[];
+  const specs=firstVisible(['[data-widget="webCharacteristics"]','[data-testid="product-characteristics"]','.product-params']);
+  if(specs)for(const term of [...specs.querySelectorAll('dt')].slice(0,40)){
+   const value=term.nextElementSibling;if(value?.tagName!=='DD'||!visible(term)||!visible(value))continue;
+   const n=clean(term.innerText,100),v=clean(value.innerText,400);if(n&&v)characteristics.push({name:n,value:v});
+  }
+  const aggregate=structured?.aggregateRating;
+  const number=v=>(typeof v==='number'||typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v))?Number(v):NaN;
+  const ratingValue=number(aggregate?.ratingValue),ratingCount=number(aggregate?.reviewCount??aggregate?.ratingCount);
+  const rating=Number.isFinite(ratingValue)&&ratingValue>=0&&ratingValue<=5?{value:ratingValue,count:Number.isSafeInteger(ratingCount)&&ratingCount>=0?ratingCount:null,scope:'unknown',source:'json_ld'}:null;
+  rows.push({url,name,sku:identity(url),brand:clean(brandNode?.innerText||structured?.brand?.name||(typeof structured?.brand==='string'?structured.brand:''),100)||null,
+   price_text:visiblePrice||ldPrice||null,price_source:visiblePrice?'visible_dom':ldPrice?'json_ld':null,price_candidates:candidates,
+   image_url:image_urls[0]??(store==='wildberries'?null:photo(document.querySelector('meta[property="og:image"]')?.content)),image_urls,
+   description:description.slice(0,12000).toWellFormed()||null,description_source:domDescription?'visible_dom':structuredDescription?'json_ld':null,description_truncated:description.length>12000,characteristics,rating,delivery:productDelivery(url),available:null,price_verified:false});
+ }else{
+  const catalogName=value=>meaningful(value)&&!/^(?:Вау-цены|Чёрная пятница)$/i.test(clean(value));
+  let catalogAnchors=[...document.querySelectorAll('a[href]')];
+  if(searchCollection===true&&store==='ozon'){
+   const roots=[...document.querySelectorAll('#paginator[data-widget="infiniteVirtualPaginator"] #contentScrollPaginator')];
+   search_navigation={root_present:roots.length===1,tail_sku:null,scan_limited:false,document_visibility:['visible','hidden'].includes(document.visibilityState)?document.visibilityState:'unknown'};
+   if(roots.length===1){
+    catalogAnchors=[...roots[0].querySelectorAll('a[href]')];
+    const cards=[...roots[0].querySelectorAll('.tile-root[data-index]')];
+    search_navigation.scan_limited=cards.length>500;
+    const tail=cards.at(-1),links=tail?[...tail.querySelectorAll('a[href]')]:[],products=links.map(a=>canonical(a.href)).filter(Boolean);
+    const ids=products.map(identity);
+    if(cards.length<=500&&visible(tail)&&links.length<=30&&ids.length&&ids.every(id=>id===ids[0]))search_navigation.tail_sku=ids[0];
+   }
+   search_navigation.scan_limited=search_navigation.scan_limited||catalogAnchors.length>2500;
+  }
+  for(const a of catalogAnchors.slice(0,2500)){
+   const url=canonical(a.href);if(!url||!visible(a)||seen.has(url))continue;
+   if(store==='aliexpress'){
+    // RU UniversalSnippet has no semantic name/price classes. Bind this
+    // projection to its one observed product root, not a multi-card ancestor.
+    const snippets=[...a.querySelectorAll?.('[data-type="UniversalSnippet"]')??[]];
+    if(snippets.length){
+     if(snippets.length!==1||snippets[0].getAttribute('data-product-id')!==identity(url)||!visible(snippets[0]))continue;
+     const snippet=snippets[0],titles=[...snippet.querySelectorAll('[data-type="PartWrap-Text"][title]')];
+     const names=titles.length<=8?titles.filter(node=>visible(node)&&getComputedStyle(node).webkitLineClamp==='2'&&
+      catalogName(node.innerText)&&clean(node.getAttribute('title'))===clean(node.innerText)):[];
+     if(names.length!==1)continue;
+     const texts=[...snippet.querySelectorAll('[data-type="PartWrap-Text"]')];
+     const prices=texts.length<=64?texts.filter(node=>visible(node)&&/₽|руб\.?|\bRUB\b/i.test(readPriceText(node))):[];
+     const area=prices.length===1?prices[0].closest('[data-type="LayoutArea"]'):null;
+     // Preserve the whole observed price area, including any payment condition.
+     // Hidden/struck amounts are removed by the shared bounded price reader.
+     const price=area&&snippet.contains(area)?readPriceText(area):'';
+     add(url,names[0].getAttribute('title'),price,productPhoto(snippet.querySelector('img'),url));
+     // The native link selects a variant before PDP hydration. Keep that exact
+     // observation privately for navigation; the public product URL stays bare.
+     const target=new URL(a.href),variant=snippet.getAttribute('data-sku-id');
+     if(rows.at(-1)?.url===url&&target.href.length<=2000&&typeof variant==='string'&&/^[1-9][0-9]{0,19}$/.test(variant)&&
+      target.searchParams.getAll('sku_id').length===1&&target.searchParams.get('sku_id')===variant&&
+      target.searchParams.getAll('shpMethod').length<=1&&[...target.searchParams.keys()].every(key=>['sku_id','shpMethod'].includes(key)))
+      rows.at(-1).navigation_url=url+'?sku_id='+variant;
+     if(rows.length>=limit)break;
+     continue;
+    }
+   }
+   let card=a.closest('.product-card,.x-product-card,article,[data-testid="product-card"],[data-index],[itemtype="https://schema.org/Product"]');
+   if(!card){card=a;for(let n=0;n<4&&card.parentElement;n++){
+    if(card.querySelector('img')&&/₽|руб\.?/i.test(card.innerText))break;
+    if(card.parentElement.querySelectorAll('a[href]').length>12)break;card=card.parentElement;
+   }}
+   const img=card.querySelector('img');
+   const name=card.querySelector('[itemprop="name"],.product-card__name,.x-product-card-description__product-name,[data-testid="product-name"],[class*="product-title"]');
+   const priceSelector='[itemprop="price"],[class*="price"],[data-testid="product-price"]';
+   const price=card.querySelector(priceSelector);
+   let priceText=readPriceText(price);
+   if(price&&!priceText)for(const candidate of [...card.querySelectorAll(priceSelector)].slice(0,30)){priceText=readPriceText(candidate);if(priceText)break;}
+   // Observed Ozon tile grid uses a versioned class rather than a price name.
+   // Bind that fallback to one native card and one SKU, never whole-card text.
+   if(!priceText&&store==='ozon'&&card.matches?.('.tile-root[data-index]')&&card.closest?.('[data-widget="tileGridDesktop"]')){
+    const links=[...card.querySelectorAll('a[href]')].slice(0,31);
+    const products=links.map(link=>canonical(link.href)).filter(Boolean);
+    if(links.length<=30&&products.length&&products.every(value=>identity(value)===identity(url))){
+     const previous=[...card.querySelectorAll('.c35_6_4-a')],current=[...card.querySelectorAll('.c35_6_5-a')];
+     if(previous.length+current.length<=30){
+      const oldRoots=previous.filter(visible),newRoots=current.filter(visible);
+      // Both observed versions draw the strike without text-decoration.
+      if(oldRoots.length+newRoots.length===1)priceText=newRoots.length?
+       readPriceText(newRoots[0],180,'.c35_6_5-b,.c35_6_5-b7'):readPriceText(oldRoots[0],180,'.c35_6_4-b');
+     }
+    }
+   }
+   // Whole-card regex extraction can drop promo/wallet/installment conditions.
+   // Without a recognized price block the current price remains unknown.
+   // Ozon repeats one SKU URL on a marketing badge, photo and product title.
+   // Read the title from that SKU's links before the first badge consumes seen.
+   const linkedName=store==='ozon'?[...card.querySelectorAll('a[href]')].slice(0,30)
+    .filter(link=>canonical(link.href)===url).map(link=>clean(link.title||link.innerText))
+    .filter(catalogName).at(-1):null;
+   add(url,[name?.innerText,linkedName,a.title,img?.alt,a.innerText].find(catalogName),priceText,productPhoto(img,url));
+   if(rows.length>=limit)break;
+  }
+ }
+ if(location.href!==expectedURL)return {error:'PAGE_CHANGED'};
+ if(fresh)for(const row of rows){row.fresh_offer=freshOffers.get(identity(row.url));row.fresh_membership_source=freshSource;}
+ if(!rows.length)return {error:'CATALOG_NOT_READY'};
+ if(search_navigation?.tail_sku&&!rows.some(row=>identity(row.url)===search_navigation.tail_sku))search_navigation.tail_sku=null;
+ return finish({items:rows.slice(0,limit),...detailsState,...(price_ui?{price_ui}:{}),...(fresh?{fresh_membership_source:freshSource}:{}),...(search_navigation?{search_navigation}:{}),...(expectedQuery!==undefined?{search_query:expectedQuery,catalog_signature:[...new Set([...document.querySelectorAll('a[href]')].slice(0,2500).map(a=>canonical(a.href)).filter(Boolean))].sort().join('\n')}:{})});
+}

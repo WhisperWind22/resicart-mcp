@@ -1,0 +1,607 @@
+{
+  "data": {
+    "stores": [
+      {
+        "uuid": "8fb9a31d-d96e-4c93-96d2-9f51b7afd686",
+        "id": "12258",
+        "retailer": {
+          "id": "122",
+          "name": "Магнит"
+        }
+      },
+      {
+        "uuid": "6bd4e290-3265-417f-869c-4d6a869846bc",
+        "id": "135391",
+        "retailer": {
+          "id": "23939",
+          "name": "Лента"
+        }
+      },
+      {
+        "uuid": "c6358463-03fe-4c1c-b4a3-4f2d8e5ed033",
+        "id": "133452",
+        "retailer": {
+          "id": "298",
+          "name": "Пятёрочка"
+        }
+      },
+      {
+        "uuid": "b45a6433-a9eb-43ae-9c0e-bb081f48b09a",
+        "id": "26763",
+        "retailer": {
+          "id": "283",
+          "name": "Самокат"
+        }
+      },
+      {
+        "uuid": "fffb7c2d-afdb-4e3c-8a20-243a516e4920",
+        "id": "280",
+        "retailer": {
+          "id": "15",
+          "name": "АШАН"
+        }
+      },
+      {
+        "uuid": "2bbee3c1-087c-4d60-b197-a4227ca6a032",
+        "id": "250076",
+        "retailer": {
+          "id": "39247",
+          "name": "О'кей"
+        }
+      }
+    ],
+    "products": {
+      "2bbee3c1-087c-4d60-b197-a4227ca6a032": [
+        {
+          "id": "93598",
+          "sku": "131513",
+          "retailer_sku": "93598",
+          "name": "Молоко пастеризованное питьевое «Пискаревский МЗ» Пискаревское цельное в пакете 2,5% ГОСТ БЗМЖ охлажденное 900 мл",
+          "canonical_url": "https://sbermarket.ru/products/131513-moloko-pasterizovannoe-pitievoe-piskarevskiy-mz-piskarevskoe-tsel-noe-v-pakete-2-5-gost-bzmzh-ohlazhdennoe-900-ml",
+          "slug": "moloko-pasterizovannoe-pitievoe-piskarevskiy-mz-piskarevskoe-tsel-noe-v-pakete-2-5-gost-bzmzh-ohlazhdennoe-900-ml",
+          "price": 77.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEzMTUxMy9vcmlnaW5hbC8xLzIwMjYtMDQtMjclMjAxNyUzQTE3JTNBMTMuMTEzMDMyJTJCMDAlM0EwMC8xMzE1MTNfMS5qcGc="
+          ]
+        },
+        {
+          "id": "656620",
+          "sku": "20053485",
+          "retailer_sku": "656620",
+          "name": "Молоко 2,5% пастеризованное 930 мл Северное Молоко Вологодское БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/20053485-moloko-2-5-pasterizovannoe-930-ml-severnoe-moloko-vologodskoe-bzmzh-424f895",
+          "slug": "moloko-2-5-pasterizovannoe-930-ml-severnoe-moloko-vologodskoe-bzmzh-424f895",
+          "price": 84.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIwMDUzNDg1L29yaWdpbmFsLzEvMjAyMi0wOC0xMlQwMyUzQTE1JTNBNDUuOTQxMDAwJTJCMDAlM0EwMC8yMDA1MzQ4NV8xLmpwZw=="
+          ]
+        },
+        {
+          "id": "445793",
+          "sku": "23709836",
+          "retailer_sku": "445793",
+          "name": "Молоко 3,2% ультрапастеризованное 950 мл Село Зелёное БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/23709836-moloko-3-2-ul-trapasterizovannoe-950-ml-selo-zelyonoe-bzmzh-9a9217f",
+          "slug": "moloko-3-2-ul-trapasterizovannoe-950-ml-selo-zelyonoe-bzmzh-9a9217f",
+          "price": 94.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzEvMjAyNi0wNi0wOCUyMDEzJTNBMzQlM0EzMi4xNzcxNDUlMkIwMCUzQTAwLzIzNzA5ODM2XzEuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzIvMjAyNi0wNC0wMyUyMDA1JTNBNTclM0EyNS40NjYwNTElMkIwMCUzQTAwLzIzNzA5ODM2XzIuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzMvMjAyNi0wNC0wMyUyMDA1JTNBNTclM0EyNS40MTUyNjYlMkIwMCUzQTAwLzIzNzA5ODM2XzMuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzQvMjAyNi0wNi0yOSUyMDE0JTNBNTYlM0E0My45ODM0OTAlMkIwMCUzQTAwLzIzNzA5ODM2XzQuanBn"
+          ]
+        },
+        {
+          "id": "80424",
+          "sku": "15294886",
+          "retailer_sku": "80424",
+          "name": "Молоко пастеризованное «Простоквашино» 2,5% БЗМЖ охлажденное 930 мл",
+          "canonical_url": "https://sbermarket.ru/products/15294886-moloko-pasterizovannoe-prostokvashino-2-5-bzmzh-ohlazhdennoe-930-ml-6d35e67",
+          "slug": "moloko-pasterizovannoe-prostokvashino-2-5-bzmzh-ohlazhdennoe-930-ml-6d35e67",
+          "price": 99.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzE1Mjk0ODg2L29yaWdpbmFsLzEvMjAyNi0wOS0xMyUyMDExJTNBNDklM0EwMy4yMzExMjYlMkIwMCUzQTAwLzE1Mjk0ODg2XzEuanBn"
+          ]
+        },
+        {
+          "id": "146973",
+          "sku": "10176",
+          "retailer_sku": "146973",
+          "name": "Молоко 3,2% ультрапастеризованное 950 г Домик в Деревне ПМЖ",
+          "canonical_url": "https://sbermarket.ru/products/10176-moloko-3-2-ul-trapasterizovannoe-950-g-domik-v-derevne-pmzh-b78a102",
+          "slug": "moloko-3-2-ul-trapasterizovannoe-950-g-domik-v-derevne-pmzh-b78a102",
+          "price": 107.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTc2L29yaWdpbmFsLzEvMjAyNi0xMC0wMiUyMDA4JTNBMjMlM0EzMS41ODMzODYlMkIwMCUzQTAwLzEwMTc2XzEuanBn"
+          ]
+        },
+        {
+          "id": "206807",
+          "sku": "131515",
+          "retailer_sku": "206807",
+          "name": "Молоко пастеризованное питьевое «Пискаревский МЗ» 2,5% БЗМЖ охлажденное 1 л",
+          "canonical_url": "https://sbermarket.ru/products/131515-moloko-pasterizovannoe-pitievoe-piskarevskiy-mz-2-5-bzmzh-ohlazhdennoe-1-l",
+          "slug": "moloko-pasterizovannoe-pitievoe-piskarevskiy-mz-2-5-bzmzh-ohlazhdennoe-1-l",
+          "price": 92.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEzMTUxNS9vcmlnaW5hbC8xLzIwMjYtMDQtMjclMjAxOCUzQTEyJTNBMjMuNzU0NDk2JTJCMDAlM0EwMC8xMzE1MTVfMS5qcGc="
+          ]
+        },
+        {
+          "id": "767106",
+          "sku": "49013957",
+          "retailer_sku": "767106",
+          "name": "Молоко 1,5% ультрапастеризованное 970 мл 365 дней БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/49013957-moloko-1-5-ul-trapasterizovannoe-970-ml-365-dney-bzmzh-af64848",
+          "slug": "moloko-1-5-ul-trapasterizovannoe-970-ml-365-dney-bzmzh-af64848",
+          "price": 68.19,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzQ5MDEzOTU3L29yaWdpbmFsLzEvMjAyNS0xMS0xMSUyMDE1JTNBMDMlM0E0Ni4wMzUwNzElMkIwMCUzQTAwLzQ5MDEzOTU3XzEuanBn"
+          ]
+        }
+      ],
+      "6bd4e290-3265-417f-869c-4d6a869846bc": [
+        {
+          "id": "93598",
+          "sku": "131513",
+          "retailer_sku": "93598",
+          "name": "Молоко пастеризованное питьевое «Пискаревский МЗ» Пискаревское цельное в пакете 2,5% ГОСТ БЗМЖ охлажденное 900 мл",
+          "canonical_url": "https://sbermarket.ru/products/131513-moloko-pasterizovannoe-pitievoe-piskarevskiy-mz-piskarevskoe-tsel-noe-v-pakete-2-5-gost-bzmzh-ohlazhdennoe-900-ml",
+          "slug": "moloko-pasterizovannoe-pitievoe-piskarevskiy-mz-piskarevskoe-tsel-noe-v-pakete-2-5-gost-bzmzh-ohlazhdennoe-900-ml",
+          "price": 77.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEzMTUxMy9vcmlnaW5hbC8xLzIwMjYtMDQtMjclMjAxNyUzQTE3JTNBMTMuMTEzMDMyJTJCMDAlM0EwMC8xMzE1MTNfMS5qcGc="
+          ]
+        },
+        {
+          "id": "656620",
+          "sku": "20053485",
+          "retailer_sku": "656620",
+          "name": "Молоко 2,5% пастеризованное 930 мл Северное Молоко Вологодское БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/20053485-moloko-2-5-pasterizovannoe-930-ml-severnoe-moloko-vologodskoe-bzmzh-424f895",
+          "slug": "moloko-2-5-pasterizovannoe-930-ml-severnoe-moloko-vologodskoe-bzmzh-424f895",
+          "price": 84.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIwMDUzNDg1L29yaWdpbmFsLzEvMjAyMi0wOC0xMlQwMyUzQTE1JTNBNDUuOTQxMDAwJTJCMDAlM0EwMC8yMDA1MzQ4NV8xLmpwZw=="
+          ]
+        },
+        {
+          "id": "80424",
+          "sku": "15294886",
+          "retailer_sku": "80424",
+          "name": "Молоко пастеризованное «Простоквашино» 2,5% БЗМЖ охлажденное 930 мл",
+          "canonical_url": "https://sbermarket.ru/products/15294886-moloko-pasterizovannoe-prostokvashino-2-5-bzmzh-ohlazhdennoe-930-ml-6d35e67",
+          "slug": "moloko-pasterizovannoe-prostokvashino-2-5-bzmzh-ohlazhdennoe-930-ml-6d35e67",
+          "price": 99.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzE1Mjk0ODg2L29yaWdpbmFsLzEvMjAyNi0wOS0xMyUyMDExJTNBNDklM0EwMy4yMzExMjYlMkIwMCUzQTAwLzE1Mjk0ODg2XzEuanBn"
+          ]
+        },
+        {
+          "id": "206807",
+          "sku": "131515",
+          "retailer_sku": "206807",
+          "name": "Молоко пастеризованное питьевое «Пискаревский МЗ» 2,5% БЗМЖ охлажденное 1 л",
+          "canonical_url": "https://sbermarket.ru/products/131515-moloko-pasterizovannoe-pitievoe-piskarevskiy-mz-2-5-bzmzh-ohlazhdennoe-1-l",
+          "slug": "moloko-pasterizovannoe-pitievoe-piskarevskiy-mz-2-5-bzmzh-ohlazhdennoe-1-l",
+          "price": 92.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEzMTUxNS9vcmlnaW5hbC8xLzIwMjYtMDQtMjclMjAxOCUzQTEyJTNBMjMuNzU0NDk2JTJCMDAlM0EwMC8xMzE1MTVfMS5qcGc="
+          ]
+        },
+        {
+          "id": "445793",
+          "sku": "23709836",
+          "retailer_sku": "445793",
+          "name": "Молоко 3,2% ультрапастеризованное 950 мл Село Зелёное БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/23709836-moloko-3-2-ul-trapasterizovannoe-950-ml-selo-zelyonoe-bzmzh-9a9217f",
+          "slug": "moloko-3-2-ul-trapasterizovannoe-950-ml-selo-zelyonoe-bzmzh-9a9217f",
+          "price": 94.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzEvMjAyNi0wNi0wOCUyMDEzJTNBMzQlM0EzMi4xNzcxNDUlMkIwMCUzQTAwLzIzNzA5ODM2XzEuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzIvMjAyNi0wNC0wMyUyMDA1JTNBNTclM0EyNS40NjYwNTElMkIwMCUzQTAwLzIzNzA5ODM2XzIuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzMvMjAyNi0wNC0wMyUyMDA1JTNBNTclM0EyNS40MTUyNjYlMkIwMCUzQTAwLzIzNzA5ODM2XzMuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzQvMjAyNi0wNi0yOSUyMDE0JTNBNTYlM0E0My45ODM0OTAlMkIwMCUzQTAwLzIzNzA5ODM2XzQuanBn"
+          ]
+        },
+        {
+          "id": "767106",
+          "sku": "49013957",
+          "retailer_sku": "767106",
+          "name": "Молоко 1,5% ультрапастеризованное 970 мл 365 дней БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/49013957-moloko-1-5-ul-trapasterizovannoe-970-ml-365-dney-bzmzh-af64848",
+          "slug": "moloko-1-5-ul-trapasterizovannoe-970-ml-365-dney-bzmzh-af64848",
+          "price": 68.19,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzQ5MDEzOTU3L29yaWdpbmFsLzEvMjAyNS0xMS0xMSUyMDE1JTNBMDMlM0E0Ni4wMzUwNzElMkIwMCUzQTAwLzQ5MDEzOTU3XzEuanBn"
+          ]
+        }
+      ],
+      "8fb9a31d-d96e-4c93-96d2-9f51b7afd686": [
+        {
+          "id": "1899800733",
+          "sku": "15294886",
+          "retailer_sku": "1899800733",
+          "name": "Молоко пастеризованное «Простоквашино» 2,5% БЗМЖ охлажденное 930 мл",
+          "canonical_url": "https://sbermarket.ru/products/15294886-moloko-pasterizovannoe-prostokvashino-2-5-bzmzh-ohlazhdennoe-930-ml-6d35e67",
+          "slug": "moloko-pasterizovannoe-prostokvashino-2-5-bzmzh-ohlazhdennoe-930-ml-6d35e67",
+          "price": 89.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzE1Mjk0ODg2L29yaWdpbmFsLzEvMjAyNi0wOS0xMyUyMDExJTNBNDklM0EwMy4yMzExMjYlMkIwMCUzQTAwLzE1Mjk0ODg2XzEuanBn"
+          ]
+        },
+        {
+          "id": "1899913369",
+          "sku": "131513",
+          "retailer_sku": "1899913369",
+          "name": "Молоко пастеризованное питьевое «Пискаревский МЗ» Пискаревское цельное в пакете 2,5% ГОСТ БЗМЖ охлажденное 900 мл",
+          "canonical_url": "https://sbermarket.ru/products/131513-moloko-pasterizovannoe-pitievoe-piskarevskiy-mz-piskarevskoe-tsel-noe-v-pakete-2-5-gost-bzmzh-ohlazhdennoe-900-ml",
+          "slug": "moloko-pasterizovannoe-pitievoe-piskarevskiy-mz-piskarevskoe-tsel-noe-v-pakete-2-5-gost-bzmzh-ohlazhdennoe-900-ml",
+          "price": 79.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEzMTUxMy9vcmlnaW5hbC8xLzIwMjYtMDQtMjclMjAxNyUzQTE3JTNBMTMuMTEzMDMyJTJCMDAlM0EwMC8xMzE1MTNfMS5qcGc="
+          ]
+        },
+        {
+          "id": "1899800732",
+          "sku": "10166",
+          "retailer_sku": "1899800732",
+          "name": "Молоко пастеризованное «Простоквашино» 3,4%-4,5% БЗМЖ охлажденное 930 мл",
+          "canonical_url": "https://sbermarket.ru/products/10166-moloko-pasterizovannoe-prostokvashino-3-4-4-5-bzmzh-ohlazhdennoe-930-ml",
+          "slug": "moloko-pasterizovannoe-prostokvashino-3-4-4-5-bzmzh-ohlazhdennoe-930-ml",
+          "price": 99.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzEvMjAyNi0wOC0yMCUyMDA5JTNBMzIlM0E1NC43NzQxNjklMkIwMCUzQTAwLzEwMTY2XzEuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzIvMjAyNi0wNC0yMyUyMDE1JTNBMzYlM0EwNC4xNzIwNTUlMkIwMCUzQTAwLzEwMTY2XzIuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzMvMjAyNi0wNC0yMyUyMDE1JTNBMzYlM0EwNC4wNjc2NTMlMkIwMCUzQTAwLzEwMTY2XzMuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzQvMjAyNi0wNC0yMyUyMDE1JTNBMzYlM0EwNC4xMDg4MDklMkIwMCUzQTAwLzEwMTY2XzQuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzUvMjAyNS0wMi0wNlQxMSUzQTMzJTNBMjYuOTIyOTc1JTJCMDAlM0EwMC8xMDE2Nl81LmpwZw==",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzYvMjAyNS0wMi0wNlQxMSUzQTMzJTNBMjcuMTU2MTkzJTJCMDAlM0EwMC8xMDE2Nl82LmpwZw==",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzcvMjAyNi0wNS0wNCUyMDA4JTNBMzglM0EyNi4xOTgwNzYlMkIwMCUzQTAwLzEwMTY2XzcuanBn"
+          ]
+        },
+        {
+          "id": "1000035016",
+          "sku": "10181",
+          "retailer_sku": "1000035016",
+          "name": "Молоко пастеризованное питьевое «Домик в деревне» нормализованное 2,5% БЗМЖ охлажденное 930 г",
+          "canonical_url": "https://sbermarket.ru/products/10181-moloko-pasterizovannoe-pitievoe-domik-v-derevne-normalizovannoe-2-5-bzmzh-ohlazhdennoe-930-g",
+          "slug": "moloko-pasterizovannoe-pitievoe-domik-v-derevne-normalizovannoe-2-5-bzmzh-ohlazhdennoe-930-g",
+          "price": 94.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTgxL29yaWdpbmFsLzEvMjAyNi0xMC0xMiUyMDE0JTNBMzAlM0EwMS42ODY5NTQlMkIwMCUzQTAwLzEwMTgxXzEuanBn"
+          ]
+        },
+        {
+          "id": "1000139951",
+          "sku": "21994125",
+          "retailer_sku": "1000139951",
+          "name": "Молоко 3,2% стерилизованное 1 л Мозырские молочные продукты БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/21994125-moloko-3-2-sterilizovannoe-1-l-mozyrskie-molochnye-produkty-bzmzh-cc00536",
+          "slug": "moloko-3-2-sterilizovannoe-1-l-mozyrskie-molochnye-produkty-bzmzh-cc00536",
+          "price": 84.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIxOTk0MTI1L29yaWdpbmFsLzEvMjAyMy0wNy0xMlQxMyUzQTQ5JTNBMDAuNDAzNzE5JTJCMDAlM0EwMC8yMTk5NDEyNV8xLmpwZw=="
+          ]
+        },
+        {
+          "id": "8000058295",
+          "sku": "48424147",
+          "retailer_sku": "8000058295",
+          "name": "Молоко 3,2% ультрапастеризованное 970 мл Из Вологды БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/48424147-moloko-3-2-ul-trapasterizovannoe-970-ml-iz-vologdy-bzmzh",
+          "slug": "moloko-3-2-ul-trapasterizovannoe-970-ml-iz-vologdy-bzmzh",
+          "price": 99.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzQ4NDI0MTQ3L29yaWdpbmFsLzEvMjAyNS0xMC0zMCUyMDE4JTNBMDIlM0E1NS4wMjYwNDElMkIwMCUzQTAwLzQ4NDI0MTQ3XzEuanBn"
+          ]
+        }
+      ],
+      "b45a6433-a9eb-43ae-9c0e-bb081f48b09a": [
+        {
+          "id": "174",
+          "sku": "15294886",
+          "retailer_sku": "174",
+          "name": "Молоко пастеризованное «Простоквашино» 2,5% БЗМЖ охлажденное 930 мл",
+          "canonical_url": "https://sbermarket.ru/products/15294886-moloko-pasterizovannoe-prostokvashino-2-5-bzmzh-ohlazhdennoe-930-ml-6d35e67",
+          "slug": "moloko-pasterizovannoe-prostokvashino-2-5-bzmzh-ohlazhdennoe-930-ml-6d35e67",
+          "price": 109,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzE1Mjk0ODg2L29yaWdpbmFsLzEvMjAyNi0wOS0xMyUyMDExJTNBNDklM0EwMy4yMzExMjYlMkIwMCUzQTAwLzE1Mjk0ODg2XzEuanBn"
+          ]
+        },
+        {
+          "id": "410301968585",
+          "sku": "1355457",
+          "retailer_sku": "410301968585",
+          "name": "Молоко 3,2% стерилизованное 1 л Рогачевъ питьевое БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/1355457-moloko-3-2-sterilizovannoe-1-l-rogachev-pitievoe-bzmzh-893bca1",
+          "slug": "moloko-3-2-sterilizovannoe-1-l-rogachev-pitievoe-bzmzh-893bca1",
+          "price": 119,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEzNTU0NTcvb3JpZ2luYWwvMS8yMDI2LTA0LTI4JTIwMTglM0EyNyUzQTE3LjUxNzQ2MSUyQjAwJTNBMDAvMTM1NTQ1N18xLmpwZw==",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEzNTU0NTcvb3JpZ2luYWwvNy8yMDI2LTA0LTI4JTIwMTglM0EyNyUzQTE3LjQ1ODU5MyUyQjAwJTNBMDAvMTM1NTQ1N183LmpwZw=="
+          ]
+        },
+        {
+          "id": "6511",
+          "sku": "106761",
+          "retailer_sku": "6511",
+          "name": "Молоко питьевое цельное 3,2% пастеризованное 2 л Село Зелёное ГОСТ БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/106761-moloko-pitievoe-tsel-noe-3-2-pasterizovannoe-2-l-selo-zelyonoe-gost-bzmzh",
+          "slug": "moloko-pitievoe-tsel-noe-3-2-pasterizovannoe-2-l-selo-zelyonoe-gost-bzmzh",
+          "price": 209,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwNjc2MS9vcmlnaW5hbC8xLzIwMjYtMDMtMjYlMjAxNCUzQTQ1JTNBMjAuMTc2OTQzJTJCMDAlM0EwMC8xMDY3NjFfMS5qcGc=",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwNjc2MS9vcmlnaW5hbC8yLzIwMjYtMDMtMjYlMjAxNCUzQTQ1JTNBMjAuMDczNjE4JTJCMDAlM0EwMC8xMDY3NjFfMi5qcGc=",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwNjc2MS9vcmlnaW5hbC8zLzIwMjYtMDMtMjYlMjAxNCUzQTQ1JTNBMjAuMTA4OTAzJTJCMDAlM0EwMC8xMDY3NjFfMy5qcGc=",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwNjc2MS9vcmlnaW5hbC80LzIwMjYtMDMtMjYlMjAxNCUzQTQ1JTNBMjAuMTQzODAxJTJCMDAlM0EwMC8xMDY3NjFfNC5qcGc="
+          ]
+        },
+        {
+          "id": "410301929658",
+          "sku": "45667218",
+          "retailer_sku": "410301929658",
+          "name": "Молоко 3,2% пастеризованное 930 мл Домик в Деревне БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/45667218-moloko-3-2-pasterizovannoe-930-ml-domik-v-derevne-bzmzh-ac6fab8",
+          "slug": "moloko-3-2-pasterizovannoe-930-ml-domik-v-derevne-bzmzh-ac6fab8",
+          "price": 124,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzQ1NjY3MjE4L29yaWdpbmFsLzEvMjAyNi0wNi0wOCUyMDExJTNBMDQlM0ExNS40NTMwOTYlMkIwMCUzQTAwLzQ1NjY3MjE4XzEuanBn"
+          ]
+        },
+        {
+          "id": "175",
+          "sku": "10166",
+          "retailer_sku": "175",
+          "name": "Молоко пастеризованное «Простоквашино» 3,4%-4,5% БЗМЖ охлажденное 930 мл",
+          "canonical_url": "https://sbermarket.ru/products/10166-moloko-pasterizovannoe-prostokvashino-3-4-4-5-bzmzh-ohlazhdennoe-930-ml",
+          "slug": "moloko-pasterizovannoe-prostokvashino-3-4-4-5-bzmzh-ohlazhdennoe-930-ml",
+          "price": 129,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzEvMjAyNi0wOC0yMCUyMDA5JTNBMzIlM0E1NC43NzQxNjklMkIwMCUzQTAwLzEwMTY2XzEuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzIvMjAyNi0wNC0yMyUyMDE1JTNBMzYlM0EwNC4xNzIwNTUlMkIwMCUzQTAwLzEwMTY2XzIuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzMvMjAyNi0wNC0yMyUyMDE1JTNBMzYlM0EwNC4wNjc2NTMlMkIwMCUzQTAwLzEwMTY2XzMuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzQvMjAyNi0wNC0yMyUyMDE1JTNBMzYlM0EwNC4xMDg4MDklMkIwMCUzQTAwLzEwMTY2XzQuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzUvMjAyNS0wMi0wNlQxMSUzQTMzJTNBMjYuOTIyOTc1JTJCMDAlM0EwMC8xMDE2Nl81LmpwZw==",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzYvMjAyNS0wMi0wNlQxMSUzQTMzJTNBMjcuMTU2MTkzJTJCMDAlM0EwMC8xMDE2Nl82LmpwZw==",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEwMTY2L29yaWdpbmFsLzcvMjAyNi0wNS0wNCUyMDA4JTNBMzglM0EyNi4xOTgwNzYlMkIwMCUzQTAwLzEwMTY2XzcuanBn"
+          ]
+        },
+        {
+          "id": "43696",
+          "sku": "23400323",
+          "retailer_sku": "43696",
+          "name": "Молоко 2,5% ультрапастеризованное 950 мл Село Зелёное БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/23400323-moloko-2-5-ul-trapasterizovannoe-950-ml-selo-zelyonoe-bzmzh-ba9a664",
+          "slug": "moloko-2-5-ul-trapasterizovannoe-950-ml-selo-zelyonoe-bzmzh-ba9a664",
+          "price": 123,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNDAwMzIzL29yaWdpbmFsLzEvMjAyNS0wNi0xNiUyMDA4JTNBNTIlM0EyMi45MDQxMjMlMkIwMCUzQTAwLzIzNDAwMzIzXzEuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNDAwMzIzL29yaWdpbmFsLzIvMjAyNS0wNi0xNiUyMDA4JTNBNTIlM0EyMy4wMDIyNjMlMkIwMCUzQTAwLzIzNDAwMzIzXzIuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNDAwMzIzL29yaWdpbmFsLzMvMjAyNS0wNi0xNiUyMDA4JTNBNTIlM0EyMi43ODc3MzglMkIwMCUzQTAwLzIzNDAwMzIzXzMuanBn"
+          ]
+        },
+        {
+          "id": "2889",
+          "sku": "19626675",
+          "retailer_sku": "2889",
+          "name": "Молоко 1% пастеризованное 900 мл Самокат",
+          "canonical_url": "https://sbermarket.ru/products/19626675-moloko-1-pasterizovannoe-900-ml-samokat-94e3f5c",
+          "slug": "moloko-1-pasterizovannoe-900-ml-samokat-94e3f5c",
+          "price": 95,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzE5NjI2Njc1L29yaWdpbmFsLzEvMjAyNi0xMC0wOCUyMDEyJTNBMjQlM0EyMC40Nzg4NDIlMkIwMCUzQTAwLzE5NjI2Njc1XzEuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzE5NjI2Njc1L29yaWdpbmFsLzcvMjAyNi0xMC0wOCUyMDEyJTNBMjQlM0EyMC41MTA5NTklMkIwMCUzQTAwLzE5NjI2Njc1XzcuanBn"
+          ]
+        }
+      ],
+      "c6358463-03fe-4c1c-b4a3-4f2d8e5ed033": [
+        {
+          "id": "1160509",
+          "sku": "15294886",
+          "retailer_sku": "1160509",
+          "name": "Молоко пастеризованное «Простоквашино» 2,5% БЗМЖ охлажденное 930 мл",
+          "canonical_url": "https://sbermarket.ru/products/15294886-moloko-pasterizovannoe-prostokvashino-2-5-bzmzh-ohlazhdennoe-930-ml-6d35e67",
+          "slug": "moloko-pasterizovannoe-prostokvashino-2-5-bzmzh-ohlazhdennoe-930-ml-6d35e67",
+          "price": 94.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzE1Mjk0ODg2L29yaWdpbmFsLzEvMjAyNi0wOS0xMyUyMDExJTNBNDklM0EwMy4yMzExMjYlMkIwMCUzQTAwLzE1Mjk0ODg2XzEuanBn"
+          ]
+        },
+        {
+          "id": "1453556",
+          "sku": "20053485",
+          "retailer_sku": "1453556",
+          "name": "Молоко 2,5% пастеризованное 930 мл Северное Молоко Вологодское БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/20053485-moloko-2-5-pasterizovannoe-930-ml-severnoe-moloko-vologodskoe-bzmzh-424f895",
+          "slug": "moloko-2-5-pasterizovannoe-930-ml-severnoe-moloko-vologodskoe-bzmzh-424f895",
+          "price": 84.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIwMDUzNDg1L29yaWdpbmFsLzEvMjAyMi0wOC0xMlQwMyUzQTE1JTNBNDUuOTQxMDAwJTJCMDAlM0EwMC8yMDA1MzQ4NV8xLmpwZw=="
+          ]
+        },
+        {
+          "id": "1161656",
+          "sku": "131513",
+          "retailer_sku": "1161656",
+          "name": "Молоко пастеризованное питьевое «Пискаревский МЗ» Пискаревское цельное в пакете 2,5% ГОСТ БЗМЖ охлажденное 900 мл",
+          "canonical_url": "https://sbermarket.ru/products/131513-moloko-pasterizovannoe-pitievoe-piskarevskiy-mz-piskarevskoe-tsel-noe-v-pakete-2-5-gost-bzmzh-ohlazhdennoe-900-ml",
+          "slug": "moloko-pasterizovannoe-pitievoe-piskarevskiy-mz-piskarevskoe-tsel-noe-v-pakete-2-5-gost-bzmzh-ohlazhdennoe-900-ml",
+          "price": 79.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzEzMTUxMy9vcmlnaW5hbC8xLzIwMjYtMDQtMjclMjAxNyUzQTE3JTNBMTMuMTEzMDMyJTJCMDAlM0EwMC8xMzE1MTNfMS5qcGc="
+          ]
+        },
+        {
+          "id": "1160744",
+          "sku": "20314778",
+          "retailer_sku": "1160744",
+          "name": "Молоко 1,5% ультрапастеризованное 970 мл Красная цена",
+          "canonical_url": "https://sbermarket.ru/products/20314778-moloko-1-5-ul-trapasterizovannoe-970-ml-krasnaya-tsena-f533044",
+          "slug": "moloko-1-5-ul-trapasterizovannoe-970-ml-krasnaya-tsena-f533044",
+          "price": 62.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIwMzE0Nzc4L29yaWdpbmFsLzEvMjAyNS0wNy0wOCUyMDExJTNBMDklM0E1OC41ODE5MjklMkIwMCUzQTAwLzIwMzE0Nzc4XzEuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIwMzE0Nzc4L29yaWdpbmFsLzIvMjAyNi0wMi0xMyUyMDA3JTNBNTclM0EzOC4xNDg0OTQlMkIwMCUzQTAwLzIwMzE0Nzc4XzIuanBn"
+          ]
+        },
+        {
+          "id": "2018465",
+          "sku": "46748032",
+          "retailer_sku": "2018465",
+          "name": "Молоко 2.5% ультрапастеризованное Станция Молочная 970 мл",
+          "canonical_url": "https://sbermarket.ru/products/46748032-moloko-2-5-ul-trapasterizovannoe-stantsiya-molochnaya-970-ml-2a03d27",
+          "slug": "moloko-2-5-ul-trapasterizovannoe-stantsiya-molochnaya-970-ml-2a03d27",
+          "price": 79.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzQ2NzQ4MDMyL29yaWdpbmFsLzEvMjAyNS0wOC0xOSUyMDE1JTNBNDklM0E0Ny41OTUxMDIlMkIwMCUzQTAwLzQ2NzQ4MDMyXzEuanBn"
+          ]
+        },
+        {
+          "id": "2018466",
+          "sku": "46748033",
+          "retailer_sku": "2018466",
+          "name": "Молоко 3.2% ультрапастеризованное Станция Молочная 970 мл",
+          "canonical_url": "https://sbermarket.ru/products/46748033-moloko-3-2-ul-trapasterizovannoe-stantsiya-molochnaya-970-ml",
+          "slug": "moloko-3-2-ul-trapasterizovannoe-stantsiya-molochnaya-970-ml",
+          "price": 84.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzQ2NzQ4MDMzL29yaWdpbmFsLzEvMjAyNS0wOC0wNSUyMDEzJTNBNDYlM0EzOC45MTUyMTIlMkIwMCUzQTAwLzQ2NzQ4MDMzXzEuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzQ2NzQ4MDMzL29yaWdpbmFsLzIvMjAyNi0wNC0yMiUyMDIwJTNBNDUlM0ExOC40ODgzMzAlMkIwMCUzQTAwLzQ2NzQ4MDMzXzIuanBn"
+          ]
+        },
+        {
+          "id": "1165744",
+          "sku": "23709836",
+          "retailer_sku": "1165744",
+          "name": "Молоко 3,2% ультрапастеризованное 950 мл Село Зелёное БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/23709836-moloko-3-2-ul-trapasterizovannoe-950-ml-selo-zelyonoe-bzmzh-9a9217f",
+          "slug": "moloko-3-2-ul-trapasterizovannoe-950-ml-selo-zelyonoe-bzmzh-9a9217f",
+          "price": 99.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzEvMjAyNi0wNi0wOCUyMDEzJTNBMzQlM0EzMi4xNzcxNDUlMkIwMCUzQTAwLzIzNzA5ODM2XzEuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzIvMjAyNi0wNC0wMyUyMDA1JTNBNTclM0EyNS40NjYwNTElMkIwMCUzQTAwLzIzNzA5ODM2XzIuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzMvMjAyNi0wNC0wMyUyMDA1JTNBNTclM0EyNS40MTUyNjYlMkIwMCUzQTAwLzIzNzA5ODM2XzMuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzQvMjAyNi0wNi0yOSUyMDE0JTNBNTYlM0E0My45ODM0OTAlMkIwMCUzQTAwLzIzNzA5ODM2XzQuanBn"
+          ]
+        }
+      ],
+      "fffb7c2d-afdb-4e3c-8a20-243a516e4920": [
+        {
+          "id": "284848",
+          "sku": "15294886",
+          "retailer_sku": "284848",
+          "name": "Молоко пастеризованное «Простоквашино» 2,5% БЗМЖ охлажденное 930 мл",
+          "canonical_url": "https://sbermarket.ru/products/15294886-moloko-pasterizovannoe-prostokvashino-2-5-bzmzh-ohlazhdennoe-930-ml-6d35e67",
+          "slug": "moloko-pasterizovannoe-prostokvashino-2-5-bzmzh-ohlazhdennoe-930-ml-6d35e67",
+          "price": 99.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzE1Mjk0ODg2L29yaWdpbmFsLzEvMjAyNi0wOS0xMyUyMDExJTNBNDklM0EwMy4yMzExMjYlMkIwMCUzQTAwLzE1Mjk0ODg2XzEuanBn"
+          ]
+        },
+        {
+          "id": "338138",
+          "sku": "46265525",
+          "retailer_sku": "338138",
+          "name": "Молоко пастеризованное питьевое «Экомилк» цельное 2,5% ГОСТ охлажденное 900 мл",
+          "canonical_url": "https://sbermarket.ru/products/46265525-moloko-pasterizovannoe-pitievoe-ekomilk-tsel-noe-2-5-gost-ohlazhdennoe-900-ml",
+          "slug": "moloko-pasterizovannoe-pitievoe-ekomilk-tsel-noe-2-5-gost-ohlazhdennoe-900-ml",
+          "price": 79.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzQ2MjY1NTI1L29yaWdpbmFsLzEvMjAyNS0wOC0xOSUyMDE1JTNBNDglM0E1OC45NTM1OTQlMkIwMCUzQTAwLzQ2MjY1NTI1XzEuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzQ2MjY1NTI1L29yaWdpbmFsLzIvMjAyNS0wOC0xOSUyMDE1JTNBNDglM0E1OC43NjQ1NDIlMkIwMCUzQTAwLzQ2MjY1NTI1XzIuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzQ2MjY1NTI1L29yaWdpbmFsLzMvMjAyNS0wOC0xOSUyMDE1JTNBNDglM0E1OC42NzUyMDclMkIwMCUzQTAwLzQ2MjY1NTI1XzMuanBn"
+          ]
+        },
+        {
+          "id": "71841",
+          "sku": "23709836",
+          "retailer_sku": "71841",
+          "name": "Молоко 3,2% ультрапастеризованное 950 мл Село Зелёное БЗМЖ",
+          "canonical_url": "https://sbermarket.ru/products/23709836-moloko-3-2-ul-trapasterizovannoe-950-ml-selo-zelyonoe-bzmzh-9a9217f",
+          "slug": "moloko-3-2-ul-trapasterizovannoe-950-ml-selo-zelyonoe-bzmzh-9a9217f",
+          "price": 99.99,
+          "price_type": "per_item",
+          "available": true,
+          "image_urls": [
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzEvMjAyNi0wNi0wOCUyMDEzJTNBMzQlM0EzMi4xNzcxNDUlMkIwMCUzQTAwLzIzNzA5ODM2XzEuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzIvMjAyNi0wNC0wMyUyMDA1JTNBNTclM0EyNS40NjYwNTElMkIwMCUzQTAwLzIzNzA5ODM2XzIuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzMvMjAyNi0wNC0wMyUyMDA1JTNBNTclM0EyNS40MTUyNjYlMkIwMCUzQTAwLzIzNzA5ODM2XzMuanBn",
+            "https://imgproxy.kuper.ru/imgproxy/width-auto/czM6Ly9zYi1vYnMtcHJvZC1jb250ZW50LWltYWdlczAxL3Byb2R1Y3RzLzIzNzA5ODM2L29yaWdpbmFsLzQvMjAyNi0wNi0yOSUyMDE0JTNBNTYlM0E0My45ODM0OTAlMkIwMCUzQTAwLzIzNzA5ODM2XzQuanBn"
+          ]
+        }
+      ]
+    }
+  }
+}

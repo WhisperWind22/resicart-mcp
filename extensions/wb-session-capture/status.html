@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><title>ResiCart WB — срок сессии</title>
+<body>
+<h2>Сессия Wildberries</h2>
+<label>Контекст <input id="context" value="home" maxlength="32"></label>
+<p id="session-clock" role="status">Загрузка локального статуса…</p>
+<p id="import-status" role="status">Импорт на сервер не подтверждён.</p>
+<button id="forget-clock">Удалить локальный статус</button>
+<p>Хранятся только время, срок и квитанция импорта. Cookies и Bearer здесь не сохраняются. Данные времени остаются после закрытия инкогнито до удаления статуса.</p>
+<p>Для обновления: откройте WB в инкогнито → DevTools → ResiCart WB. После записи нажмите «Отправить на хост MCP». Нужен установленный локальный helper.</p>
+<script type="module" src="clock-ui.mjs"></script>
+</body></html>

@@ -1,0 +1,33 @@
+{
+  "widgetStates": {
+    "shipmentWidget-1": {
+      "shipmentId": "s1",
+      "header": {
+        "testInfo": {
+          "automatizationId": "shipment-status"
+        },
+        "text": "Получен"
+      },
+      "items": [
+        {
+          "sellers": [
+            {
+              "products": [
+                {
+                  "title": {
+                    "name": "Synthetic item",
+                    "common": {
+                      "action": {
+                        "id": "12345"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,23 @@
+[Unit]
+Description=ResiCart bounded headless session renewal (server only)
+
+[Service]
+Type=oneshot
+# Replace %h/localcart if your checkout is elsewhere. This Python owns Playwright.
+ExecStart=%h/.local/share/localcart/server-browser/bin/python %h/localcart/scripts/localcart-server-refresh.py --config %h/.config/ozon-mcp/server-refresh.json
+TimeoutStartSec=45min
+TimeoutStopSec=5s
+KillMode=control-group
+SendSIGKILL=yes
+MemoryAccounting=yes
+MemoryHigh=512M
+MemoryMax=768M
+MemorySwapMax=0
+CPUAccounting=yes
+CPUQuota=50%
+TasksMax=256
+NoNewPrivileges=yes
+UMask=0077
+LimitCORE=0
+# Chromium uses its sandbox. Do not add --no-sandbox or run the helper as root.
+# This is a user service; no network ports, Xvfb, GUI or persistent daemon.
