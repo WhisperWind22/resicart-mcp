@@ -992,7 +992,9 @@ export class BrowserAdapter{
    };
    const settlingTarget=(tab,tabID)=>tab.id===tabID&&target&&matchesTarget(tab.url)&&
     (!tab.pendingUrl||matchesTarget(tab.pendingUrl)||sameQueryPending(tab.pendingUrl));
-   const deadline=Math.min(this.clock()+(kind==='reviews'?35000:15000),operationDeadline);this.state(id,'READING');this.stage(id,'navigation');
+   const navigationStart=this.clock();
+   let deadline=Math.min(navigationStart+(kind==='reviews'?35000:15000),operationDeadline);
+   this.state(id,'READING');this.stage(id,'navigation');
    const requestReviewPage=async(before,product,reason)=>{
     this.stage(id,'reviews_navigation');abort(signal);await this.permitted(id);
     const current=await this.tab(id);
@@ -1021,6 +1023,8 @@ export class BrowserAdapter{
    if(lavkaFormat(args.lavka_format)){
     formatSelection=await this.selectLavkaFormat(args.lavka_format,tab.id,signal,deadline);
     if(name==='set_lavka_format'){this.state(id,'READ');return formatSelection;}
+    // Only a confirmed switch needs extra time for the new storefront to populate.
+    if(formatSelection.changed)deadline=Math.min(navigationStart+35000,operationDeadline);
    }
    if(lavkaUI){
     let r;
@@ -1062,7 +1066,8 @@ export class BrowserAdapter{
    // Keep waiting only inside the original shared navigation deadline.
    const ozonReviews=kind==='reviews'&&['ozon','ozon_fresh'].includes(id);
    const aliReviews=kind==='reviews'&&id==='aliexpress';
-   let maxReads=lavkaUI?24:['aliexpress','lamoda'].includes(id)||id==='wildberries'&&kind==='product'||ozonReviews?32:8;
+   const lavkaReads=formatSelection?.changed?Math.ceil(35000/400):24;
+   let maxReads=lavkaUI?lavkaReads:['aliexpress','lamoda'].includes(id)||id==='wildberries'&&kind==='product'||ozonReviews?32:8;
    let settleUntil=null,aliReviewSettleUntil=null,recheckedPageChange=false;
    diagnostic.navigation_settling={navigated,waited_reads:0,budget_exhausted:false};diagnostic.delivery_tab_activated=false;
    let reviewDispatchStarted=false,reviewDetailsRequested=false,reviewActivated=false,reviewWindowFocused=false,productTabActivated=false;

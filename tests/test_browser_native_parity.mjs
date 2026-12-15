@@ -248,9 +248,10 @@ test('public errors never include the merchant exception or URLs',async()=>{
  const f=fixture(),a=new BrowserAdapter(f.api,['ozon']),m=new MCP(a);f.api.scripting.executeScript=async()=>{throw Error('cookie=SECRET https://private.test/?token=SECRET');};
  const r=await m.handle(rpc('search_products',{query:'milk'}));assert.equal(r.result.isError,true);assert.equal(r.result.structuredContent.failure_stage,'dom_read');assert.ok(!JSON.stringify(r).includes('SECRET'));
 });
-function lavkaFixture(mode='normal'){
+function lavkaFixture(mode='normal',readyAt=0){
  const f=fixture(),controller=new AbortController(),root='https://lavka.yandex.ru/';
- const a=new BrowserAdapter(f.api,['lavka'],{sleep:async()=>{}});
+ let now=0;
+ const a=new BrowserAdapter(f.api,['lavka'],{clock:()=>now,sleep:async ms=>{now+=ms;}});
  const m=new MCP(a),actions=[];
  let format='nearby',inputs=0;
  f.api.scripting.executeScript=async({args:[args],target,func})=>{
@@ -270,6 +271,7 @@ function lavkaFixture(mode='normal'){
    if(mode==='abort')controller.abort();
    return reply({...base,query:args.query,changed:true,before_signature:'old'});
   }
+  if(now<readyAt)return reply({...base,error:'CATALOG_NOT_READY'});
   const items=[1,2].map(i=>({url:root+(format==='large'?'supermarket/':'')+'good/milk-'+i,name:'Milk '+i}));
   if(mode==='address')base.delivery_context.label='Fixture B';
   if(mode==='lost')base.lavka_format=null;
@@ -309,6 +311,26 @@ test('Lavka: missing switch, unacknowledged click, mixed routes, lost selection,
   assert.equal(f.inputs(),['missing','stuck'].includes(mode)?0:1);
   assert.deepEqual(f.actions,mode==='missing'?[]:['large']);
  }
+});
+test('Lavka waits for delayed cards only when the search actually switches storefronts',async()=>{
+ for(const [initial,requested] of [['nearby','large'],['large','nearby']]){
+  const f=lavkaFixture('normal',30000);
+  f.manual(initial);
+  const result=await f.search(requested);
+  assert.equal(result.lavka_format,requested);
+  assert.equal(result.format_verified,true);
+  assert.equal(result.items[0].name,'Milk 1');
+  assert.equal(f.inputs(),1);
+ }
+ for(const requested of ['current','nearby']){
+  const f=lavkaFixture('normal',12000);
+  await assert.rejects(f.search(requested),/CATALOG_NOT_READY/);
+  assert.equal(f.inputs(),1);
+ }
+ const late=lavkaFixture('normal',36000);
+ await assert.rejects(late.search('large'),/BROWSER_TIMEOUT|CATALOG_NOT_READY/);
+ assert.equal(late.inputs(),1);
+ assert.equal(late.a.refs.size,0);
 });
 test('a manual Lavka switch expires buffered results without switching back',async()=>{
  const f=lavkaFixture(),first=await f.search('nearby');
