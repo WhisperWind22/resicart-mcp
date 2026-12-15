@@ -3,7 +3,13 @@
  */
 import {VERSION,plain,fail,safeCode} from './schema.mjs';
 const API='https://api.openai.com/v1/tunnels/';
-const MAX=1024*1024;
+const MAX_POLL_BYTES=1024*1024;
+const MAX_RESPONSE_BYTES=8*1024*1024; // Leave headroom below the 10 MiB tunnel limit.
+function responseFits(body){
+ // A UTF-16 code unit contributes between one and three UTF-8 bytes.
+ return body.length*3<=MAX_RESPONSE_BYTES||
+  body.length<=MAX_RESPONSE_BYTES&&new TextEncoder().encode(body).byteLength<=MAX_RESPONSE_BYTES;
+}
 function retryDelay(response,base){
  const raw=response?.headers?.get('retry-after');let minimum=0;
  if(raw){const parsed=/^\d+$/.test(raw)?Number(raw)*1000:Date.parse(raw)-Date.now();if(Number.isFinite(parsed)&&parsed>0)minimum=Math.min(600000,parsed);}
@@ -33,10 +39,10 @@ export function envelope(c,r){
  if(r!==null){value.resp_json=r;value.resp_headers={'Content-Type':['application/json']};}return value;
 }
 async function boundedJSON(response){
- if(Number(response.headers.get('content-length'))>MAX)fail('TUNNEL_PROTOCOL_ERROR');
+ if(Number(response.headers.get('content-length'))>MAX_POLL_BYTES)fail('TUNNEL_PROTOCOL_ERROR');
  const reader=response.body?.getReader();if(!reader)fail('TUNNEL_PROTOCOL_ERROR');
  const parts=[];let size=0;
- try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX)fail('TUNNEL_PROTOCOL_ERROR');parts.push(value);}}
+ try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_POLL_BYTES)fail('TUNNEL_PROTOCOL_ERROR');parts.push(value);}}
  catch(e){await reader.cancel().catch(()=>{});throw e;}
  const buf=new Uint8Array(size);let n=0;for(const part of parts){buf.set(part,n);n+=part.byteLength;}
  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buf));}catch{fail('TUNNEL_PROTOCOL_ERROR');}
@@ -92,8 +98,15 @@ export class Tunnel{
      this.count('dispatcher_completed');
     }
     if(signal.aborted||deadline<=this.clock())return;
-    body=JSON.stringify(envelope(c,r));
-    if(new TextEncoder().encode(body).length>MAX)fail('TUNNEL_PROTOCOL_ERROR');
+    const response=envelope(c,r);
+    body=JSON.stringify(response);
+    if(!responseFits(body)){
+     // Optional previews must never turn a valid product response into a 502.
+     if(!r?.result?._meta?.previews)fail('TUNNEL_PROTOCOL_ERROR');
+     delete r.result._meta.previews;
+     body=JSON.stringify(response);
+     if(!responseFits(body))fail('TUNNEL_PROTOCOL_ERROR');
+    }
    }catch(e){
     this.count('dispatcher_failed');this.failure('dispatch',safeCode(e));
     if(signal.aborted||deadline<=this.clock())return;
@@ -108,11 +121,13 @@ export class Tunnel{
     const error={jsonrpc:'2.0',id:validID?id:null,error:{code:-32603,message:safeCode(e),
      data:{tunnel_failure:{version:1,source:'client_internal',upstream_response_received:false}}}};
     body=JSON.stringify({...envelope(c,error),resp_code:502});
+    if(!responseFits(body))return;
    }
-   if(new TextEncoder().encode(body).length>MAX){this.state('TUNNEL_PROTOCOL_ERROR');return;}
-   this.#cache.set(c.request_id,{fingerprint,body,until:this.clock()+120000});
-   let bytes=[...this.#cache.values()].reduce((sum,x)=>sum+x.body.length*2,0);
-   while(this.#cache.size>128||bytes>4*MAX){const first=this.#cache.keys().next().value;bytes-=this.#cache.get(first).body.length*2;this.#cache.delete(first);}
+   // Retain even a maximum-size response for redelivery without re-execution.
+   const size=2*(fingerprint.length+body.length);
+   this.#cache.set(c.request_id,{fingerprint,body,size,until:this.clock()+120000});
+   let bytes=0;for(const entry of this.#cache.values())bytes+=entry.size;
+   while(this.#cache.size>128||bytes>4*MAX_RESPONSE_BYTES){const first=this.#cache.keys().next().value;bytes-=this.#cache.get(first).size;this.#cache.delete(first);}
   }
   for(let attempt=0;attempt<3&&!this.#abort.signal.aborted&&deadline>this.clock();attempt++){
    let res;this.count('responses_attempted');this.#diagnostics.last_stage='respond';

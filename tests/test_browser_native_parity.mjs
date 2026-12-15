@@ -15,8 +15,8 @@ function fixture(){
  },scripting:{executeScript:async o=>{calls.push(['script',o]);return [{frameId:0,result:page(tabs.get(o.target.tabId).url)}];}}};
  return {api,tabs,calls};
 }
-async function issueGallery(a,f){
- f.api.scripting.executeScript=async o=>[{frameId:0,documentId:'gallery-doc',result:page(f.tabs.get(o.target.tabId).url,[{url:product,name:'Fixture cable',image_urls:['https://ir.ozone.ru/a.jpg','https://ir.ozone.ru/b.jpg']}])}];
+async function issueGallery(a,f,image_urls=['https://ir.ozone.ru/a.jpg','https://ir.ozone.ru/b.jpg']){
+ f.api.scripting.executeScript=async o=>[{frameId:0,documentId:'gallery-doc',result:page(f.tabs.get(o.target.tabId).url,[{url:product,name:'Fixture cable',image_urls}])}];
  await a.execute('search_browser_products',{store:'ozon',query:'fixture'});
 }
 test('same SKU canonical slug and www redirect allowed; different SKU/filter rejected',()=>{
@@ -146,6 +146,58 @@ test('two concurrent operations cannot interleave the owned tab',async()=>{
  const first=a.execute('search_browser_products',{store:'ozon',query:'a'});await ready;
  await assert.rejects(a.execute('search_browser_products',{store:'ozon',query:'b'}),/BROWSER_REQUEST_FAILED/);release();await first;
 });
+test('Ozon SKU gallery serves requested shots from the PDP rather than the search cover',async()=>{
+ const f=fixture(),requests=[],photos=Array.from({length:13},(_,i)=>`https://ir.ozone.ru/s3/multimedia/${i+1}.jpg`);
+ f.api.scripting.executeScript=async o=>[{frameId:0,result:page(f.tabs.get(o.target.tabId).url,[{
+  name:'Cup',url:product,image_urls:o.args[0].kind==='product'?photos:['https://ir.ozone.ru/cover.jpg']
+ }])}];
+ const a=new BrowserAdapter(f.api,['ozon'],{imageFetcher:async u=>{
+  requests.push(u);return new Response(Uint8Array.of(255,216,255,224),{headers:{'Content-Type':'image/jpeg'}});
+ }});
+ await a.execute('search_browser_products',{store:'ozon',query:'cup'});
+ const m=new MCP(a);
+ const {result}=await m.handle(rpc('view_product_images',{product:'123',limit:4,offset:4}));
+ assert.deepEqual(requests,photos.slice(4,8));assert.equal(result.structuredContent.next_offset,8);
+ const last=await m.handle(rpc('view_browser_product_images',{store:'ozon',url:product,offset:12,limit:1}));
+ assert.equal(last.result.structuredContent.next_offset,null);assert.deepEqual(requests.slice(4),[photos[12]]);
+});
+for(const store of ['wildberries','lamoda'])test(`${store} gallery opens the exact issued PDP once and pages its original photos`,async()=>{
+ const f=fixture(),requests=[],wb=store==='wildberries';
+ const sku=wb?'123':'mp002xm0rsqt',url=wb?'https://www.wildberries.ru/catalog/123/detail.aspx':'https://www.lamoda.ru/p/mp002xm0rsqt/';
+ const canonical=wb?url:url+'clothes-example/';
+ const urls=Array.from({length:13},(_,i)=>wb?`https://mow-basket-cdn-04.geobasket.ru/vol0/part0/123/images/big/${i+1}.webp`:`https://a.lmcdn.ru/product/M/P/MP002XM0RSQT_${i+1}.jpg`);
+ const cover=wb?'https://basket-02.wbbasket.ru/vol0/part0/123/images/c246x328/1.webp':'https://a.lmcdn.ru/img236x341/M/P/MP002XM0RSQT_1.jpg';
+ let reads=0,granted=true;
+ f.api.permissions.contains=async p=>granted||!p.origins.includes('https://*.geobasket.ru/*');
+ f.api.scripting.executeScript=async o=>{
+  const pdp=o.args[0].kind==='product',tab=f.tabs.get(o.target.tabId);
+  if(pdp&&tab.url!==canonical){tab.url=canonical;return [{frameId:0,result:{error:'PAGE_CHANGED'}}];}
+  if(pdp&&wb&&++reads<10)return [{frameId:0,result:{error:'CATALOG_NOT_READY'}}];
+  return [{frameId:0,documentId:pdp?'detail':'catalog',result:page(tab.url,[{name:'T-shirt',url:pdp?canonical:url,image_url:pdp?urls[0]:cover,image_urls:pdp?urls:[]}])}];
+ };
+ const a=new BrowserAdapter(f.api,[store],{sleep:async()=>{},imageFetcher:async(u,opts)=>{
+  assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');requests.push(u);
+  return new Response(Uint8Array.of(255,216,255,224),{headers:{'Content-Type':'image/jpeg'}});
+ }});
+ const m=new MCP(a),gallery=offset=>m.handle(rpc('view_browser_product_images',{store,url:sku,limit:4,offset}));
+ await m.handle(rpc('search_browser_products',{store,query:'shirt',limit:1}));
+ assert.deepEqual(requests,[cover]);assert.ok(!f.calls.some(([k])=>k==='update'));
+ for(const offset of [0,4,8,12]){
+  const {result}=await gallery(offset);
+  assert.equal(result.isError,false,JSON.stringify(result.structuredContent));
+  assert.equal(result.structuredContent.observed_count,13);
+  assert.equal(result.structuredContent.next_offset,offset===12?null:offset+4);
+  assert.equal(result.structuredContent.returned,offset===12?1:4);
+  assert.deepEqual(requests.slice(1),urls.slice(0,offset+4));
+ }
+ assert.deepEqual(f.calls.filter(([k,v])=>k==='update'&&v.url).map(([,v])=>v.url),[url]);
+ assert.equal((await gallery(13)).result.structuredContent.error,'IMAGE_NOT_AVAILABLE');
+ assert.equal((await gallery(30)).error.code,-32602);
+ if(wb){
+  granted=false;assert.equal((await gallery(0)).result.structuredContent.error,'IMAGE_PERMISSION_REQUIRED');
+ }
+ assert.equal(requests.length,14);
+});
 test('gallery transfers multiple observed photos without cookies or redirects',async()=>{
  const f=fixture();let requests=[];const a=new BrowserAdapter(f.api,['ozon'],{imageFetcher:async(url,options)=>{requests.push({url,options});return new Response(new Uint8Array([255,216,255,0]),{headers:{'content-type':'image/jpeg'}});}});
  await issueGallery(a,f);
@@ -214,13 +266,19 @@ test('Lavka stale catalog and wrong query cannot pass on an explicit retry',asyn
  }
 });
 
-test('gallery keeps encoded images below the tunnel response budget',async()=>{
- const f=fixture();const bytes=new Uint8Array(400*1024);bytes.set([255,216,255]);
- const a=new BrowserAdapter(f.api,['ozon'],{imageFetcher:async()=>new Response(bytes,{headers:{'content-type':'image/jpeg'}})});
- await issueGallery(a,f);
- const r=await a.execute('view_browser_product_images',{store:'ozon',url:product,limit:2});
- assert.equal(r.images.length,1);assert.equal(r.metadata.errors[0].error,'IMAGE_BATCH_LIMIT');
- assert.ok(new TextEncoder().encode(JSON.stringify({content:[...r.images,{type:'text',text:JSON.stringify(r.metadata)}],structuredContent:r.metadata})).length<1024*1024);
+test('gallery sends four full-size photos once each within the tunnel budget',async()=>{
+ const f=fixture(),bytes=new Uint8Array(1024*1024);bytes.set([255,216,255]);
+ const urls=Array.from({length:4},(_,i)=>`https://ir.ozone.ru/${i}.jpg`);
+ const a=new BrowserAdapter(f.api,['ozon'],{imageFetcher:async url=>{
+  bytes[3]=urls.indexOf(url);return new Response(bytes,{headers:{'content-type':'image/jpeg'}});
+ }});
+ await issueGallery(a,f,urls);
+ const r=await new MCP(a).handle(rpc('view_browser_product_images',{store:'ozon',url:product,limit:4}));
+ assert.deepEqual(r.result.structuredContent.errors,[]);assert.equal(r.result.structuredContent.returned,4);
+ const photos=r.result.content.filter(x=>x.type==='image');
+ assert.deepEqual(photos.map(x=>Buffer.from(x.data.slice(0,8),'base64')[3]),[0,1,2,3]);
+ assert.ok(photos.every(x=>Buffer.byteLength(x.data,'base64')===bytes.length));
+ assert.ok(Buffer.byteLength(JSON.stringify(r))<8*1024*1024);
 });
 
 test('release version matches manifest and schemas remain uniquely named',async()=>{

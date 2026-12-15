@@ -1,16 +1,21 @@
 /** Fetch one already-observed public product photograph, never merchant cookies. */
 import {fail} from './schema.mjs';
-export const MAX_IMAGE_BYTES=512*1024;
-const HOST={ozon_fresh:/^ir(?:-[0-9]+)?\.ozone\.ru$/,ozon:/^ir(?:-[0-9]+)?\.ozone\.ru$/,wildberries:/^basket-[0-9]{2,3}\.wbbasket\.ru$/,
+export const MAX_IMAGE_BYTES=1024*1024;
+const HOST={ozon_fresh:/^ir(?:-[0-9]+)?\.ozone\.ru$/,ozon:/^ir(?:-[0-9]+)?\.ozone\.ru$/,wildberries:/^(?:basket-\d{2,3}\.wbbasket|[a-z]{3}-basket-cdn-\d{2,3}\.geobasket)\.ru$/,
  lamoda:/^[a-z0-9-]+\.lmcdn\.ru$/,lavka:/^avatars\.mds\.yandex\.net$/,
  aliexpress:/^(?:[a-z0-9-]+\.)?(?:alicdn\.com|aliexpress-media\.com)$/};
 export const IMAGE_ORIGINS=Object.freeze({ozon_fresh:['https://*.ozone.ru/*'],ozon:['https://*.ozone.ru/*'],wildberries:['https://*.wbbasket.ru/*'],
  lamoda:['https://*.lmcdn.ru/*'],lavka:['https://avatars.mds.yandex.net/*'],
  aliexpress:['https://*.alicdn.com/*','https://alicdn.com/*','https://*.aliexpress-media.com/*','https://aliexpress-media.com/*']});
-export const imagePermissions=ids=>({origins:[...new Set(ids.flatMap(id=>IMAGE_ORIGINS[id]??[]))]});
+export function imagePermissions(ids,regional=false){
+ const origins=new Set(ids.flatMap(id=>IMAGE_ORIGINS[id]??[]));
+ if(regional&&ids.includes('wildberries'))origins.add('https://*.geobasket.ru/*');
+ return {origins:[...origins]};
+}
 export function publicImageURL(store,value){
  try{const u=new URL(value);
   if(typeof value!=='string'||value.length>2000||u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash||!HOST[store]?.test(u.hostname))return null;
+  if(store==='wildberries'&&u.hostname.endsWith('.geobasket.ru')&&!/^\/vol\d+\/part\d+\/\d+\/images\/(?:big|c\d+x\d+)\/\d+\.(?:webp|jpg|avif)$/i.test(u.pathname))return null;
   return u.href;
  }catch{return null;}
 }
@@ -45,8 +50,9 @@ function bounded(promise,signal,late=()=>{}){
   },error=>{signal.removeEventListener('abort',abort);if(!settled){settled=true;reject(error);}});
  });
 }
-async function supportedImage(bytes,mime,signal){
- if(mime!=='image/avif')return {bytes,mime};
+const PREVIEW_BYTES=96*1024;
+async function supportedImage(bytes,mime,signal,preview){
+ if(mime!=='image/avif'&&(!preview||bytes.length<=PREVIEW_BYTES))return {bytes,mime};
  if(typeof globalThis.createImageBitmap!=='function'||typeof globalThis.OffscreenCanvas!=='function')fail('IMAGE_TYPE_UNSUPPORTED');
  let bitmap;
  try{
@@ -54,18 +60,21 @@ async function supportedImage(bytes,mime,signal){
   const {width,height}=bitmap;
   if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||width>4096||height>4096||width*height>16000000)fail('IMAGE_TOO_LARGE');
   if(signal.aborted)fail('STOPPED');
-  const canvas=new OffscreenCanvas(width,height),context=canvas.getContext('2d');
-  if(!context)fail('IMAGE_TYPE_UNSUPPORTED');context.drawImage(bitmap,0,0);
+  const scale=preview?Math.min(1,360/Math.max(width,height)):1;
+  const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+  const canvas=new OffscreenCanvas(w,h),context=canvas.getContext('2d');
+  if(!context)fail('IMAGE_TYPE_UNSUPPORTED');context.drawImage(bitmap,0,0,w,h);
   const blob=await bounded(canvas.convertToBlob({type:'image/webp',quality:.85}),signal);
   if(!['image/webp','image/png','image/jpeg'].includes(blob.type))fail('IMAGE_TYPE_UNSUPPORTED');
-  if(blob.size>MAX_IMAGE_BYTES)fail('IMAGE_TOO_LARGE');
+  const max=preview?PREVIEW_BYTES:MAX_IMAGE_BYTES;
+  if(blob.size>max)fail('IMAGE_TOO_LARGE');
   const output=new Uint8Array(await bounded(blob.arrayBuffer(),signal));
-  if(output.byteLength>MAX_IMAGE_BYTES)fail('IMAGE_TOO_LARGE');
+  if(output.byteLength>max)fail('IMAGE_TOO_LARGE');
   if(signature(output)!==blob.type)fail('IMAGE_TYPE_UNSUPPORTED');
   return {bytes:output,mime:blob.type};
  }finally{bitmap?.close();}
 }
-export async function fetchProductImage(store,url,{fetcher=globalThis.fetch,signal}={}){
+export async function fetchProductImage(store,url,{fetcher=globalThis.fetch,signal,preview=false}={}){
  if(signal?.aborted)fail('STOPPED');
  if(publicImageURL(store,url)!==url)fail('IMAGE_NOT_AVAILABLE');
  const bound=AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(10000)]);
@@ -92,7 +101,7 @@ export async function fetchProductImage(store,url,{fetcher=globalThis.fetch,sign
   const detected=signature(bytes);
   if(lamodaBinary)mime=detected;
   if(!detected||detected!==mime)fail('IMAGE_TYPE_UNSUPPORTED');
-  const output=await supportedImage(bytes,mime,bound);
+  const output=await supportedImage(bytes,mime,bound,preview);
   if(bound.aborted)fail(signal?.aborted?'STOPPED':'BROWSER_TIMEOUT');
   return {type:'image',data:base64(output.bytes),mimeType:output.mime};
  }catch(e){

@@ -27,7 +27,7 @@ const control=async(action,data={})=>{
  if(action==='status'){workerVerified=r?.version===VERSION;if(!workerVerified)throw Error('EXTENSION_RELOAD_REQUIRED');}
  if(!r?.ok)throw Error(r?.error??'BROWSER_REQUEST_FAILED');return r.data;
 };
-const grants=ids=>({origins:[...permissions(ids).origins,...imagePermissions(ids).origins]});
+const grants=ids=>({origins:[...permissions(ids).origins,...imagePermissions(ids,true).origins]});
 const chosen=()=>selected([...checks].filter(([,c])=>c.checked).map(([id])=>id));
 const say=code=>{$('status').textContent=labelsRU[code]??'Операция остановлена.';$('code').textContent=code;if(code==='EXTENSION_RELOAD_REQUIRED'){reloadRequired=true;$('saved-status').textContent='Сохранённое подключение не проверено: требуется перезагрузка расширения.';lockUI(true);}};
 const state=r=>{const out=labels.get(r.store);if(out)out.textContent=labelsRU[r.code]??r.code;};

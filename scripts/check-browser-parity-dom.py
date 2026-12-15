@@ -47,6 +47,21 @@ class DOMTests(unittest.TestCase):
     def test_gallery_excludes_recommendations_and_external_hosts(self):
         r=self.read('ozon','<h1>Cable</h1><div data-widget="webGallery"><img src="https://ir.ozone.ru/a.jpg"><img src="https://ir.ozone.ru/b.jpg"><img src="https://evil.test/a.jpg"></div><aside><img src="https://ir.ozone.ru/other.jpg"></aside>')
         self.assertEqual(r['items'][0]['image_urls'],['https://ir.ozone.ru/a.jpg','https://ir.ozone.ru/b.jpg'])
+    def test_ozon_originals_precede_thumbnail_rail_and_stay_bound_to_sku(self):
+        rail = '<h1>Cable</h1><div data-widget="webGallery">' + ''.join(
+            f'<img src="https://ir.ozone.ru/wc50/{i}.jpg">' for i in range(12)
+        ) + '<img src="https://ir.ozone.ru/wc1000/main.jpg"></div>'
+        state = '''<div id="state-webGallery-1" data-state='{"sku":123,"images":[
+            {"src":"https://ir.ozone.ru/1.jpg"},{"src":"https://evil.test/other.jpg"},
+            {"src":"https://ir.ozone.ru/2.jpg"}]}'></div>'''
+        ld = '''<script type="application/ld+json">{"@type":"Product","name":"Cable",
+            "sku":"123","image":["https://ir.ozone.ru/full.jpg"]}</script>'''
+        def photos(markup):
+            return self.read('ozon', rail + markup)['items'][0]['image_urls']
+        self.assertEqual(photos(state + ld), ['https://ir.ozone.ru/1.jpg', 'https://ir.ozone.ru/2.jpg'])
+        self.assertEqual(photos(state.replace('123', '456') + ld), ['https://ir.ozone.ru/full.jpg'])
+        for unavailable in (state + state, state.replace('123', '456'), state.replace('123', 'broken')):
+            self.assertEqual(photos(unavailable), ['https://ir.ozone.ru/wc1000/main.jpg'])
     def test_description_and_characteristics_are_product_scoped(self):
         r=self.read('ozon','<h1>Cable</h1><div data-widget="webDescription">Public cable description</div><div data-widget="webCharacteristics"><dl><dt>Длина</dt><dd>1 м</dd></dl></div><aside><dl><dt>Private</dt><dd>SECRET</dd></dl></aside>')
         self.assertEqual(r['items'][0]['characteristics'],[dict(name='Длина',value='1 м')])

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {MAX_IMAGE_BYTES} from '../extensions/resicart-browser-mcp/product-image.mjs';
 import {MCP,tools} from '../extensions/resicart-browser-mcp/protocol.mjs';
 import {validateConfig,deadlineFor,envelope,Tunnel} from '../extensions/resicart-browser-mcp/tunnel.mjs';
 const id='tunnel_'+ 'a'.repeat(32);
@@ -13,6 +15,67 @@ test('initialize exposes one explicit non-idempotent address write',async()=>{
  assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name),['set_browser_delivery_address']);
  assert.equal(tools.find(t=>t.name==='set_browser_delivery_address').annotations.idempotentHint,false);
  assert.ok(!(await m.handle(rpc('tools/list'))).error);
+});
+test('a host can discover and read the product gallery, never arbitrary resources',async()=>{
+ const m=new MCP({});
+ const {result:{tools}}=await m.handle(rpc('tools/list'));
+ const uri=tools.find(t=>t.name==='search_browser_products')._meta.ui.resourceUri;
+ assert.ok(uri.startsWith('ui://'));
+ assert.equal(tools.find(t=>t.name==='view_browser_product_images')._meta.ui.resourceUri,uri);
+ const list=await m.handle(rpc('resources/list'));
+ assert.ok(list.result.resources.some(resource=>resource.uri===uri));
+ const {result:{contents:[resource]}}=await m.handle(rpc('resources/read',{uri}));
+ assert.equal(resource.mimeType,'text/html;profile=mcp-app');
+ assert.deepEqual(resource._meta.ui.csp,{connectDomains:[],resourceDomains:[]});
+ for(const other of ['https://evil.test',uri+'?q=1','ui://unknown']){
+  const {error}=await m.handle(rpc('resources/read',{uri:other}));
+  assert.equal(error.code,-32002);assert.ok(!JSON.stringify(error).includes(other));
+ }
+});
+test('the gallery passes a full-size image block to the browser and rejects oversized data',async()=>{
+ const m=new MCP({});
+ const uri=tools.find(t=>t.name==='view_browser_product_images')._meta.ui.resourceUri;
+ const {result:{contents:[resource]}}=await m.handle(rpc('resources/read',{uri}));
+ const element=()=>({children:[],append(child){this.children.push(child);},replaceChildren(...children){this.children=children;}});
+ const strip=element(),parent={postMessage(){}},listeners={};
+ vm.runInNewContext(resource.text.match(/<script>([\s\S]*?)<\/script>/)[1],{
+  parent,window:{},addEventListener:(name,handler)=>{listeners[name]=handler;},
+  document:{querySelector:selector=>selector==='main'?strip:element(),createElement:element},Image:class {}
+ });
+ const photo={type:'image',mimeType:'image/jpeg',data:Buffer.alloc(MAX_IMAGE_BYTES).toString('base64')};
+ listeners.message({source:parent,data:{jsonrpc:'2.0',method:'ui/notifications/tool-result',
+  params:{content:[photo,{...photo,data:photo.data+'AAAA'}]}}});
+ const [full,oversize]=strip.children.map(figure=>figure.children[0]);
+ assert.equal(full.children[0].src,'data:image/jpeg;base64,'+photo.data);
+ assert.equal(oversize.children.length,0);
+});
+test('product results count prepared previews without claiming display or exposing image data to the model',async()=>{
+ const photo={type:'image',mimeType:'image/png',data:'iVBORw0KGgo='};
+ const previews=[photo,null,photo,photo],items=previews.map((_,i)=>({name:`Item ${i}`}));
+ const m=new MCP({execute:async(_name,_args,{onPreviews})=>{onPreviews(previews);return {items};}});
+ const {result}=await m.handle(rpc('tools/call',{name:'search_products',arguments:{query:'milk'}}));
+ const expected={items,gallery:{previews_prepared:3,display:'unknown'}};
+ assert.deepEqual(result.structuredContent,expected);
+ assert.deepEqual(result.content.map(block=>block.type),['text']);
+ assert.deepEqual(JSON.parse(result.content[0].text),expected);
+ assert.deepEqual(result._meta.previews,previews);
+});
+test('a product image URL alone does not count as a prepared preview',async()=>{
+ const items=[{name:'Milk',image_url:'https://ir.ozone.ru/1.jpg'}];
+ const m=new MCP({execute:async(_name,_args,{onPreviews})=>{onPreviews([null]);return {items};}});
+ const {result}=await m.handle(rpc('tools/call',{name:'read_browser_catalog',arguments:{store:'ozon'}}));
+ assert.deepEqual(result.structuredContent,{items,gallery:{previews_prepared:0,display:'unknown'}});
+ assert.equal(result._meta,undefined);
+});
+test('oversize previews are discarded before an otherwise valid tunnel response is lost',async()=>{
+ const posts=[],text='я'.repeat(4_000_000);
+ const t=new Tunnel(config,{handle:async()=>({jsonrpc:'2.0',id:1,result:{content:[{type:'text',text}],
+  _meta:{previews:Array(4).fill({type:'image',data:'a'.repeat(130000)})}}})},
+ {fetcher:async(_url,o)=>{posts.push(JSON.parse(o.body));return Response.json({status:'ok'});}});
+ await t.process(command(),performance.now());t.stop();
+ assert.equal(posts[0].resp_code,200);
+ assert.equal(posts[0].resp_json.result.content[0].text,text);
+ assert.equal(posts[0].resp_json.result._meta.previews,undefined);
 });
 test('unknown tools and unknown fields never reach browser',async()=>{
  let calls=0;const m=new MCP({status:async()=>({}),execute:async()=>{calls++;return {};}});

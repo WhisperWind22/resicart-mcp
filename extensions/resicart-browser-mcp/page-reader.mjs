@@ -20,7 +20,8 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
  if(/\/(?:login|signin|auth)(?:\/|$)/i.test(current.pathname)||[...document.querySelectorAll('input[type="password"]')].some(visible))return {error:'LOGIN_REQUIRED'};
  const canonical=value=>{try{const u=new URL(value,location.href);if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!d.hosts.includes(u.hostname)||!d.product.test(decodeURI(u.pathname)))return null;if(store==='aliexpress'){u.hostname='aliexpress.ru';u.pathname=u.pathname.replace(/^\/item\/[01]_/, '/item/');}if(fresh&&(u.searchParams.getAll('miniapp').length!==1||u.searchParams.get('miniapp')!=='supermarket'))return null;u.search=fresh?'?miniapp=supermarket':'';return u.href;}catch{return null;}};
  const photo=value=>{if(typeof value!=='string'||!value.trim())return null;try{const u=new URL(value,location.href);if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||u.href.length>2000)return null;
-  const h=u.hostname;const suffix={ozon:['ozone.ru'],wildberries:['wbbasket.ru','wbstatic.net','wildberries.ru'],lamoda:['lamoda.ru','lamoda.net','lmcdn.ru'],lavka:['yandex.net','yandex.ru'],aliexpress:['alicdn.com','aliexpress-media.com']}[store];
+  const h=u.hostname;const suffix={ozon:['ozone.ru'],wildberries:['wbbasket.ru','wbstatic.net','wildberries.ru','geobasket.ru'],lamoda:['lamoda.ru','lamoda.net','lmcdn.ru'],lavka:['yandex.net','yandex.ru'],aliexpress:['alicdn.com','aliexpress-media.com']}[store];
+  if(store==='wildberries'&&h.endsWith('.geobasket.ru')&&!/^[a-z]{3}-basket-cdn-\d{2,3}\.geobasket\.ru$/.test(h))return null;
   if(!suffix.some(s=>h===s||h.endsWith('.'+s))||store==='aliexpress'&&!/^(?:[a-z0-9-]+\.)?(?:alicdn\.com|aliexpress-media\.com)$/.test(h))return null;u.search='';return u.href;}catch{return null;}};
  const meaningful=name=>!!clean(name)&&!/^\s*[0-5](?:[.,]\d{1,2})?(?:\s*\/\s*5)?\s*$/.test(clean(name));
  const firstVisible=selectors=>{for(const selector of selectors){const el=[...document.querySelectorAll(selector)].find(visible);if(el)return el;}return null;};
@@ -122,7 +123,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
  const productPhoto=(img,url)=>{
   const sources=[img?.currentSrc,img?.src];
   // WB renders an alternate CDN but exposes its original public image URL.
-  if(store==='wildberries')sources.push(img?.getAttribute?.('data-src-pb'));
+  if(store==='wildberries')sources.unshift(img?.getAttribute?.('data-src-pb'));
   for(const source of sources){const value=photo(source);if(value&&(store!=='wildberries'||new URL(value).pathname.includes('/'+identity(url)+'/images/')))return value;}
   return null;
  };
@@ -616,9 +617,65 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   const rawPrice=offer?.price;const ldPrice=(typeof rawPrice==='number'&&Number.isFinite(rawPrice)&&rawPrice>=0||typeof rawPrice==='string'&&/^\d+(?:\.\d{1,2})?$/.test(rawPrice))?clean(String(rawPrice)+' '+String(offer.priceCurrency??''),180):null;
   const candidates=[];if(visiblePrice)candidates.push({text:visiblePrice,source:'visible_dom'});if(ldPrice)candidates.push({text:ldPrice,source:'json_ld'});
   const gallery={ozon:['[data-widget="webGallery"]'],wildberries:['.product-page__slider','.product-page__gallery',wbRoot+' [class*="mediaSlider--"]'],lamoda:['.x-product-gallery','[data-testid="product-gallery"]'],lavka:['[data-testid="product-gallery"]'],aliexpress:['[data-testid="product-gallery"]']}[store];
-  const images=[];for(const selector of gallery)for(const img of [...document.querySelectorAll(selector+' img')].filter(visible).slice(0,16)){const value=productPhoto(img,url);if(value)images.push(value);}
-  for(const v of (Array.isArray(structured?.image)?structured.image:[structured?.image]).slice(0,8)){const value=photo(typeof v==='object'?v?.url:v);if(value)images.push(value);}
-  const image_urls=[...new Set(images)].slice(0,8);
+  const fashion=store==='wildberries'||store==='lamoda',maxPhotos=fashion||store==='ozon'&&!fresh?30:8;
+  const images=[];
+  // Ozon renders the thumbnail rail before the main image. Use only original
+  // URLs published for this SKU; never construct a CDN URL by changing its size.
+  if(store==='ozon'){
+   const widgets=document.querySelectorAll('[id^="state-webGallery-"][data-state]');
+   const raw=widgets.length===1?widgets[0].getAttribute('data-state'):null;
+   if(raw&&raw.length<=524288){
+    let state;try{state=JSON.parse(raw);}catch{/* Fall back to the bound Product or visible gallery. */}
+    if(matchingSKU(state?.sku)&&Array.isArray(state.images))for(const item of state.images.slice(0,maxPhotos)){
+     const value=photo(item?.src);if(value&&/^https:\/\/ir(?:-\d+)?\.ozone\.ru\//.test(value))images.push(value);
+    }
+   }
+  }
+  const addStructuredImages=()=>{
+   for(const v of (Array.isArray(structured?.image)?structured.image:[structured?.image]).slice(0,maxPhotos)){
+    const value=photo(typeof v==='object'?v?.url:v);if(value)images.push(value);
+   }
+  };
+  if(store==='ozon'&&!images.length)addStructuredImages();
+  if(!images.length)for(const selector of gallery){
+   // WB can render the entire thumbnail rail before the first full slide.
+   const nodes=document.querySelectorAll(selector+' img');
+   for(let i=0;i<Math.min(nodes.length,maxPhotos===30?64:16);i++){
+    const img=nodes[i];if(!visible(img))continue;
+    if(fashion){
+     for(const src of [img.currentSrc,img.src,img.getAttribute?.('data-src-pb')]){
+      const value=photo(src);if(value)images.push(value);
+     }
+    }else{
+     const value=productPhoto(img,url);
+     if(value&&!(store==='ozon'&&/\/wc(?:50|75|100|150)\//.test(value)))images.push(value);
+    }
+   }
+  }
+  if(store!=='ozon')addStructuredImages();
+  // Keep the order of the observed shots, replacing a thumbnail only when
+  // the page itself supplied the corresponding larger file for this SKU.
+  let image_urls;
+  if(fashion){
+   const shots=new Map(),sku=identity(url);
+   const og=photo(document.querySelector('meta[property="og:image"]')?.content);
+   if(og)images.push(og);
+   for(const value of images){
+    const {hostname,pathname}=new URL(value);
+    let key,rank;
+    if(store==='wildberries'){
+     const m=pathname.match(/^\/vol\d+\/part\d+\/(\d+)\/images\/(big|c\d+x\d+)\/(\d+)\.(?:webp|jpg|avif)$/i);
+     if(!m||m[1]!==sku||!/^basket-\d{2,3}\.wbbasket\.ru$|^[a-z]{3}-basket-cdn-\d{2,3}\.geobasket\.ru$/.test(hostname))continue;
+     key=m[3];rank=m[2]==='big'?Infinity:parseInt(m[2].slice(1),10);
+    }else{
+     const file=pathname.split('/').at(-1).toLowerCase();
+     if(!/^[a-z0-9-]+\.lmcdn\.ru$/.test(hostname)||!file.startsWith(sku+'_'))continue;
+     key=file;rank=pathname.startsWith('/product/')?Infinity:Number(pathname.match(/^\/img(\d+)x/)?.[1]??0);
+    }
+    if(!shots.has(key)||shots.get(key).rank<rank)shots.set(key,{value,rank});
+   }
+   image_urls=[...shots.values()].slice(0,maxPhotos).map(x=>x.value);
+  }else image_urls=[...new Set(images)].slice(0,maxPhotos);
   let nativeDescription='';
   if(store==='ozon'){
    // Ozon can render a separate package-contents widget with the same section ID.
@@ -652,7 +709,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   const rating=Number.isFinite(ratingValue)&&ratingValue>=0&&ratingValue<=5?{value:ratingValue,count:Number.isSafeInteger(ratingCount)&&ratingCount>=0?ratingCount:null,scope:'unknown',source:'json_ld'}:null;
   rows.push({url,name,sku:identity(url),brand:clean(brandNode?.innerText||structured?.brand?.name||(typeof structured?.brand==='string'?structured.brand:''),100)||null,
    price_text:visiblePrice||ldPrice||null,price_source:visiblePrice?'visible_dom':ldPrice?'json_ld':null,price_candidates:candidates,
-   image_url:image_urls[0]??(store==='wildberries'?null:photo(document.querySelector('meta[property="og:image"]')?.content)),image_urls,
+   image_url:image_urls[0]??(fashion?null:photo(document.querySelector('meta[property="og:image"]')?.content)),image_urls,
    description:description.slice(0,12000).toWellFormed()||null,description_source:domDescription?'visible_dom':structuredDescription?'json_ld':null,description_truncated:description.length>12000,characteristics,rating,delivery:productDelivery(url),available:null,price_verified:false});
  }else{
   const catalogName=value=>meaningful(value)&&!/^(?:Вау-цены|Чёрная пятница)$/i.test(clean(value));
@@ -717,12 +774,11 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
     const links=[...card.querySelectorAll('a[href]')].slice(0,31);
     const products=links.map(link=>canonical(link.href)).filter(Boolean);
     if(links.length<=30&&products.length&&products.every(value=>identity(value)===identity(url))){
-     const previous=[...card.querySelectorAll('.c35_6_4-a')],current=[...card.querySelectorAll('.c35_6_5-a')];
-     if(previous.length+current.length<=30){
-      const oldRoots=previous.filter(visible),newRoots=current.filter(visible);
-      // Both observed versions draw the strike without text-decoration.
-      if(oldRoots.length+newRoots.length===1)priceText=newRoots.length?
-       readPriceText(newRoots[0],180,'.c35_6_5-b,.c35_6_5-b7'):readPriceText(oldRoots[0],180,'.c35_6_4-b');
+     // The native block draws the old price twice, once without a CSS strike.
+     const nodes=card.querySelectorAll('.c35_6_4-a,.c35_6_5-a,.c36_0_0-a');
+     if(nodes.length<=30){
+      const roots=[...nodes].filter(visible);
+      if(roots.length===1)priceText=readPriceText(roots[0],180,'.c35_6_4-b,.c35_6_5-b,.c35_6_5-b7,.c36_0_0-b,.c36_0_0-b7');
      }
     }
    }

@@ -4,8 +4,8 @@ import {publicImageURL} from './product-image.mjs';
 import {normalizeObservedPrices} from './price-observations.mjs';
 const str=(v,n)=>text(v,n)?v:null;
 export const productName=v=>text(v,300)&&!/^\s*[0-5](?:[.,]\d{1,2})?(?:\s*\/\s*5)?\s*$/.test(v);
-export function imageList(store,values,max=8){
- return Array.isArray(values)?[...new Set(values.slice(0,16).map(v=>publicImageURL(store,v)).filter(Boolean))].slice(0,max):[];
+export function imageList(store,values,max=['ozon','wildberries','lamoda'].includes(store)?30:8){
+ return Array.isArray(values)?[...new Set(values.slice(0,Math.max(16,2*max)).map(v=>publicImageURL(store,v)).filter(Boolean))].slice(0,max):[];
 }
 export function freshOffer(row){
  const offer=row?.fresh_offer;

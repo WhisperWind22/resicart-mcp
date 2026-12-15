@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ResiCart Browser MCP (experimental)",
-  "version": "0.4.27",
+  "version": "0.4.31",
   "minimum_chrome_version": "120",
   "description": "Personal shopping MCP in your Chrome. Separate optional OpenAI Tunnel; no cookie export or local server.",
   "permissions": [
@@ -26,6 +26,7 @@
     "https://www.aliexpress.ru/*",
     "https://*.ozone.ru/*",
     "https://*.wbbasket.ru/*",
+    "https://*.geobasket.ru/*",
     "https://*.lmcdn.ru/*",
     "https://avatars.mds.yandex.net/*",
     "https://*.alicdn.com/*",
@@ -42,6 +43,6 @@
   },
   "incognito": "not_allowed",
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; connect-src https://api.openai.com https://*.ozone.ru https://*.wbbasket.ru https://*.lmcdn.ru https://avatars.mds.yandex.net https://*.alicdn.com https://alicdn.com https://*.aliexpress-media.com https://aliexpress-media.com; base-uri 'none'; form-action 'none'; frame-src 'none'"
+    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; connect-src https://api.openai.com https://*.ozone.ru https://*.wbbasket.ru https://*.geobasket.ru https://*.lmcdn.ru https://avatars.mds.yandex.net https://*.alicdn.com https://alicdn.com https://*.aliexpress-media.com https://aliexpress-media.com; base-uri 'none'; form-action 'none'; frame-src 'none'"
   }
 }

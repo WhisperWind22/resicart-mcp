@@ -5,7 +5,7 @@ import {validatePageResult} from '../extensions/resicart-browser-mcp/adapter.mjs
 
 // A catalog observation must retain the conditions of its recognized price
 // block when it crosses the isolated-reader boundary into MCP product fields.
-function catalogPrice(value,{hidden=false,struck=false,recognized=true,hashedRoots=0,priceVersion=4,tileRoot=true,widget=true,mixedSKU=false,oldPrice=null,oldClass=null}={}){
+function catalogPrice(value,{hidden=false,struck=false,recognized=true,hashedRoots=0,priceClass='.c35_6_4-a',tileRoot=true,widget=true,mixedSKU=false,oldPrice=null,oldClass=null}={}){
  const saved={location:globalThis.location,document:globalThis.document,getComputedStyle:globalThis.getComputedStyle};
  const url='https://www.ozon.ru/search/?text=fixture',product='https://www.ozon.ru/product/fixture-123/';
  const shown={getClientRects:()=>[{width:100,height:100}]};
@@ -16,7 +16,7 @@ function catalogPrice(value,{hidden=false,struck=false,recognized=true,hashedRoo
   matches:selector=>selector==='.tile-root[data-index]'&&tileRoot,
   closest:selector=>selector==='[data-widget="tileGridDesktop"]'&&widget?{...shown}:null,
   querySelector:selector=>selector==='img'?null:selector.includes('itemprop="name"')?name:recognized&&selector.includes('itemprop="price"')?price:null,
-  querySelectorAll:selector=>selector===('.c35_6_'+priceVersion+'-a')?Array(hashedRoots).fill(price):selector==='a[href]'?mixedSKU?[anchor,{href:'https://www.ozon.ru/product/foreign-456/'}]:[anchor]:recognized&&selector.includes('itemprop="price"')?[price]:[]};
+  querySelectorAll:selector=>selector.split(',').includes(priceClass)?Array(hashedRoots).fill(price):selector==='a[href]'?mixedSKU?[anchor,{href:'https://www.ozon.ru/product/foreign-456/'}]:[anchor]:recognized&&selector.includes('itemprop="price"')?[price]:[]};
  price.parentElement=card;
  const anchor={...shown,href:product,innerText:'Fixture product',closest:()=>card};
  globalThis.location={href:url};
@@ -89,7 +89,18 @@ test('observed Ozon old-price class is excluded even when its strike is drawn wi
 });
 
 test('current Ozon tile version yields its active price with a drawn old price excluded',()=>{
- const row=catalogPrice('213 ₽',{recognized:false,hashedRoots:1,priceVersion:5,oldPrice:'1 000 ₽',oldClass:'.c35_6_5-b'});
+ const row=catalogPrice('213 ₽',{recognized:false,hashedRoots:1,priceClass:'.c35_6_5-a',oldPrice:'1 000 ₽',oldClass:'.c35_6_5-b'});
  assert.equal(row.price_text,'213 ₽');
  assert.equal(row.prices[0].amount,213);
+});
+
+test('Ozon c36 tiles preserve active price and ignore duplicated old amounts and discount badges',()=>{
+ const opts={recognized:false,hashedRoots:1,priceClass:'.c36_0_0-a'};
+ for(const [oldClass,oldPrice] of [['.c36_0_0-b','6 000 ₽ 6 000 ₽'],['.c36_0_0-b7','−85%']]){
+  const row=catalogPrice('887 ₽',{...opts,oldPrice,oldClass});
+  assert.equal(row.price_text,'887 ₽');assert.equal(row.prices[0].amount,887);
+ }
+ for(const extra of [{mixedSKU:true},{widget:false},{hashedRoots:2},{hidden:true}]){
+  assert.equal(catalogPrice('887 ₽',{...opts,...extra}).price_text,null);
+ }
 });

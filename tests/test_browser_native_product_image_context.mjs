@@ -45,11 +45,13 @@ test('a gallery change during fetch discards the response without another refres
  let f;f=fixture({fetcher:()=>f.setPhotos([otherPhoto])});await f.issue({pdp:true});const n=f.navigations.length;await assert.rejects(f.view(),/IMAGE_NOT_AVAILABLE/);assert.equal(f.requests.length,1);assert.equal(f.navigations.length,n);
  const out=await f.view();assert.equal(out.metadata.refreshed,true);assert.deepEqual(f.requests.map(x=>x.url),[photo,otherPhoto]);
 });
-test('unchanged snapshots permit public photos without navigation or variant claims',async()=>{
- for(const pdp of [false,true]){
-  const f=fixture();await f.issue({pdp});const before=f.tabs.get(1).url,n=f.navigations.length,out=await f.view();assert.equal(f.tabs.get(1).url,before);assert.equal(f.navigations.length,n);assert.equal(out.metadata.refreshed,false);assert.equal(out.images.length,1);
-  assert.equal(out.metadata.variant_verified,false);assert.equal(out.metadata.stock_verified,false);assert.equal(f.requests[0].options.credentials,'omit');assert.equal(f.requests[0].options.redirect,'error');
- }
+test('explicit Ozon gallery promotes a search cover only once and does not claim variants',async()=>{
+ const f=fixture();await f.issue();const n=f.navigations.length;
+ const out=await f.view();assert.deepEqual(f.navigations.slice(n),[product]);
+ assert.equal(out.metadata.variant_verified,false);assert.equal(out.metadata.stock_verified,false);
+ assert.equal(f.requests[0].options.credentials,'omit');assert.equal(f.requests[0].options.redirect,'error');
+ const second=await f.view();assert.equal(second.metadata.refreshed,false);assert.equal(second.images.length,1);
+ assert.deepEqual(f.navigations.slice(n),[product]);
 });
 test('contextless photos are refreshed from the authorized PDP rather than trusting seeded URLs',async()=>{
  const f=fixture();await f.issue();f.a.images.set('ozon|'+product,{until:600001,urls:[otherPhoto]});const out=await f.view();assert.equal(out.metadata.refreshed,true);assert.deepEqual(f.requests.map(x=>x.url),[photo]);

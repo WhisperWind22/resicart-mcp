@@ -9,7 +9,7 @@ export function capabilities(){
    comparison:'up to 10 fresh product references; conditional prices not directly comparable',
    price_observations:'bounded catalog/PDP candidates normalized conservatively; amount/currency/condition/source only when explicit; no final-price or variant proof',
    product_delivery:'visible native PDP delivery options for Ozon/Fresh, Lamoda and AliExpress; WB caption only; Lavka not observed; raw dates/fees, no selected-address, checkout or stock proof',
-   product_gallery:'up to 4 already-observed CDN images per call',
+   product_gallery:'MCP Apps: previews for the first 4 rows; view_browser_product_images returns up to 4 photos per call with next_offset. Ozon/WB/Lamoda open the product page for up to 30 observed shots.',
    reviews:'Ozon/Fresh owned-tab activation and exact native review-section reveal after readiness; up to 30 per batch; bounded native Ozon/Fresh tail scrolling, deduplication and fixed-limit cursors; variant/purchase scope unknown',
    aliexpress_reviews:'native same-product review page; first loaded page only; public text, ratings, dates, variant labels and attached photos when observed',
    review_images:'up to 4 observed CDN photos by document-bound review_ref within 10 minutes',

@@ -17,6 +17,7 @@ const wait=(ms,signal)=>new Promise((resolve,reject)=>{
 });
 function imageURL(store,value){
  if(typeof value!=='string'||value.length>2000)return null;
+ if(store==='wildberries'&&value.includes('.geobasket.ru/'))return publicImageURL(store,value);
  try{const u=new URL(value),suffix={ozon_fresh:['ozone.ru'],ozon:['ozone.ru'],wildberries:['wbbasket.ru','wbstatic.net','wildberries.ru'],lamoda:['lamoda.ru','lamoda.net','lmcdn.ru'],lavka:['yandex.net','yandex.ru'],aliexpress:['alicdn.com','aliexpress-media.com']}[store];
   if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!suffix.some(s=>u.hostname===s||u.hostname.endsWith('.'+s)))return null;
   if(store==='aliexpress'&&!/^(?:[a-z0-9-]+\.)?(?:alicdn\.com|aliexpress-media\.com)$/.test(u.hostname))return null;
@@ -408,7 +409,25 @@ export class BrowserAdapter{
    return result('unknown',op.operation_id);
   });
  }
- async execute(name,args,{signal}={}){
+ // Preview the rows of this exact observation, without opening PDPs or extending references.
+ async previews(data,signal){
+  const timeout=AbortSignal.timeout(3500),bound=signal?AbortSignal.any([signal,timeout]):timeout;
+  return Promise.all(data.items.slice(0,4).map(async row=>{
+   const id=row.store??data.store,key=id+'|'+row.url,ref=this.images.get(key);
+   const current=()=>ref&&ref.until>this.clock()&&this.images.get(key)===ref&&!this.closed&&!bound.aborted;
+   if(!current()||ref.url!==imageList(id,[row.image_url,...row.image_urls])[0])return null;
+   const allowed=async()=>await this.api.permissions.contains(imagePermissions([id],ref.url.includes('.geobasket.ru/')))&&current();
+   if(!await allowed())return null;
+   let photo;
+   try{photo=await fetchProductImage(id,ref.url,{fetcher:this.imageFetcher,signal:bound,preview:true});}
+   catch(e){
+    if(bound.aborted||['IMAGE_NOT_AVAILABLE','IMAGE_TOO_LARGE','IMAGE_TYPE_UNSUPPORTED','BROWSER_TIMEOUT'].includes(e.message))return null;
+    throw e;
+   }
+   return await allowed()?photo:null;
+  }));
+ }
+ async execute(name,args,{signal,onPreviews}={}){
   abort(signal);if(!plain(args))fail('INVALID_ARGUMENTS');
   await this.permitted(args.store);abort(signal);
   if(args.store==='ozon_fresh'&&!['search_browser_products','read_browser_catalog','get_browser_product','view_browser_product_image','view_browser_product_images','compare_browser_products','get_browser_delivery_context','get_browser_reviews','view_browser_review_images'].includes(name))fail('FRESH_OPERATION_UNSUPPORTED');
@@ -473,6 +492,7 @@ export class BrowserAdapter{
     data=await this.read('get_browser_filters',{store:id},{signal,operationDeadline:deadline});
    }else data=await this.read(name,args,{signal,operationDeadline:deadline});
    }
+   if(onPreviews&&data.items?.length)onPreviews(await this.previews(data,signal));
    abort(signal);if(this.closed)fail('STOPPED');this.failures.delete(id);return data;
   }catch(e){const code=CODES.has(e?.message)?e.message:'BROWSER_REQUEST_FAILED';this.failures.set(id,this.stages.get(id)??'arguments');this.state(id,code);throw new Error(code);}
   finally{this.busy=false;}
@@ -609,30 +629,41 @@ export class BrowserAdapter{
  }
  async readImages(id,args,single,signal,operationDeadline=Infinity){
   this.stage(id,'image_reference');
-  const url=this.resolveProduct(id,args.url),key=id+'|'+url;
-  const count=single?1:args.limit??4;
-  if(!Number.isSafeInteger(count)||count<1||count>4)fail('INVALID_ARGUMENTS');
+  let url=this.resolveProduct(id,args.url);
+  const count=single?1:args.limit??4,offset=single?0:args.offset??0;
+  if(!Number.isSafeInteger(count)||count<1||count>4||!Number.isSafeInteger(offset)||offset<0||offset>=30)fail('INVALID_ARGUMENTS');
   if(!await this.api.permissions.contains(imagePermissions([id])))fail('IMAGE_PERMISSION_REQUIRED');
-  let reference=this.images.get(key),refreshed=false;
+  let reference=this.images.get(id+'|'+url),refreshed=false;
   const validate=async()=>{
    if(this.clock()>=operationDeadline)fail('BROWSER_TIMEOUT');
    if(!reference||!Number.isFinite(reference.until)||reference.until<=this.clock())fail('IMAGE_NOT_AVAILABLE');
    await this.productImageSnapshot(id,url,reference,signal);
   };
-  try{await validate();}
-  catch(e){
+  // Check the source first: a challenge or revoked access must stop navigation.
+  // Only explicit galleries promote a search cover to a page of product shots.
+  let needsPage;
+  try{
+   await validate();
+   needsPage=!single&&reference.snapshot.kind==='catalog'&&['ozon','wildberries','lamoda'].includes(id);
+  }catch(e){
    if(e?.message!=='IMAGE_NOT_AVAILABLE')throw e;
+   needsPage=true;
+  }
+  if(needsPage){
    this.stage(id,'image_reference');abort(signal);await this.permitted(id);
    if(!await this.api.permissions.contains(imagePermissions([id])))fail('IMAGE_PERMISSION_REQUIRED');
    if(this.clock()>=operationDeadline)fail('BROWSER_TIMEOUT');
    // The caller's product reference is already fresh. Refresh that exact PDP
    // once instead of downloading photos from its obsolete source document.
-   try{await this.read('get_browser_product',{store:id,url},{signal,operationDeadline});}
+   try{const page=await this.read('get_browser_product',{store:id,url},{signal,operationDeadline});url=page.items[0].url;}
    catch(error){if(error?.message==='CATALOG_NOT_READY')fail('IMAGE_NOT_AVAILABLE');throw error;}
-   reference=this.images.get(key);refreshed=true;
+   reference=this.images.get(id+'|'+url);refreshed=true;
    await validate();
   }
-  return this.fetchImages(id,url,imageList(id,reference.urls??[reference.url]),count,single,signal,validate,{refreshed,...(id==='ozon_fresh'?{fresh_channel_verified:true,fresh_membership_source:reference.snapshot.kind==='product'?'native_product_offer':'native_catalog_offer'}:{})});
+  const urls=reference.urls;
+  if(offset>=urls.length)fail('IMAGE_NOT_AVAILABLE');
+  const paging=single?{}:{offset,observed_count:urls.length,next_offset:offset+count<urls.length?offset+count:null};
+  return this.fetchImages(id,url,urls,count,single,signal,validate,{refreshed,...paging,...(id==='ozon_fresh'?{fresh_channel_verified:true,fresh_membership_source:reference.snapshot.kind==='product'?'native_product_offer':'native_catalog_offer'}:{})});
  }
  async productImageSnapshot(id,url,reference,signal){
   const key=id+'|'+url,snapshot=reference.snapshot;
@@ -661,21 +692,21 @@ export class BrowserAdapter{
  }
  async fetchImages(id,url,urls,count,single,signal,validate=()=>{},extra={}){
   if(!await this.api.permissions.contains(imagePermissions([id])))fail('IMAGE_PERMISSION_REQUIRED');
-  const images=[],errors=[];let encodedChars=0;this.stage(id,'image_fetch');
-  const sources=imageList(id,urls).slice(0,count);
+  // Both callers cap the batch at four 1 MiB photos: at most 5,592,416
+  // base64 characters, leaving room for metadata in the 8 MiB envelope.
+  const images=[],errors=[];this.stage(id,'image_fetch');
+  const offset=extra.offset??0;
+  const sources=imageList(id,urls).slice(offset,offset+count);
   for(const imageURL of sources){
    abort(signal);if(this.closed)fail('STOPPED');await this.permitted(id);
    await validate();
-   if(!await this.api.permissions.contains(imagePermissions([id])))fail('IMAGE_PERMISSION_REQUIRED');
+   const granted=imagePermissions([id],imageURL.includes('.geobasket.ru/'));
+   if(!await this.api.permissions.contains(granted))fail('IMAGE_PERMISSION_REQUIRED');
    try{
-    const image=await fetchProductImage(id,imageURL,{fetcher:this.imageFetcher,signal});
-    // Tunnel envelopes are bounded to 1 MiB; individual 512 KiB images alone
-    // do not bound a multi-image response. Keep room for JSON and metadata.
-    if(encodedChars+image.data.length>750000)errors.push({index:images.length+errors.length,error:'IMAGE_BATCH_LIMIT'});
-    else{images.push(image);encodedChars+=image.data.length;}
+    images.push(await fetchProductImage(id,imageURL,{fetcher:this.imageFetcher,signal}));
    }
    catch(e){if(signal?.aborted||this.closed||e?.message==='STOPPED')throw e;errors.push({index:images.length+errors.length,error:CODES.has(e?.message)?e.message:'IMAGE_NOT_AVAILABLE'});if(single)throw e;}
-   abort(signal);if(!await this.api.permissions.contains(imagePermissions([id])))fail('IMAGE_PERMISSION_REQUIRED');
+   abort(signal);if(!await this.api.permissions.contains(granted))fail('IMAGE_PERMISSION_REQUIRED');
   }
   if(!images.length)fail('IMAGE_NOT_AVAILABLE');
   await validate();
@@ -890,11 +921,11 @@ export class BrowserAdapter{
     }
     lavkaState={signature:r.before_signature,needsFresh:r.changed||this.lavkaQuery!==args.query};
    }
-   // AliExpress and Lamoda can still hydrate after the short generic read budget.
+   // Fashion product pages can still hydrate after the short generic read budget.
    // Keep waiting only inside the original shared navigation deadline.
    const ozonReviews=kind==='reviews'&&['ozon','ozon_fresh'].includes(id);
    const aliReviews=kind==='reviews'&&id==='aliexpress';
-   let maxReads=lavkaUI?24:['aliexpress','lamoda'].includes(id)||ozonReviews?32:8;
+   let maxReads=lavkaUI?24:['aliexpress','lamoda'].includes(id)||id==='wildberries'&&kind==='product'||ozonReviews?32:8;
    let settleUntil=null,aliReviewSettleUntil=null,recheckedPageChange=false;
    diagnostic.navigation_settling={navigated,waited_reads:0,budget_exhausted:false};diagnostic.delivery_tab_activated=false;
    let reviewDispatchStarted=false,reviewDetailsRequested=false,reviewActivated=false,reviewWindowFocused=false,productTabActivated=false;

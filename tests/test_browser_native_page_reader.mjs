@@ -112,6 +112,38 @@ test('WB React PDP reads the observed title, wallet price and gallery only insid
  }finally{for(const [key,value]of Object.entries(original))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
 });
 
+test('WB gallery chooses matching big slides after the thumbnail rail, including regional hosts',()=>{
+ const saved={document:globalThis.document,location:globalThis.location,getComputedStyle:globalThis.getComputedStyle};
+ const url='https://www.wildberries.ru/catalog/123/detail.aspx',shown={getClientRects:()=>[{}]};
+ const src=(i,format='big')=>`https://mow-basket-cdn-04.geobasket.ru/vol0/part0/123/images/${format}/${i}.webp`;
+ const photos=Array.from({length:20},(_,i)=>src(i+1));
+ const rail=photos.map((_,i)=>src(i+1,'c246x328').replace('mow-basket-cdn-04.geobasket.ru','basket-02.wbbasket.ru'));
+ const urls=[...rail,...photos,src(1),src(21).replace('/123/','/999/'),src(22).replace('mow-basket-cdn-04','other')];
+ globalThis.location={href:url};globalThis.getComputedStyle=()=>({visibility:'visible',display:'block'});
+ globalThis.document={title:'Fixture',body:{innerText:'Fixture'},querySelector:()=>null,
+  querySelectorAll:s=>s==='h1'?[{...shown,innerText:'Cotton shirt'}]:s.includes('mediaSlider--')?urls.map(src=>({...shown,src:src+'?picsUpdate=1'})):[]};
+ try{
+  const row=readPage({store:'wildberries',kind:'product',expectedURL:url}).items[0];
+  assert.deepEqual(row.image_urls,photos);assert.equal(row.image_url,photos[0]);
+ }finally{for(const [k,v]of Object.entries(saved))if(v===undefined)delete globalThis[k];else globalThis[k]=v;}
+});
+
+test('Lamoda uses the matching SKU original once per shot, not smaller renditions or recommendations',()=>{
+ const saved={document:globalThis.document,location:globalThis.location,getComputedStyle:globalThis.getComputedStyle};
+ const url='https://www.lamoda.ru/p/mp002xm0rsqt/clothes-example/',shown={getClientRects:()=>[{}]};
+ const originals=Array.from({length:10},(_,i)=>`https://a.lmcdn.ru/product/M/P/MP002XM0RSQT_3416500${i}_${i+1}_v2.jpg`);
+ const other=originals[0].replace('MP002XM0RSQT','MP002XM0XXXX');
+ const product={'@type':'Product',sku:'MP002XM0RSQT',name:'Shirt',image:[...originals,other]};
+ globalThis.location={href:url};globalThis.getComputedStyle=()=>({visibility:'visible',display:'block'});
+ globalThis.document={title:'Fixture',body:{innerText:'Fixture'},querySelector:()=>({content:other}),querySelectorAll:s=>
+  s==='script[type="application/ld+json"]'?[{textContent:JSON.stringify(product)}]:
+  s==='.x-product-gallery img'?[{...shown,src:originals[0].replace('/product/','/img236x341/')},{...shown,src:other}]:[]};
+ try{
+  const row=readPage({store:'lamoda',kind:'product',expectedURL:url}).items[0];
+  assert.deepEqual(row.image_urls,originals);assert.equal(row.image_url,originals[0]);
+ }finally{for(const [k,v]of Object.entries(saved))if(v===undefined)delete globalThis[k];else globalThis[k]=v;}
+});
+
 test('WB catalogue uses only its observed original image with the same SKU, never a guessed CDN',()=>{
  const original='https://basket-25.wbbasket.ru/vol4560/part456088/456088912/images/c246x328/1.webp';
  for(const fallback of [original+'?picsUpdate=0',original.replace('/456088912/','/456088913/'),null]){

@@ -40,6 +40,14 @@ test('media helper validates JPEG, PNG and WebP MIME against their signatures',a
  for(const [bytes,mime]of [[jpeg,'image/jpeg'],[png,'image/png'],[webp,'image/webp']])assert.equal((await fetchProductImage('ozon',imageURL,{fetcher:async()=>response(bytes,mime)})).mimeType,mime);
  for(const [bytes,mime]of [[jpeg,'image/png'],[png,'image/jpeg'],[new TextEncoder().encode('<html>denied</html>'),'image/jpeg'],[jpeg,'text/html'],[jpeg,'image/svg+xml']])await assert.rejects(fetchProductImage('ozon',imageURL,{fetcher:async()=>response(bytes,mime)}),/IMAGE_TYPE_UNSUPPORTED/);
 });
+test('regional WB access is restricted to exact photo hosts and gallery paths',async()=>{
+ const src='https://mow-basket-cdn-04.geobasket.ru/vol0/part0/123/images/big/1.webp';
+ assert.equal(publicImageURL('wildberries',src),src);
+ for(const bad of [src.replace('.ru/','.ru.evil.test/'),src.replace('mow-basket-cdn-04','static'),src.replace('/images/','/private/'),src+'?data=1']){
+  assert.equal(publicImageURL('wildberries',bad),null);
+ }
+ assert.equal(publicImageURL('lamoda',src),null);
+});
 test('observed Lamoda binary CDN responses derive raster MIME only from supported signatures',async()=>{
  const url='https://a.lmcdn.ru/product/M/P/fixture.jpg';
  for(const [bytes,mime] of [[jpeg,'image/jpeg'],[png,'image/png'],[webp,'image/webp']]){
@@ -67,13 +75,49 @@ test('fixed CDN host policy excludes credential/query URLs and broad Yandex doma
  for(const url of ['https://user@ir.ozone.ru/1.jpg','https://ir.ozone.ru/1.jpg?token=private','https://ir.ozone.ru:444/1.jpg','http://ir.ozone.ru/1.jpg'])assert.equal(publicImageURL('ozon',url),null);
  assert.equal(publicImageURL('lavka','https://mail.yandex.ru/1.jpg'),null);assert.equal(publicImageURL('lavka','https://avatars.mds.yandex.net/get-grocery-goods/fixture/100x100'),'https://avatars.mds.yandex.net/get-grocery-goods/fixture/100x100');
 });
+const call=(name,args)=>({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}});
+test('chat previews follow the exact item order even when a CDN request fails',async()=>{
+ const f=fixture({fetcher:async url=>url.endsWith('/2.jpg')?response(png,'image/png'):new Response(null,{status:403})});
+ const rows=Array.from({length:5},(_,i)=>({name:'Item '+i,url:`https://www.ozon.ru/product/item-${100+i}/`,
+  image_url:i===1?'https://evil.test/1.jpg':`https://ir.ozone.ru/${i}.jpg`}));
+ f.a.api.scripting.executeScript=async o=>[{frameId:0,result:{page_url:o.args[0].expectedURL,items:rows}}];
+ const m=new MCP(f.a),{result}=await m.handle(call('search_products',{query:'fixture',limit:5}));
+ assert.equal(result.isError,false);
+ assert.deepEqual(result.structuredContent.items.map(x=>x.name),rows.map(x=>x.name));
+ assert.deepEqual(f.requests.map(r=>r.url).sort(),[rows[0].image_url,rows[2].image_url,rows[3].image_url]);
+ const encoded=Buffer.from(png).toString('base64');
+ assert.deepEqual(result._meta.previews,[null,null,{type:'image',mimeType:'image/png',data:encoded},null]);
+ assert.ok(!JSON.stringify(result.structuredContent).includes(encoded));
+ assert.ok(!result.content[0].text.includes(encoded));
+ for(const {options} of f.requests){assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');}
+});
+test('photo permissions are enforced for automatic previews without losing search results',async()=>{
+ for(const revoke of [false,true]){
+  const f=fixture({imagePermission:revoke,fetcher:async()=>{f.a.api.permissions.contains=async()=>false;return response();}});
+  const {result}=await new MCP(f.a).handle(call('search_browser_products',{store:'ozon',query:'fixture'}));
+  assert.equal(result.structuredContent.items[0].url,product);
+  assert.equal(result._meta,undefined);assert.equal(f.requests.length,revoke?1:0);
+ }
+});
+test('product and comparison previews use only the current observed gallery',async()=>{
+ const f=fixture();await f.issue();const m=new MCP(f.a);
+ for(const [name,args] of [['get_product',{product:'123'}],['compare_browser_products',{store:'ozon',urls:[product]}]]){
+  const {result}=await m.handle(call(name,args));
+  assert.equal(result.structuredContent.items[0].url,product);
+  assert.equal(result._meta.previews[0].data,Buffer.from(jpeg).toString('base64'));
+ }
+});
 test('ImageContent is present once and is not copied into structuredContent or text',async()=>{
  const f=fixture();await f.issue();const m=new MCP(f.a);const r=await m.handle({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'view_browser_product_image',arguments:{store:'ozon',url:product}}});
  assert.equal(r.result.isError,false);assert.equal(r.result.content[0].type,'image');assert.equal(r.result.content[1].type,'text');assert.equal(r.result.structuredContent.data,undefined);assert.equal(r.result.structuredContent.image,undefined);assert.ok(!r.result.content[1].text.includes(r.result.content[0].data));
 });
-test('maximum accepted image fits the one-megabyte tunnel envelope without duplicate base64',async()=>{
- const bytes=new Uint8Array(MAX_IMAGE_BYTES);bytes.set(jpeg);const f=fixture({fetcher:async()=>response(bytes)});await f.issue();const result=await new MCP(f.a).handle({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'view_browser_product_image',arguments:{store:'ozon',url:product}}});
- assert.ok(new TextEncoder().encode(JSON.stringify(result)).length<1024*1024);
+test('a full-size explicit photo retains its bytes without duplicate base64',async()=>{
+ const bytes=new Uint8Array(1024*1024);bytes.set(jpeg);bytes[bytes.length-1]=217;
+ const f=fixture({fetcher:async()=>response(bytes)});await f.issue();
+ const result=await new MCP(f.a).handle(call('view_browser_product_image',{store:'ozon',url:product}));
+ const image=result.result.content[0];
+ assert.equal(image.type,'image');assert.deepEqual(Buffer.from(image.data,'base64'),Buffer.from(bytes.buffer));
+ assert.ok(Buffer.byteLength(JSON.stringify(result))<image.data.length+4096);
 });
 
 const avif=Uint8Array.of(0,0,0,24,...new TextEncoder().encode('ftypavif'),0,0,0,0,...new TextEncoder().encode('avifmif1'));
@@ -95,6 +139,14 @@ test('observed AVIF uses one bounded native conversion to supported image conten
   const out=await avifFetch({fetcher:async(url,o)=>{fetched++;assert.equal(o.credentials,'omit');assert.equal(o.redirect,'error');return response(avif,'image/avif');}});
   assert.equal(out.mimeType,'image/webp');assert.deepEqual(Buffer.from(out.data,'base64'),Buffer.from(webp));assert.equal(fetched,1);
   assert.deepEqual(c.stats,{decoded:1,closed:1,drawn:1,encoded:1});
+ }finally{c.restore();}
+});
+test('automatic previews still reject converted photos above 96 KiB',async()=>{
+ const output=new Uint8Array(96*1024+1);output.set(webp);
+ const c=browserCodec({width:360,height:360,output});
+ try{
+  await assert.rejects(avifFetch({preview:true}),/IMAGE_TOO_LARGE/);
+  assert.equal(c.stats.closed,1);
  }finally{c.restore();}
 });
 test('AVIF signatures reject truncated boxes, animated brands and disguised data before decoding',async()=>{

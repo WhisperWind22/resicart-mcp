@@ -48,8 +48,8 @@ test('review photos retain the shared four-image and encoded-response budgets',a
  const f=fixture({fetcher:()=>new Response(bytes,{headers:{'Content-Type':'image/jpeg'}})});
  f.reviews[0].image_urls=Array.from({length:5},(_,i)=>'https://ir.ozone.ru/s3/multimedia/review'+i+'.jpg');
  const first=await f.prepare(),out=await f.a.execute('view_browser_review_images',{store:'ozon',review_ref:first.reviews[0].review_ref});
- assert.equal(f.requests.length,4);assert.equal(out.images.length,1);assert.equal(out.metadata.errors.length,3);assert.ok(out.metadata.errors.every(x=>x.error==='IMAGE_BATCH_LIMIT'));
- assert.ok(JSON.stringify(out).length<1024*1024);
+ assert.equal(f.requests.length,4);assert.equal(out.images.length,4);assert.deepEqual(out.metadata.errors,[]);
+ assert.ok(out.images.every(photo=>photo.data.length===400000));
 });
 test('a document reload during photo fetch discards the image response',async()=>{
  let f;f=fixture({fetcher:()=>{f.reload();return new Response(Uint8Array.of(255,216,255,224,0,4,0,0,255,217),{headers:{'Content-Type':'image/jpeg'}});}});
