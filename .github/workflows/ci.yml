@@ -2,7 +2,7 @@ name: Offline checks and secrets
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 

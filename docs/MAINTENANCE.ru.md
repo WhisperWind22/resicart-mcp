@@ -157,8 +157,10 @@ worker: перезагрузите существующее расширение
 helper и хост MCP. Они могут находиться на одной машине или на разных.
 Push в GitHub сам по себе их не обновляет.
 
-1. Проверьте `git status --short`. Получите актуальный `main` обычным
-   `git pull --ff-only origin main`, сохранив локальные изменения.
+1. Проверьте `git status -sb`. Для обновления установки из основной ветки
+   переключитесь на чистую локальную `main` и выполните `git pull --ff-only origin main`.
+   Не выполняйте эту команду из ветки задачи. Для разработки и форков см.
+   [CONTRIBUTING.md](../CONTRIBUTING.md).
 2. На Python-хостах обновите установленный пакет:
    `.venv/bin/python -m pip install -c constraints-dev.txt -e '.[vision]'`.
    Для разработки используйте `.[dev,vision]` и выполните `bash scripts/check.sh`.

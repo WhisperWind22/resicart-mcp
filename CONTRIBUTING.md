@@ -2,6 +2,31 @@
 
 ResiCart is an experimental personal shopping MCP. User-facing documentation is in Russian; code, tests and issue descriptions may be in English or Russian. Start with [README](README.md), [architecture](docs/ARCHITECTURE.md) and [AGENTS.md](AGENTS.md).
 
+## Branches and pull requests
+
+Use one branch per change. If you have write access, work in a branch of this repository. Otherwise fork it, clone your fork as `origin`, and add the original repository as `upstream` once:
+
+```bash
+git remote add upstream https://github.com/WhisperWind22/resicart-mcp.git
+```
+
+Start with a clean working tree. Use `origin` as the base remote for a shared clone or `upstream` for a fork. For example:
+
+```bash
+git fetch origin
+git switch -c fix/catalog-timeout origin/main
+```
+
+For a fork, use `git fetch upstream` and `git switch -c fix/catalog-timeout upstream/main` instead. If the task already has a branch, continue there. After committing and running the checks below, publish only your branch:
+
+```bash
+git push -u origin fix/catalog-timeout
+```
+
+Open a pull request against `WhisperWind22/resicart-mcp:main` unless a different base was agreed. Link the issue if there is one. Use a draft PR for early feedback. Push review fixes to the same branch without force-pushing. If the base changes, merge the updated base into your branch when needed and rerun affected checks.
+
+CI runs on branch pushes and pull requests. Before merging, review the diff, resolve feedback and check the PR results. If a check fails for an unrelated reason, document the failure rather than disabling it.
+
 ## Development environment
 
 Use Python 3.12 and Node.js 24. From the repository root:
