@@ -1,5 +1,5 @@
-/** Chrome isolated world. No fetch/cookies/storage; optional exact Ozon review-section reveal. Text is untrusted. */
-export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuery,diagnostics=false,revealReviews=false,revealDetails=false,searchCollection=false,reviewCollection=false,advanceReviews=false,expectedReviewTail}){
+/** Chrome isolated world. No fetch/cookies/storage. Text is untrusted. */
+export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuery,requestedFormat,diagnostics=false,revealReviews=false,revealDetails=false,searchCollection=false,reviewCollection=false,advanceReviews=false,expectedReviewTail}){
  const fresh=store==='ozon_fresh';if(fresh)store='ozon';
  const clean=(v,n=300)=>typeof v==='string'?v.toWellFormed().replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').trim().slice(0,n):'';
  const defs={
@@ -135,7 +135,36 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   }
   return clean(firstVisible(selectors)?.innerText,300)||null;
  };
- const finish=payload=>location.href===expectedURL?{page_url:location.href,...payload,delivery_context:{label:deliveryLabel(),document_ready:['loading','interactive','complete'].includes(document.readyState)?document.readyState:'unknown'},...(fresh?{fresh_channel_verified:true}:{}),complete:false,address_verified:false}:{error:'PAGE_CHANGED'};
+ // Both formats share the same URL. The SSR checked attribute stays stale
+ // after a switch: use the live radio properties in the native header only.
+ const lavkaSwitcher=()=>{
+  const roots=[...document.querySelectorAll('header[data-testid="headerArea"] [data-testid="depot-switcher"]')].filter(visible);
+  if(roots.length!==1||roots[0].closest('form,[role="dialog"],[data-testid="cart"],[data-testid="checkout"]'))return null;
+  const option=(id,title)=>{
+   const labels=roots[0].querySelectorAll(`label[data-testid="segmented-control-option-${id}"]`);
+   const label=labels[0],radio=label?.control;
+   if(labels.length!==1||!visible(label)||clean(label.innerText).toLowerCase()!==title||
+    !radio||!label.contains(radio)||radio.type!=='radio'||!radio.name||radio.form)return null;
+   return radio;
+  };
+  const nearby=option('regular','лавка у дома'),large=option('supermarket','большая лавка');
+  if(!nearby||!large||nearby.name!==large.name||nearby.checked===large.checked)return null;
+  return {nearby,large,selected:nearby.checked?'nearby':'large'};
+ };
+ const switcher=store==='lavka'?lavkaSwitcher():null;
+ const finish=payload=>location.href===expectedURL?{page_url:location.href,...payload,delivery_context:{label:deliveryLabel(),document_ready:['loading','interactive','complete'].includes(document.readyState)?document.readyState:'unknown'},...(store==='lavka'?{lavka_format:switcher?.selected??null}:{}),...(fresh?{fresh_channel_verified:true}:{}),complete:false,address_verified:false}:{error:'PAGE_CHANGED'};
+ if(kind==='lavka_format'){
+  if(store!=='lavka'||current.href!=='https://lavka.yandex.ru/')return {error:'WRONG_PAGE'};
+  if(document.readyState!=='complete'||!switcher)return {error:'LAVKA_FORMAT_UNVERIFIED',attempted:false};
+  if(requestedFormat===undefined||requestedFormat===switcher.selected)return finish({attempted:false});
+  if(!['nearby','large'].includes(requestedFormat))return {error:'INVALID_ARGUMENTS'};
+  const radio=switcher[requestedFormat];
+  if(radio.matches(':disabled')||radio.closest('[aria-disabled="true"],[inert]')||
+   [...document.querySelectorAll('[role="dialog"],dialog[open]')].some(visible))return {error:'LAVKA_FORMAT_BLOCKED'};
+  const before=finish({attempted:true});
+  if(!before.error)radio.click();
+  return before;
+ }
  // The native PDP paginator initially contains a placeholder. Scrolling
  // that exact section into view mounts descriptions, specs and review tabs.
  const detailPaginators=store==='ozon'&&['product','reviews'].includes(kind)&&canonical(location.href)?
@@ -555,7 +584,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   }
   return options.length?{product_sku:identity(url),to_text,ships_from_text,address_note_text,stock_note_text,options}:undefined;
  };
- const rows=[],seen=new Set();let search_navigation=null,price_ui=null;
+ const rows=[],seen=new Set();let search_navigation=null,price_ui=null,catalog_signature;
  const add=(url,name,price,image)=>{url=canonical(url);name=clean(name);if(fresh&&(!url||!freshOffers.has(identity(url))))return;if(!url||!meaningful(name)||seen.has(url)||kind==='product'&&identity(url)!==identity(location.href))return;
   const price_text=clean(price,180)||null;
   seen.add(url);rows.push({url,name,price_text,price_source:price_text?'visible_dom':null,
@@ -713,7 +742,16 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    description:description.slice(0,12000).toWellFormed()||null,description_source:domDescription?'visible_dom':structuredDescription?'json_ld':null,description_truncated:description.length>12000,characteristics,rating,delivery:productDelivery(url),available:null,price_verified:false});
  }else{
   const catalogName=value=>meaningful(value)&&!/^(?:Вау-цены|Чёрная пятница)$/i.test(clean(value));
-  let catalogAnchors=[...document.querySelectorAll('a[href]')];
+  // The mini-cart also has /good/ links and can mount before search results.
+  // It must not become either a returned card or evidence of a new search.
+  let catalogAnchors;
+  if(store==='lavka'){
+   const searching=expectedQuery!==undefined||/^\/search\/?$/.test(current.pathname);
+   const areas=[...document.querySelectorAll(searching?'main [data-testid="search-result"]':'main')].filter(visible);
+   if(areas.length!==1)return {error:'CATALOG_NOT_READY'};
+   catalogAnchors=[...areas[0].querySelectorAll('[data-testid="product-card"] a[href]')].filter(visible);
+  }else catalogAnchors=[...document.querySelectorAll('a[href]')];
+  if(expectedQuery!==undefined)catalog_signature=[...new Set(catalogAnchors.slice(0,2500).map(a=>canonical(a.href)).filter(Boolean))].sort().join('\n');
   if(searchCollection===true&&store==='ozon'){
    const roots=[...document.querySelectorAll('#paginator[data-widget="infiniteVirtualPaginator"] #contentScrollPaginator')];
    search_navigation={root_present:roots.length===1,tail_sku:null,scan_limited:false,document_visibility:['visible','hidden'].includes(document.visibilityState)?document.visibilityState:'unknown'};
@@ -797,5 +835,5 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
  if(fresh)for(const row of rows){row.fresh_offer=freshOffers.get(identity(row.url));row.fresh_membership_source=freshSource;}
  if(!rows.length)return {error:'CATALOG_NOT_READY'};
  if(search_navigation?.tail_sku&&!rows.some(row=>identity(row.url)===search_navigation.tail_sku))search_navigation.tail_sku=null;
- return finish({items:rows.slice(0,limit),...detailsState,...(price_ui?{price_ui}:{}),...(fresh?{fresh_membership_source:freshSource}:{}),...(search_navigation?{search_navigation}:{}),...(expectedQuery!==undefined?{search_query:expectedQuery,catalog_signature:[...new Set([...document.querySelectorAll('a[href]')].slice(0,2500).map(a=>canonical(a.href)).filter(Boolean))].sort().join('\n')}:{})});
+ return finish({items:rows.slice(0,limit),...detailsState,...(price_ui?{price_ui}:{}),...(fresh?{fresh_membership_source:freshSource}:{}),...(search_navigation?{search_navigation}:{}),...(expectedQuery!==undefined?{search_query:expectedQuery,catalog_signature}:{})});
 }

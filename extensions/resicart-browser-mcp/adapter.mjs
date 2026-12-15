@@ -10,6 +10,19 @@ import {addressDigest,addressOperation,addressQuery,addressUI,canonicalDeliveryB
 import {fetchProductImage,publicImageURL,imagePermissions} from './product-image.mjs';
 function reviewDocumentURL(){return location.href;}
 const abort=signal=>{if(signal?.aborted)fail('STOPPED');};
+const lavkaFormat=value=>value==='nearby'||value==='large'?value:null;
+function lavkaSearchFormat(result,requested){
+ const format=lavkaFormat(result.lavka_format);
+ if(requested&&requested!=='current'&&requested!==format)fail('LAVKA_FORMAT_UNVERIFIED');
+ const nearby=STORES.lavka.root+'good/',large=STORES.lavka.root+'supermarket/good/';
+ // A mixed page is unsafe even if the switcher disappeared during hydration.
+ if(result.catalog_signature.includes(nearby)&&result.catalog_signature.includes(large))fail('LAVKA_FORMAT_UNVERIFIED');
+ if(!format)return null;
+ const prefix=format==='large'?large:nearby;
+ if(!result.items?.length||result.items.some(row=>!row?.url?.startsWith(prefix))||
+  result.catalog_signature.split('\n').some(url=>!url.startsWith(prefix)))fail('LAVKA_FORMAT_UNVERIFIED');
+ return format;
+}
 const wait=(ms,signal)=>new Promise((resolve,reject)=>{
  if(signal?.aborted){reject(new Error('STOPPED'));return;}
  const end=()=>{signal?.removeEventListener('abort',cancel);resolve();};
@@ -245,8 +258,14 @@ export class BrowserAdapter{
   if(result.error&&result.error!=='DELIVERY_NOT_OBSERVED')return null;
   if(result.page_url!==expectedURL||!storeURL(id,result.page_url))fail('PAGE_CHANGED');
   if(!plain(result.delivery_context)||!Object.hasOwn(result.delivery_context,'label')||result.delivery_context.label!==null&&typeof result.delivery_context.label!=='string')fail('BROWSER_REQUEST_FAILED');
+  const hasFormat=id==='lavka'&&Object.hasOwn(result,'lavka_format');
+  const format=hasFormat?lavkaFormat(result.lavka_format):null;
+  const formatChanged=hasFormat&&this.lavkaFormat!==undefined&&this.lavkaFormat!==format;
+  if(formatChanged)this.deliveryContexts.invalidate(id);
   let context;try{context=this.deliveryContexts.observe({store:id,label:result.delivery_context.label});}catch{fail('BROWSER_REQUEST_FAILED');}
   this.deliveryObserved.add(id);
+  if(hasFormat)this.lavkaFormat=format;
+  if(formatChanged)context.changed=true;
   if(context.changed)this.invalidateDeliveryReferences(id);
   return context;
  }
@@ -269,7 +288,8 @@ export class BrowserAdapter{
   if(id==='lavka'&&canonicalDeliveryBuilding(label)){
    return {status:expected===undefined?'displayed':match(label),scope:'building',source:'visible_delivery_label'};
   }
-  if(!['ozon','ozon_fresh'].includes(id)||!text(frame?.documentId,200))return unknown;
+  const named=id==='lavka'&&expected!==undefined&&text(label,60);
+  if(!named&&!['ozon','ozon_fresh'].includes(id)||!text(frame?.documentId,200))return unknown;
   const bound=tab=>tab.id===before.id&&tab.url===before.url&&!tab.pendingUrl;
   const run=async step=>{
    this.stage(id,'address_'+step);abort(signal);await this.permitted(id);abort(signal);
@@ -278,7 +298,7 @@ export class BrowserAdapter{
    abort(signal);if(this.closed)fail('STOPPED');if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');
    let frames;
    try{frames=await this.api.scripting.executeScript({target:{tabId:before.id,documentIds:[frame.documentId]},world:'ISOLATED',
-    func:addressUI,args:[{store:id,expectedURL:before.url,step}]});}catch{fail('BROWSER_REQUEST_FAILED');}
+    func:addressUI,args:[{store:id,expectedURL:before.url,step,...(named?{address:expected,saved_name:label}:{})}]});}catch{fail('BROWSER_REQUEST_FAILED');}
    abort(signal);await this.permitted(id);abort(signal);
    const observed=frames?.find(x=>x.frameId===0),current=await this.tab(id);
    abort(signal);if(this.closed)fail('STOPPED');
@@ -286,6 +306,22 @@ export class BrowserAdapter{
    if(observed.result?.state==='wrong_page')fail('PAGE_CHANGED');
    return observed.result;
   };
+  if(named){
+   const waitFor=async step=>{
+    for(let n=0;n<15;n++){
+     const r=await run(step);
+     if(r?.state!=='waiting')return r;
+     await this.sleep(200,signal);
+    }
+    return null;
+   };
+   let open=await run('open');
+   if(open?.state==='dismissed'){await this.sleep(800,signal);open=await waitFor('open_after_terms');}
+   if(!['ready','dispatched'].includes(open?.state))return unknown;
+   const entry=await waitFor('read_named');
+   if(entry?.state!=='saved'||!canonicalDeliveryBuilding(entry.building)||(await waitFor('observe'))?.state!=='named')return unknown;
+   return {status:match(entry.building),scope:'building',source:'unique_saved_name_and_building'};
+  }
   let evidence=await run('read_selected');
   if(evidence?.state==='waiting'&&canonicalDeliveryBuilding(label)){
    const opened=await run('read_open');
@@ -312,14 +348,21 @@ export class BrowserAdapter{
    if(readOnly)return result(journal.current?.status??'none',journal.current?.operation_id);
    if(!addressQuery(args.address)||
     args.saved_name!==undefined&&(id!=='lavka'||!text(args.saved_name,60)))fail('INVALID_ARGUMENTS');
-   const digest=await addressDigest(JSON.stringify([args.address,args.saved_name??null]));
-   if(journal.current?.status==='unknown'&&journal.current.digest!==digest)
+   const preview=args.find===true,choice=args.choice_id;
+   if((preview||choice!==undefined)&&(id!=='lavka'||args.saved_name!==undefined||preview&&choice!==undefined))fail('INVALID_ARGUMENTS');
+   const digest=await addressDigest(JSON.stringify([args.address,args.saved_name??null,...(choice!==undefined?[choice]:[])]));
+   if(journal.current?.status==='unknown'&&(preview||journal.current.digest!==digest))
     return result('unknown',journal.current.operation_id);
    const guard=()=>{abort(signal);if(this.closed)fail('STOPPED');if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');};
    const permission=async()=>{guard();await this.permitted(id);guard();};
+   const selection=choice!==undefined&&journal.current?.status!=='unknown'?this.lavkaChoices?.get(choice):null;
+   if(choice!==undefined&&journal.current?.status!=='unknown'&&(!selection||selection.until<=this.clock()||selection.address!==args.address))fail('ADDRESS_CHOICE_EXPIRED');
+   if(id==='lavka')this.lavkaChoices=null;
+   const query=preview?args.address:selection?.query;
    await permission();
    await this.open(id);
-   let previous=null,candidateChoices,candidateQueryObserved=false;
+   let previous=selection?.document??null,candidateChoices,candidateQueryObserved=false,termsDismissed=false,checking=false;
+   let savedName=args.saved_name;
    const run=async step=>{
     this.stage(id,'address_'+step);
     await permission();
@@ -330,7 +373,7 @@ export class BrowserAdapter{
     const target=previous?{tabId:tab.id,documentIds:[previous.documentId]}:{tabId:tab.id,frameIds:[0]};
     let frames;
     try{frames=await this.api.scripting.executeScript({target,world:'ISOLATED',func:addressUI,
-     args:[{store:id,expectedURL:tab.url,step,address:args.address,saved_name:args.saved_name}]});}
+     args:[{store:id,expectedURL:tab.url,step:termsDismissed&&step==='open'?'open_after_terms':step,address:args.address,saved_name:savedName,readback:checking,query}]});}
     catch{fail('BROWSER_REQUEST_FAILED');}
     guard();
     const frame=frames?.find(frame=>frame.frameId===0);
@@ -338,11 +381,20 @@ export class BrowserAdapter{
     previous={tabId:tab.id,url:tab.url,documentId:frame.documentId};
     const state=frame.result?.state;
     if(step==='candidate'&&state==='waiting'&&frame.result.query_observed===true)candidateQueryObserved=true;
+    if(id==='lavka'&&step==='open'&&state==='dismissed'&&!termsDismissed){
+     termsDismissed=true;
+     // The site's slide-out still intercepts the address button after aria-hidden changes.
+     await this.sleep(1200,signal);return 'waiting';
+    }
+    if(id==='lavka'&&step==='observe'&&state==='named'){
+     if(checking&&!savedName&&text(frame.result.name,60))savedName=frame.result.name;
+     if(savedName)return state;
+    }
     if(state==='blocked')fail('ADDRESS_UI_BLOCKED');
     if(state==='wrong_page')fail('PAGE_CHANGED');
     if(state==='suggestions'){
      const candidates=frame.result.candidates;
-     if(step!=='candidate'||!Array.isArray(candidates)||!candidates.length||candidates.length>5||
+     if(!['candidate','map_list'].includes(step)||!Array.isArray(candidates)||!candidates.length||candidates.length>5||
       candidates.some(candidate=>!plain(candidate)||!addressQuery(candidate.address)))fail('BROWSER_REQUEST_FAILED');
      candidateChoices=candidates.map(({address})=>({address}));
     }else if(!['ready','waiting','dispatched','observed','ambiguous','not_found','unavailable'].includes(state))fail('BROWSER_REQUEST_FAILED');
@@ -353,10 +405,10 @@ export class BrowserAdapter{
     let previousChoices=null;
     while(this.clock()<end){
      const state=await run(step);
-     if(id==='ozon'&&state==='suggestions'){
+     if((id==='ozon'||step==='map_list')&&state==='suggestions'){
       // The native address input is debounced. Wait for stable alternatives.
       const choices=JSON.stringify(candidateChoices);
-      if(previousChoices===choices&&this.clock()-start>=600)return state;
+      if(previousChoices===choices&&this.clock()-start>=(step==='map_list'?1200:600))return state;
       previousChoices=choices;
      }else{
       if(state!=='waiting')return state;
@@ -371,24 +423,54 @@ export class BrowserAdapter{
     if(state==='ready'||state==='dispatched'||step==='candidate'&&state==='suggestions')return state;
     fail(state==='ambiguous'?'ADDRESS_AMBIGUOUS':state==='not_found'?'ADDRESS_NOT_FOUND':'ADDRESS_UI_UNAVAILABLE');
    };
+   let namedMatch=false;
    const readback=async()=>{
+    checking=true;
     if(id==='ozon')await ready('open',5);
-    return await until('observe',3)==='observed';
+    const state=await until('observe',5);
+    if(state!=='named')return state==='observed';
+    termsDismissed=false;
+    await ready('open',5);
+    if(await until('verify_named',5)!=='observed')return false;
+    // Wait for the chooser to close, then verify the same active nickname.
+    namedMatch=await until('observe',3)==='named';
+    return namedMatch;
    };
+   const observed=op=>({...result('observed',op.operation_id),...(namedMatch?{verification_source:'unique_saved_name_and_building'}:{})});
    if(journal.current?.status==='unknown'){
     const op=journal.current;
-    if(await readback()){await journal.save({...op,status:'observed'});return result('observed',op.operation_id);}
+    if(await readback()){await journal.save({...op,status:'observed'});return observed(op);}
     return result('unknown',op.operation_id);
    }
-   if(id==='lavka'&&await run('observe')==='observed')return result('building_already_displayed');
-   await ready('open',6);
+   if(preview){
+    await ready('open',6);
+    await ready('map_open',5);
+    await ready('map_input',5);
+    if(await until('map_list',7)!=='suggestions')fail('ADDRESS_NOT_FOUND');
+    const choices=new Map(),untilTime=this.clock()+300000;
+    const candidates=candidateChoices.filter(c=>canonicalDeliveryBuilding(c.address)?.city).map(({address})=>{
+     const choice_id=crypto.randomUUID();
+     choices.set(choice_id,{address,query,document:previous,until:untilTime});
+     return {address,choice_id};
+    });
+    if(!candidates.length)fail('ADDRESS_NOT_FOUND');
+    this.lavkaChoices=choices;
+    return {...result('suggestions'),candidates,may_save:true,expires_in_seconds:300};
+   }
+   if(selection){
+    await ready('map_select',3);
+    await ready('map_ready',7);
+   }else{
+    if(id==='lavka'&&await run('observe')==='observed')return result('building_already_displayed');
+    await ready('open',6);
+   }
    if(id==='ozon'){
     if(await until('observe',3)==='observed')return result('already_selected');
     await ready('wizard',5);
     await ready('courier',5);
     await ready('input',5);
    }
-   if(await ready('candidate',id==='ozon'?7:6)==='suggestions')
+   if(!selection&&await ready('candidate',id==='ozon'?7:6)==='suggestions')
     return {...result('suggestions'),candidates:candidateChoices};
    const op={operation_id:crypto.randomUUID(),digest,status:'unknown'};
    // Journal before the earliest operation that may change merchant state.
@@ -397,11 +479,11 @@ export class BrowserAdapter{
    for(const store of affected){this.invalidateDeliveryReferences(store);this.deliveryContexts.invalidate(store);}
    try{
     if(id==='ozon'){await ready('select',2);await ready('continue',5);}
-    await ready('commit',5);
+    await ready(selection?'map_accept':'commit',5);
     previous=null;
     if(await readback()){
      await journal.save({...op,status:'observed'});
-     return result('observed',op.operation_id);
+     return observed(op);
     }
    }catch(e){
     if(signal?.aborted||this.closed)throw e;
@@ -427,6 +509,49 @@ export class BrowserAdapter{
    return await allowed()?photo:null;
   }));
  }
+ async selectLavkaFormat(requested,tabID,signal,deadline){
+  const id='lavka',root=STORES.lavka.root;
+  this.stage(id,'lavka_format');
+  let dispatched=false,documentId,initialLabel,dismissed=false;
+  for(let attempt=0;attempt<24;attempt++){
+   abort(signal);await this.permitted(id);
+   const before=await this.tab(id);
+   abort(signal);if(this.closed)fail('STOPPED');
+   if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');
+   if(before.id!==tabID||before.url!==root||before.pendingUrl)fail('PAGE_CHANGED');
+   const target=documentId?{tabId:tabID,documentIds:[documentId]}:{tabId:tabID,frameIds:[0]};
+   let frame;
+   try{
+    [frame]=await this.api.scripting.executeScript({target,world:'ISOLATED',func:readPage,
+     args:[{store:id,kind:'lavka_format',expectedURL:root,...(!dispatched?{requestedFormat:requested}:{})}]});
+   }catch{this.invalidateDeliveryReferences(id);fail('BROWSER_REQUEST_FAILED');}
+   const r=frame?.result;
+   // An interrupted switch must never leave the old catalogue authorised.
+   if(!dispatched&&r?.attempted!==false)this.invalidateDeliveryReferences(id);
+   abort(signal);await this.permitted(id);
+   const after=await this.tab(id);
+   if(after.id!==tabID||after.url!==root||after.pendingUrl||frame?.frameId!==0||documentId&&documentId!==frame.documentId)fail('PAGE_CHANGED');
+   documentId=frame.documentId;
+   if(!dispatched&&!dismissed&&documentId&&r?.error==='LAVKA_FORMAT_BLOCKED'&&r.attempted===false){
+    const [panel]=await this.api.scripting.executeScript({target:{tabId:tabID,documentIds:[documentId]},world:'ISOLATED',
+     func:addressUI,args:[{store:id,step:'dismiss_terms',expectedURL:root}]});
+    if(panel?.result?.state==='dismissed'){
+     dismissed=true;await this.sleep(1200,signal);continue;
+    }
+   }
+   if(r?.error==='LAVKA_FORMAT_UNVERIFIED'&&r.attempted===false){await this.sleep(200,signal);continue;}
+   if(r?.error)fail(CODES.has(r.error)?r.error:'BROWSER_REQUEST_FAILED');
+   if(r?.page_url!==root||!lavkaFormat(r.lavka_format)||typeof r.attempted!=='boolean')fail('LAVKA_FORMAT_UNVERIFIED');
+   const context=this.observeDeliveryResult(id,r,root);
+   if(!context)fail('LAVKA_FORMAT_UNVERIFIED');
+   if(dispatched&&r.delivery_context.label!==initialLabel)fail('PAGE_CHANGED');
+   if(!r.attempted&&r.lavka_format===requested)return {store:id,lavka_format:requested,format_verified:true,changed:dispatched,context_revision:context.context_revision};
+   if(dispatched===r.attempted)fail('LAVKA_FORMAT_UNVERIFIED');
+   initialLabel=r.delivery_context.label;dispatched=true;
+   await this.sleep(250,signal);
+  }
+  fail('LAVKA_FORMAT_UNVERIFIED');
+ }
  async execute(name,args,{signal,onPreviews}={}){
   abort(signal);if(!plain(args))fail('INVALID_ARGUMENTS');
   await this.permitted(args.store);abort(signal);
@@ -436,6 +561,9 @@ export class BrowserAdapter{
   if(args.expected_address!==undefined&&(!['get_browser_delivery_context','get_browser_product'].includes(name)||
    !['ozon','ozon_fresh','lavka'].includes(args.store)||!addressQuery(args.expected_address)||!canonicalDeliveryBuilding(args.expected_address)))fail('INVALID_ARGUMENTS');
   if(args.limit!==undefined&&(!Number.isSafeInteger(args.limit)||args.limit<1||args.limit>30))fail('INVALID_ARGUMENTS');
+  if(name==='set_lavka_format'&&(args.store!=='lavka'||!lavkaFormat(args.lavka_format)))fail('INVALID_ARGUMENTS');
+  if(args.lavka_format!==undefined&&name!=='set_lavka_format'&&
+   (args.store!=='lavka'||name!=='search_browser_products'||args.lavka_format!=='current'&&!lavkaFormat(args.lavka_format)))fail('INVALID_ARGUMENTS');
   this.busy=true;const id=args.store;this.stage(id,'arguments');const deadline=this.clock()+45000;
   try{
    let data;
@@ -532,11 +660,13 @@ export class BrowserAdapter{
   if(this.observeDeliveryResult(id,frame.result,before.url)?.changed)fail('SEARCH_CURSOR_EXPIRED');
   const data=validatePageResult(id,frame.result,before.url,max,max);
   this.observeNavigationTargets(id,frame.result.items,data.items);
-  if(id==='lavka'&&frame.result.search_query!==snapshot.query)fail('SEARCH_CURSOR_EXPIRED');
+  if(id==='lavka'&&(frame.result.search_query!==snapshot.query||typeof frame.result.catalog_signature!=='string'||
+   lavkaSearchFormat(frame.result,snapshot.lavkaMetadata.lavka_format)!==snapshot.lavkaMetadata.lavka_format))fail('SEARCH_CURSOR_EXPIRED');
   return {data,ids:data.items.map(row=>productIdentity(id,row.url)),navigation:this.searchNavigation(id,frame.result,data.items),tab:after};
  }
  async nextSearch(id,args,signal,deadline){
   this.stage(id,'search_cursor');const snapshot=this.searchSnapshots.get(id);if(!snapshot)fail('SEARCH_CURSOR_EXPIRED');
+  if(id==='lavka'&&lavkaFormat(args.lavka_format)&&args.lavka_format!==snapshot.lavkaMetadata.lavka_format)fail('SEARCH_CURSOR_EXPIRED');
   const binding={store:id,query:args.query,contextKey:snapshot.contextKey,limit:args.limit};
   const {entry,search}=this.searches.cursorBinding({cursor:args.cursor,...binding});
   if(entry.search_ref!==snapshot.search_ref)fail('SEARCH_CURSOR_EXPIRED');
@@ -802,7 +932,8 @@ export class BrowserAdapter{
    const exactOzonSKU=name==='search_browser_products'&&id==='ozon'&&typeof args.query==='string'&&/^[1-9][0-9]{0,19}$/.test(args.query)?args.query:null;
    let lavkaState=null;
    if(lavkaUI&&!text(args.query))fail('INVALID_ARGUMENTS');
-   if(name==='search_browser_products')target=lavkaUI?STORES.lavka.root:searchURL(id,args.query);
+   if(name==='set_lavka_format')target=STORES.lavka.root;
+   else if(name==='search_browser_products')target=lavkaUI?STORES.lavka.root:searchURL(id,args.query);
    else if(name==='get_browser_product'||name==='get_browser_reviews'){
     kind=name==='get_browser_reviews'?'reviews':'product';
     let product;
@@ -886,11 +1017,17 @@ export class BrowserAdapter{
     if(!tab.pendingUrl&&(tab.status==='complete'||committed))break;
     await this.sleep(200,signal);
    }
+   let formatSelection;
+   if(lavkaFormat(args.lavka_format)){
+    formatSelection=await this.selectLavkaFormat(args.lavka_format,tab.id,signal,deadline);
+    if(name==='set_lavka_format'){this.state(id,'READ');return formatSelection;}
+   }
    if(lavkaUI){
     let r;
     while(true){
      this.stage(id,'lavka_query');abort(signal);await this.permitted(id);if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');
      const before=await this.tab(id);if(before.pendingUrl||!samePageURL(id,target,before.url))fail('PAGE_CHANGED');
+     abort(signal);if(this.closed)fail('STOPPED');
      let evaluated;try{evaluated=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',func:setLavkaQuery,args:[{expectedURL:before.url,query:args.query}]});}catch{fail('BROWSER_REQUEST_FAILED');}
      abort(signal);if(this.closed)fail('STOPPED');
      r=evaluated?.find(x=>x.frameId===0)?.result;
@@ -1065,6 +1202,8 @@ export class BrowserAdapter{
      await this.sleep(Math.min(200,(waitForHeader?deadline:settleUntil)-now),signal);continue;
     }
     const deliveryContext=this.observeDeliveryResult(id,r,before.url);
+    if(formatSelection&&!r?.error&&formatSelection.context_revision!==deliveryContext?.context_revision)
+     fail(r?.lavka_format===args.lavka_format?'PAGE_CHANGED':'LAVKA_FORMAT_UNVERIFIED');
     if(deliveryContext?.changed&&['product','reviews'].includes(kind))fail('PRODUCT_REFERENCE_EXPIRED');
     if(kind==='delivery'&&id==='lavka'&&!r?.error&&plain(r?.delivery)&&text(r.delivery.label,300)&&r.delivery.terms==null){
      const frame=evaluated?.find(x=>x.frameId===0),ui=r.delivery_ui;
@@ -1201,6 +1340,9 @@ export class BrowserAdapter{
       if(selection){data.scope='selected_courier_building';data.mode='courier';}
       data.note='Building comparison and native courier selection are reported separately. Product availability and checkout are unverified. No address was changed.';
      }
+     if(kind==='delivery'&&id==='lavka'){
+      data.lavka_format=lavkaFormat(r.lavka_format);data.format_verified=!!data.lavka_format;
+     }
      this.state(id,'READ');return kind==='delivery'&&deliveryContext?{...data,context_revision:deliveryContext.context_revision}:data;
     }
     const collectionMax=name==='search_browser_products'&&id==='ozon'?500:30;
@@ -1225,7 +1367,11 @@ export class BrowserAdapter{
      data.address_verified=matchesQuote;
      if(freshAvailable){item.available=true;item.stock_verified=true;}
     }
-    if(lavkaUI){this.lavkaQuery=args.query;data.search_query=args.query;data.freshness_scope='query_echo_and_changed_product_links';data.format_verified=false;}
+    if(lavkaUI){
+     data.lavka_format=lavkaSearchFormat(r,args.lavka_format);
+     data.format_verified=!!data.lavka_format;
+     this.lavkaQuery=args.query;
+    }
     for(const x of data.items){
      const key=id+'|'+x.url,until=this.clock()+600000;this.refs.set(key,until);
      const urls=imageList(id,[x.image_url,...x.image_urls]);
@@ -1237,7 +1383,7 @@ export class BrowserAdapter{
     if(name==='search_browser_products'){
      const contextKey=crypto.randomUUID(),binding={store:id,query:args.query,contextKey,limit};
      const search_ref=this.searches.create(binding),{items,...metadata}=data;
-     const lavkaMetadata=id==='lavka'?{search_query:args.query,freshness_scope:'query_echo_and_changed_product_links',format_verified:false}:id==='ozon_fresh'?{fresh_channel_verified:true}:{};
+     const lavkaMetadata=id==='lavka'?{search_query:args.query,freshness_scope:'query_echo_and_changed_product_links',lavka_format:data.lavka_format,format_verified:data.format_verified}:id==='ozon_fresh'?{fresh_channel_verified:true}:{};
      const navigation=this.searchNavigation(id,redirectedSearch?null:r,items);
      this.searches.append({search_ref,...binding,items,metadata,...navigation});
      this.searchSnapshots.set(id,{search_ref,contextKey,query:args.query,tabID:before.id,documentURL:before.url,documentId:evaluated?.find(x=>x.frameId===0)?.documentId??null,fingerprint:JSON.stringify(data.items.map(row=>productIdentity(id,row.url))),lavkaMetadata,navigation,until:Math.min(...items.map(row=>this.refs.get(id+'|'+row.url)))});

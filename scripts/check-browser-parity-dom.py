@@ -32,6 +32,50 @@ class DOMTests(unittest.TestCase):
             return page.evaluate('(args)=>{const location={href:args.expectedURL};'+self.reader+';return readPage(args)}',dict(store=store,kind=kind,limit=10,expectedURL=URLS[store]))
         finally:
             context.close()
+    def test_lavka_sidebar_is_never_a_search_result_or_freshness_signal(self):
+        with self.browser.new_context(service_workers='block') as context:
+            page=context.new_page()
+            base='https://lavka.yandex.ru/'
+            page.set_content(f'''<input type="search" value="milk">
+              <aside data-testid="mini-cart"><a href="{base}good/cart-only">Private cart</a></aside>
+              <main><div data-testid="search-result"></div></main>''')
+            def results():
+                return page.evaluate('(args)=>{const location={href:args.expectedURL};'+self.reader+';return readPage(args)}',
+                    dict(store='lavka',expectedQuery='milk',expectedURL=base+'search?text=milk'))
+            self.assertEqual(results(),{'error':'CATALOG_NOT_READY'})
+            url=base+'supermarket/good/milk'
+            page.locator('[data-testid="search-result"]').evaluate(
+                """(e,url)=>e.innerHTML=`<article data-testid="product-card"><a href="${url}">Milk</a></article>`""",url)
+            data=results()
+            self.assertEqual([item['url'] for item in data['items']],[url])
+            self.assertEqual(data['catalog_signature'],url)
+            setter=(EXT/'lavka-search.mjs').read_text().replace('export function','function',1)
+            old=page.evaluate('(url)=>{const location={href:url};'+setter+';return setLavkaQuery({expectedURL:url,query:"coffee"})}',base)
+            self.assertEqual(old['before_signature'],url)
+    def test_lavka_switch_only_uses_the_unique_native_header_radio(self):
+        with self.browser.new_context(service_workers='block') as context:
+            page=context.new_page()
+            switch='''<div data-testid="depot-switcher">
+              <label data-testid="segmented-control-option-regular"><input type="radio" name="depot" checked>Лавка у дома</label>
+              <label data-testid="segmented-control-option-supermarket"><input type="radio" name="depot">Большая Лавка</label></div>'''
+            def select(value):
+                return page.evaluate('(args)=>{const location={href:args.expectedURL};'+self.reader+';return readPage(args)}',
+                    dict(store='lavka',kind='lavka_format',expectedURL='https://lavka.yandex.ru/',requestedFormat=value))
+            def load(body):
+                page.set_content('<header data-testid="headerArea">'+body+'</header><button onclick="window.cart=true">Большая Лавка</button>')
+            load(switch)
+            self.assertTrue(select('large')['attempted'])
+            self.assertEqual(select('large')['lavka_format'],'large')
+            self.assertFalse(select('large')['attempted'])
+            self.assertTrue(select('nearby')['attempted'])
+            self.assertEqual(select('nearby')['lavka_format'],'nearby')
+            self.assertFalse(page.evaluate('!!window.cart'))
+            for body in [switch+switch,'<form>'+switch+'</form>',switch.replace('Большая Лавка','Купить')]:
+                load(body)
+                self.assertEqual(select('large')['error'],'LAVKA_FORMAT_UNVERIFIED')
+            load(switch+'<div role="dialog">Подтверждение</div>')
+            self.assertEqual(select('large')['error'],'LAVKA_FORMAT_BLOCKED')
+            self.assertTrue(page.locator('input').first.is_checked())
     def test_visible_price_precedes_conflicting_jsonld(self):
         r=self.read('lavka','''<script type="application/ld+json">{"@type":"Product","url":"https://lavka.yandex.ru/good/fixture-milk","name":"Milk","offers":{"price":159,"priceCurrency":"RUB"}}</script><h1>Milk</h1><div data-testid="product-price">142 ₽ вместо 169 ₽</div>''')
         x=r['items'][0]
@@ -101,7 +145,9 @@ class DOMTests(unittest.TestCase):
             return page.evaluate('(args)=>{const location={href:args.expectedURL};'+source+";let submitted=false,events=0;document.querySelector('form')?.addEventListener('submit',e=>{e.preventDefault();submitted=true});document.querySelector('input')?.addEventListener('input',()=>events++);const result=setLavkaQuery(args);return {result,submitted,events,value:document.querySelector('input')?.value};}",dict(expectedURL='https://lavka.yandex.ru/search',query=query))
         finally: context.close()
     def test_lavka_uses_native_input_event_without_form_submission(self):
-        r=self.lavka_query('<form><input type="search" value="old"><button>Submit</button></form><a href="https://lavka.yandex.ru/good/old">Old product</a>')
+        r=self.lavka_query('''<form><input type="search" value="old"><button>Submit</button></form>
+            <main><div data-testid="search-result"><article data-testid="product-card">
+            <a href="https://lavka.yandex.ru/good/old">Old product</a></article></div></main>''')
         self.assertEqual(r['value'],'milk');self.assertEqual(r['events'],1);self.assertFalse(r['submitted'])
         self.assertEqual(r['result']['previous_query'],'old');self.assertIn('/good/old',r['result']['before_signature'])
     def test_lavka_refuses_ambiguous_search_inputs(self):

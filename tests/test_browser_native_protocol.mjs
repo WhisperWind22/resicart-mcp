@@ -8,11 +8,12 @@ const id='tunnel_'+ 'a'.repeat(32);
 const config={tunnelId:id,apiKey:'test-local-key-not-real'};
 const rpc=(method,params={},id=1)=>({jsonrpc:'2.0',id,method,params});
 const command=(m=rpc('ping'))=>({request_id:'r1',shard_token:'opaque',command_type:'jsonrpc',channel:'main',jsonrpc:m});
-test('initialize exposes one explicit non-idempotent address write',async()=>{
+test('address and format selection are disclosed as actions, ordinary searches remain read-only',async()=>{
  const m=new MCP({status:async()=>({}),execute:async()=>({})});
  const r=await m.handle(rpc('initialize',{protocolVersion:'2025-11-25'}));
  assert.equal(r.result.protocolVersion,'2025-11-25');
- assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name),['set_browser_delivery_address']);
+ assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name).sort(),['search_grocery_products','set_browser_delivery_address','set_lavka_format']);
+ assert.equal(tools.find(t=>t.name==='search_browser_products').annotations.readOnlyHint,true);
  assert.equal(tools.find(t=>t.name==='set_browser_delivery_address').annotations.idempotentHint,false);
  assert.ok(!(await m.handle(rpc('tools/list'))).error);
 });

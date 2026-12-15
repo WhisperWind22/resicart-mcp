@@ -51,7 +51,7 @@ export function canonicalDeliveryBuilding(value){
   .replace(/^россия\s*,\s*/u,'')
   .replace(/(^|[ ,])(?:пр-кт\.?|пр-т\.?|просп\.)(?=[ ,]|$)/gu,'$1проспект')
   .replace(/(^|[ ,])ул\.(?=[ ,]|$)/gu,'$1улица')
-  .replace(/(\d[а-яa-z]?)\s*(?:корпус|корп\.?|к\.?)\s*(?=\d)/gu,'$1к')
+  .replace(/(\d[а-яa-z]?)\s*,?\s*(?:корпус|корп\.?|к\.?)\s*(?=\d)/gu,'$1к')
   .replace(/(\d[а-яa-z]?)\s*(?:строение|стр\.?|с\.?)\s*(?=\d)/gu,'$1с');
  const parts=normalized.match(/^(.*?)(?:\s*,\s*(?:д(?:ом)?\.?\s*)?|\s+д(?:ом)?\.?\s*|\s+)(\d+[а-яa-z]?(?:\/\d+[а-яa-z]?)?(?:к\d+[а-яa-z]?)?(?:с\d+[а-яa-z]?)?)$/u);
  if(!parts)return null;
@@ -71,13 +71,13 @@ export function matchDeliveryBuilding(expected,observed){
 }
 
 // Serialized into Chrome's isolated world. All selectors and actions are fixed.
-export function addressUI({store,expectedURL,step,address,saved_name}){
+export function addressUI({store,expectedURL,step,address,saved_name,readback=false,query}){
  const read=step==='read_open'||step==='read_selected';
  const ozon=store==='ozon'||store==='ozon_fresh';
  const normalize=value=>{
   if(typeof value!=='string'||value.length>200||!value.isWellFormed())return '';
   return value.trim().toLowerCase().replace(/ё/g,'е').replace(/(^|[ ,])(?:пр-кт\.?|пр-т\.?|просп\.)(?=[ ,]|$)/g,'$1проспект')
-   .replace(/(\d)\s*(?:корпус|корп\.|к\.?)\s*(\d)/g,'$1к$2')
+   .replace(/(\d[а-яa-z]?)\s*,?\s*(?:корпус|корп\.?|к\.?)\s*(\d)/g,'$1к$2')
    .replace(/^россия,\s*/g,'').replace(/^санкт-петербург[\s,]+|[\s,]+санкт-петербург$/g,'')
    .replace(/\s*,\s*/g,',').replace(/\s+/g,' ').trim();
  };
@@ -128,18 +128,78 @@ export function addressUI({store,expectedURL,step,address,saved_name}){
  };
  if(store==='lavka'){
   const modal=unique(document,'[data-testid="modal"][role="dialog"][aria-modal="true"][aria-hidden="false"] [data-testid="my-addresses-modal"]');
-  if(step==='observe')return {state:!modal&&matches(caption(header))?'observed':'waiting'};
-  if(step==='open'){
+  const map=unique(document,'[role="dialog"][aria-modal="true"][aria-label="Укажите ваш адрес"] [data-testid="address-select-modal"]');
+  if(step==='map_open'){
+   if(map)return {state:'ready'};
+   if(!modal)return {state:'waiting'};
+   const add=unique(modal,'button[data-testid="add-address"]');
+   return caption(add)==='Добавить новый'?click(add):{state:'waiting'};
+  }
+  if(['map_input','map_list','map_select','map_ready','map_accept'].includes(step)){
+   if(!map)return {state:'waiting'};
+   const field=unique(map,'input[type="search"][role="combobox"][data-testid="address-input"]');
+   if(!field||field.disabled||field.readOnly)return {state:'waiting'};
+   const list=unique(map,'ul[role="listbox"][data-testid="suggest-list"]');
+   if(step==='map_input'){
+    const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set;
+    if(!setter||!safeLabel(query))return {state:'unavailable'};
+    field.focus();
+    setter.call(field,query);
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+    return {state:field.value===query?'dispatched':'unavailable'};
+   }
+   if(step==='map_ready'||step==='map_accept'){
+    const ok=unique(map,'button[type="button"][data-testid="accept-address-button"]');
+    if(list||field.value!==address||!ok||ok.disabled||caption(ok)!=='Ок')return {state:'waiting'};
+    return step==='map_accept'?click(ok):{state:'ready'};
+   }
+   if(field.value!==query)return {state:'wrong_page'};
+   if(!list)return {state:'waiting'};
+   const options=nodes(list,'li[role="option"][data-testid="suggest-item"]');
+   if(options.length>30)return {state:'unavailable'};
+   const matches=[];
+   for(const option of options){
+    const street=unique(option,'[data-testid="suggest-item-address"]'),city=street?.nextElementSibling;
+    if(!visible(city)||!option.contains(city))continue;
+    const line=caption(street),place=caption(city);
+    if(!/^[\p{L} .–-]+$/u.test(place)||!/^.+,\s*\d+[а-яa-z]?(?:\/\d+)?(?:к\d+)?(?:с\d+)?$/iu.test(line))continue;
+    const label=safeLabel(place+', '+line);
+    if(label)matches.push({option,label});
+   }
+   if(step==='map_list')return matches.length?alternatives(matches.map(x=>x.label)):{state:'waiting'};
+   const selected=matches.filter(x=>x.label===address);
+   return selected.length===1?click(selected[0].option):{state:'not_found'};
+  }
+  if(step==='observe'){
+   if(modal||map)return {state:'waiting'};
+   if(matches(caption(header)))return {state:'observed'};
+   if(saved_name&&caption(header)===saved_name)return {state:'named'};
+   if(readback&&!saved_name&&caption(header)&&caption(header).length<=60&&!building(caption(header)))
+    return {state:'named',name:caption(header)};
+   return {state:'waiting'};
+  }
+  if(step==='open'||step==='open_after_terms'||step==='dismiss_terms'){
+   if(map&&query)return {state:'ready'};
    if(modal)return {state:'ready'};
-   // An unrelated overlay is left untouched.
-   if(nodes(document,'[role="dialog"]:not([aria-hidden="true"])').length)return {state:'blocked'};
-   return click(header);
+   // Only the information panel opened by get_browser_delivery_context
+   // can be dismissed. Never accept an offer or close an unknown dialog.
+   const dialogs=nodes(document,'[role="dialog"]:not([aria-hidden="true"])');
+   if(dialogs.length){
+    const dialog=dialogs.length===1&&dialogs[0];
+    if(!dialog||!dialog.matches('[data-testid="modal"][aria-modal="true"][aria-hidden="false"]')||
+     caption(unique(dialog,'[data-testid="delivery-conditions"] > h3'))!=='Условия доставки')return {state:'blocked'};
+    if(step==='open_after_terms')return {state:'waiting'};
+    const close=unique(dialog,'button[type="button"][data-testid="modal-close-button"][aria-label="Закрыть модальное окно"]');
+    return click(close).state==='dispatched'?{state:'dismissed'}:{state:'blocked'};
+   }
+   return step==='dismiss_terms'?{state:'ready'}:click(header);
   }
   if(!modal)return {state:'waiting'};
   const list=unique(modal,'[data-testid="delivery-address-list"]');
   if(!list)return {state:'waiting'};
   const rows=nodes(list,'[role="listitem"][data-testid="address-item"]');
   if(!rows.length||rows.length>30)return {state:'unavailable'};
+  const verify=step==='verify_named'||step==='read_named';
   const candidates=rows.map(row=>{
    const button=unique(row,'button[type="button"][class^="addressBlock__"]');
    const title=button&&unique(button,'[data-testid="item-title"]');
@@ -152,13 +212,26 @@ export function addressUI({store,expectedURL,step,address,saved_name}){
    return label&&building(label)?{button,label,street:caption(street)}:null;
   }).filter(Boolean);
   const exact=candidates.filter(candidate=>matches(candidate.label));
+  if(verify){
+   // Count even the rows whose house cannot be parsed. A duplicate name
+   // must never make an otherwise ambiguous header look verified.
+   const uniqueName=saved_name&&rows.filter(row=>caption(unique(row,'[data-testid="item-title"]'))===saved_name).length===1;
+   const dialog=modal.closest('[role="dialog"]');
+   const close=dialog&&unique(dialog,'button[type="button"][data-testid="modal-close-button"][aria-label="Закрыть модальное окно"]');
+   if(close)click(close);
+   if(!uniqueName||candidates.length!==1)return {state:'ambiguous'};
+   if(step==='read_named')return {state:'saved',building:candidates[0].label};
+   return {state:exact.length===1?'observed':'not_found'};
+  }
   if(exact.length>1)return {state:'ambiguous'};
   if(exact.length===1)return step==='commit'?click(exact[0].button):{state:'ready'};
   if(step==='commit')return {state:'not_found'};
   const streetText=value=>(building(value).replace(/,[^,]+$/,'')||normalize(value))
    .replace(/(^|[ ,])(?:улица|ул\.?|проспект|переулок|пер\.?|набережная|наб\.?|шоссе|бульвар)(?=[ ,]|$)/g,'$1')
    .replace(/[,. ]+/g,' ').trim();
-  const requestedStreet=streetText(address);
+  // Bare house numbers and a missing street type are hints, never permission
+  // to click. Strip the number only for ranking saved street suggestions.
+  const requestedStreet=streetText(wantedBuilding?address:wanted.replace(/\s+\d+[а-яa-z]?(?:к\d+[а-яa-z]?)?$/u,''));
   // A partial name or one edit only suggests a matching saved street. It never selects its row.
   const nearStreet=value=>{
    const candidate=streetText(value);

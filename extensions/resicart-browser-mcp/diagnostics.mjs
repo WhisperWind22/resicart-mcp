@@ -1,8 +1,8 @@
 import {CODES,STORES,plain} from './schema.mjs';
 
 const states=new Set([...CODES,'CONNECTING','CONNECTED','READY','READING','READ','PARTIAL_READ']);
-const stages=new Set(['arguments','owned_tab','navigation','lavka_query','lavka_navigation','dom_read','result_validation','image_reference','image_fetch','search_cursor','search_navigation','review_reference','review_cursor','reviews_ready','reviews_reveal']);
-for(const step of ['observe','open','wizard','courier','input','candidate','select','continue','commit'])stages.add('address_'+step);
+const stages=new Set(['arguments','owned_tab','navigation','lavka_format','lavka_query','lavka_navigation','dom_read','result_validation','image_reference','image_fetch','search_cursor','search_navigation','review_reference','review_cursor','reviews_ready','reviews_reveal']);
+for(const step of ['observe','open','wizard','courier','input','candidate','select','continue','commit','verify_named','map_open','map_input','map_list','map_select','map_ready','map_accept'])stages.add('address_'+step);
 const bool=value=>typeof value==='boolean'?value:null;
 const known=(set,value)=>typeof value==='string'&&set.has(value)?value:null;
 

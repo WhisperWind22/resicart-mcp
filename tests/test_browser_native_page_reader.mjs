@@ -11,7 +11,8 @@ function withPage(url,store,productURL,image,fn,{cardName='Fixture milk',imageAl
  const card={innerText:'Fixture milk 100 ₽',querySelectorAll:()=>siblingLinks,querySelector:s=>s==='img'?img:s.includes('itemprop="name"')?name:s.includes('itemprop="price"')?price:null};
  const anchor={...visible,href:productURL,title:anchorTitle,innerText:anchorText,closest:()=>card};
  globalThis.location={href:url};globalThis.getComputedStyle=()=>({visibility:'visible',display:'block'});
- globalThis.document={title:'Products',body:{innerText:'Products'},querySelectorAll:s=>s==='a[href]'?[anchor]:[]};
+ const main={...visible,querySelectorAll:s=>s==='[data-testid="product-card"] a[href]'?[anchor]:[]};
+ globalThis.document={title:'Products',body:{innerText:'Products'},querySelectorAll:s=>s==='main'?[main]:s==='a[href]'?[anchor]:[]};
  try{return fn(()=>readPage({store,expectedURL:url}));}finally{for(const [key,value]of Object.entries(original))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
 }
 test('isolated Lamoda reader retains observed lmcdn card image',()=>{

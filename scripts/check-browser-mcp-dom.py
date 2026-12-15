@@ -103,8 +103,10 @@ async def main():
                 body = f'''<title>Fixture shop</title>{search}
                   <header><div data-widget="addressBookBar">Доставка: Тестовая улица, дом 1</div></header>
                   <input type="hidden" value="fixture-private-token"><p>private account address must not be exported</p>
-                  <article class="product-card"><a href="https://{host}{product}"><span itemprop="name">Fixture shirt</span></a><b class="price">1 200 ₽ с картой</b></article>
-                  <article class="product-card" style="display:none"><a href="https://{host}{product}hidden">HIDDEN SECRET</a></article>'''
+                  <main><div data-testid="search-result">
+                  <article class="product-card" data-testid="product-card"><a href="https://{host}{product}"><span itemprop="name">Fixture shirt</span></a><b class="price">1 200 ₽ с картой</b></article>
+                  <article class="product-card" style="display:none"><a href="https://{host}{product}hidden">HIDDEN SECRET</a></article>
+                  </div></main>'''
             await target.set_content(body)
 
         async def api_call(_source, method, args):

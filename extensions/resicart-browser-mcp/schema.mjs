@@ -1,5 +1,5 @@
 /** Fixed operations only. This module never receives a tunnel credential. */
-export const VERSION='0.4.31';
+export const VERSION='0.4.38';
 export const STORES=Object.freeze({
  ozon_fresh:{title:'Ozon Fresh',hosts:['www.ozon.ru','ozon.ru'],root:'https://www.ozon.ru/category/supermarket-25000/?miniapp=supermarket',search:'/category/supermarket-25000/?miniapp=supermarket',query:'text',product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},
  ozon:{title:'Ozon',hosts:['www.ozon.ru','ozon.ru'],root:'https://www.ozon.ru/',search:'/search/',query:'text',product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},
@@ -11,6 +11,8 @@ export const STORES=Object.freeze({
 export const CODES=new Set(['STORE_NOT_CONNECTED','STORE_PERMISSION_REQUIRED','INVALID_ARGUMENTS','SEARCH_UI_REQUIRED','CATALOG_NOT_READY','CHALLENGE_REQUIRED','LOGIN_REQUIRED','PAGE_CHANGED','TAB_CLOSED','BROWSER_TIMEOUT','BROWSER_REQUEST_FAILED','WRONG_PAGE','TUNNEL_AUTH_REQUIRED','TUNNEL_NETWORK_ERROR','TUNNEL_PROTOCOL_ERROR','TUNNEL_RATE_LIMITED','TUNNEL_REPLY_UNCONFIRMED','TUNNEL_DUPLICATE_CONFLICT','STOPPED','IMAGE_NOT_AVAILABLE','IMAGE_TYPE_UNSUPPORTED','IMAGE_TOO_LARGE','IMAGE_PERMISSION_REQUIRED','PRODUCT_REFERENCE_EXPIRED','REVIEWS_NOT_OBSERVED','FILTERS_NOT_OBSERVED','DELIVERY_NOT_OBSERVED','SEARCH_QUERY_UNVERIFIED']);
 export function fail(code){throw new Error(code);}
 CODES.add('TUNNEL_CONFLICT');
+CODES.add('ADDRESS_CHOICE_EXPIRED');
+CODES.add('LAVKA_FORMAT_UNVERIFIED');CODES.add('LAVKA_FORMAT_BLOCKED');
 for(const code of ['ADDRESS_OPERATION_BUSY','ADDRESS_JOURNAL_INVALID','ADDRESS_UI_BLOCKED','ADDRESS_UI_UNAVAILABLE','ADDRESS_AMBIGUOUS','ADDRESS_NOT_FOUND'])CODES.add(code);
 for(const code of ['FRESH_CHANNEL_UNVERIFIED','FRESH_OFFER_UNVERIFIED','FRESH_OPERATION_UNSUPPORTED'])CODES.add(code);
 CODES.add('REVIEW_CURSOR_PENDING');CODES.add('REVIEW_CURSOR_EXPIRED');CODES.add('REVIEW_REFERENCE_EXPIRED');

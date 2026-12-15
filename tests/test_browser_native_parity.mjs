@@ -93,7 +93,7 @@ test('native Ozon and Fresh search prediction preserves exact query and channel'
  }
 });
 test('new tools are exposed with explicit partial read-only contracts',()=>{
- for(const name of ['get_product','get_fashion_product','compare_products','compare_browser_products','get_browser_reviews','get_reviews','get_store_reviews','view_browser_product_images','view_product_images','search_grocery_products','get_browser_delivery_context','get_search_filters','browser_capabilities']){
+ for(const name of ['get_product','get_fashion_product','compare_products','compare_browser_products','get_browser_reviews','get_reviews','get_store_reviews','view_browser_product_images','view_product_images','get_browser_delivery_context','get_search_filters','browser_capabilities']){
   assert.ok(tools.find(t=>t.name===name),name);assert.equal(tools.find(t=>t.name===name).annotations.readOnlyHint,true);
  }
 });
@@ -247,6 +247,73 @@ test('new aliases forward only explicitly supported arguments',async()=>{
 test('public errors never include the merchant exception or URLs',async()=>{
  const f=fixture(),a=new BrowserAdapter(f.api,['ozon']),m=new MCP(a);f.api.scripting.executeScript=async()=>{throw Error('cookie=SECRET https://private.test/?token=SECRET');};
  const r=await m.handle(rpc('search_products',{query:'milk'}));assert.equal(r.result.isError,true);assert.equal(r.result.structuredContent.failure_stage,'dom_read');assert.ok(!JSON.stringify(r).includes('SECRET'));
+});
+function lavkaFixture(mode='normal'){
+ const f=fixture(),controller=new AbortController(),root='https://lavka.yandex.ru/';
+ const a=new BrowserAdapter(f.api,['lavka'],{sleep:async()=>{}});
+ const m=new MCP(a),actions=[];
+ let format='nearby',inputs=0;
+ f.api.scripting.executeScript=async({args:[args],target,func})=>{
+  const t=f.tabs.get(target.tabId),base={page_url:t.url,delivery_context:{label:'Fixture A'},lavka_format:format};
+  const reply=r=>[{frameId:0,documentId:'doc',result:r}];
+  if(args.kind==='lavka_format'){
+   if(mode==='missing')return reply({error:'LAVKA_FORMAT_UNVERIFIED',attempted:false});
+   const attempted=!!args.requestedFormat&&args.requestedFormat!==format;
+   if(attempted){
+    actions.push(args.requestedFormat);
+    if(mode!=='stuck')format=args.requestedFormat;
+   }
+   return reply({...base,attempted});
+  }
+  if(func.name==='setLavkaQuery'){
+   inputs++;t.url=root+'search?text='+encodeURIComponent(args.query);
+   if(mode==='abort')controller.abort();
+   return reply({...base,query:args.query,changed:true,before_signature:'old'});
+  }
+  const items=[1,2].map(i=>({url:root+(format==='large'?'supermarket/':'')+'good/milk-'+i,name:'Milk '+i}));
+  if(mode==='address')base.delivery_context.label='Fixture B';
+  if(mode==='lost')base.lavka_format=null;
+  if(mode==='mixed')items[1].url=root+'good/another';
+  return reply({...base,items,search_query:'milk',catalog_signature:items.map(i=>i.url).join('\n')});
+ };
+ const args={store:'lavka',query:'milk',limit:1};
+ return {a,actions,inputs:()=>inputs,manual:value=>{format=value;},
+  select:lavka_format=>m.handle(rpc('set_lavka_format',{lavka_format})),
+  search:(lavka_format,cursor)=>a.execute('search_browser_products',{...args,lavka_format,cursor},{signal:controller.signal}),
+  chat:lavka_format=>m.handle(rpc('search_grocery_products',{...args,lavka_format}))};
+}
+test('Lavka: same query in both formats, switch without query, stale links and cursor revocation',async()=>{
+ const f=lavkaFixture(),first=await f.search('current');
+ assert.equal(first.lavka_format,'nearby');assert.equal(first.format_verified,true);
+ assert.equal(first.items[0].url,'https://lavka.yandex.ru/good/milk-1');
+ assert.ok(first.next_cursor);
+ await assert.rejects(f.search('large',first.next_cursor),/SEARCH_CURSOR_EXPIRED/);
+ const second=(await f.chat('large')).result.structuredContent;
+ assert.equal(second.format_verified,true);assert.equal(second.lavka_format,'large');
+ assert.equal(second.items[0].url,'https://lavka.yandex.ru/supermarket/good/milk-1');
+ await assert.rejects(f.search('nearby',first.next_cursor),/SEARCH_CURSOR_EXPIRED/);
+ await assert.rejects(f.a.execute('get_browser_product',{store:'lavka',url:first.items[0].url}),/PRODUCT_REFERENCE_EXPIRED/);
+ const next=await f.search('large',second.next_cursor);
+ assert.equal(next.lavka_format,'large');assert.equal(next.items[0].name,'Milk 2');
+ assert.equal((await f.select('large')).result.structuredContent.changed,false);
+ assert.equal((await f.select('nearby')).result.structuredContent.changed,true);
+ assert.deepEqual(f.actions,['large','nearby']);assert.equal(f.inputs(),2);
+ assert.equal((await f.select('current')).error.code,-32602);
+ assert.equal((await f.chat('other')).error.code,-32602);
+});
+test('Lavka: missing switch, unacknowledged click, mixed routes, lost selection, address drift and cancellation never publish results',async()=>{
+ for(const mode of ['missing','stuck','mixed','lost','address','abort']){
+  const f=lavkaFixture(mode);
+  await assert.rejects(f.search('large'),mode==='abort'?/STOPPED/:mode==='address'?/PAGE_CHANGED/:/LAVKA_FORMAT_UNVERIFIED/,mode);
+  assert.equal(f.a.refs.size,0);assert.equal(f.a.images.size,0);
+  assert.equal(f.inputs(),['missing','stuck'].includes(mode)?0:1);
+  assert.deepEqual(f.actions,mode==='missing'?[]:['large']);
+ }
+});
+test('a manual Lavka switch expires buffered results without switching back',async()=>{
+ const f=lavkaFixture(),first=await f.search('nearby');
+ f.manual('large');await assert.rejects(f.search('nearby',first.next_cursor),/SEARCH_CURSOR_EXPIRED/);
+ assert.deepEqual(f.actions,[]);
 });
 test('Lavka search binds query and requires changed catalog links before registering refs',async()=>{
  const f=fixture(),a=new BrowserAdapter(f.api,['lavka'],{sleep:async()=>{}});let reads=0;

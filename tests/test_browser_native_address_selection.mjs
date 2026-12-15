@@ -36,6 +36,24 @@ function setup(store='lavka'){
 }
 const set=(adapter,store='lavka',value=address)=>adapter.execute('set_browser_delivery_address',{store,address:value});
 const status=adapter=>adapter.execute('get_browser_delivery_operation',{store:'lavka'});
+test('Lavka map suggestions do not apply a typo; only the bound fresh building can be confirmed once',async()=>{
+ const f=setup(),a=f.adapter(),m=new MCP(a);
+ const building='Санкт-Петербург, Тестовый проспект, 28';
+ Object.assign(f.controls,{map_open:'dispatched',map_input:'dispatched',map_list:{state:'suggestions',candidates:[{address:building}]},
+  map_select:'dispatched',map_ready:'ready',map_accept:'dispatched',observe:'observed'});
+ const find=async()=>{const r=await m.handle({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'find_lavka_address',arguments:{address:'Тестовй проспект 28'}}});return r.result.structuredContent.candidates[0];};
+ const put=choice=>a.execute('set_browser_delivery_address',{store:'lavka',...choice});
+ const old=await find(),choice=await find();
+ assert.equal(choice.address,building);assert.equal((await status(a)).status,'none');
+ await assert.rejects(put(old),/ADDRESS_CHOICE_EXPIRED/);
+ await assert.rejects(put({...choice,address:building+'А'}),/ADDRESS_CHOICE_EXPIRED/);
+ assert.ok(!f.steps.includes('map_select'));
+ assert.equal((await put(choice)).status,'observed');
+ await assert.rejects(put(choice),/ADDRESS_CHOICE_EXPIRED/);
+ assert.equal(f.steps.filter(s=>s==='map_accept').length,1);
+ const expired=await find();await a.sleep(300001);
+ await assert.rejects(put(expired),/ADDRESS_CHOICE_EXPIRED/);
+});
 test('address operation status needs no merchant UI',async()=>{
  const fixture=setup(),adapter=fixture.adapter();
  assert.equal((await status(adapter)).status,'none');
@@ -62,6 +80,29 @@ test('lost commit response persists across adapters and identical retry only obs
  assert.deepEqual(fixture.steps,['observe','open','candidate','commit','observe']);
  assert.equal((await status(adapter)).operation_id,first.operation_id);
  assert.ok(!JSON.stringify(fixture.data).includes(address));
+});
+test('a named Lavka selection requires a unique saved house and stable header, including reconciliation',async()=>{
+ for(const outcome of ['observed','ambiguous','not_found']){
+  const f=setup(),a=f.adapter(),run=()=>a.execute('set_browser_delivery_address',{store:'lavka',address,saved_name:'Тест'});
+  f.controls.observe=['waiting','named','named'];f.controls.verify_named=outcome;
+  const first=await run();
+  assert.equal(first.status,outcome==='observed'?'observed':'unknown');
+  if(first.status==='unknown'){
+   f.controls.observe='named';f.controls.verify_named='observed';
+   const verified=await run();
+   assert.equal(verified.verification_source,'unique_saved_name_and_building');
+   assert.equal(verified.operation_id,first.operation_id);
+  }
+  assert.equal(f.steps.filter(s=>s==='commit').length,1);
+ }
+});
+test('Lavka rechecks a named header against the requested building without selecting any row',async()=>{
+ for(const [entry,expected] of [[{state:'saved',building:address},'match'],[{state:'saved',building:'Проспект Примеров, 10'},'mismatch'],['ambiguous','unverified']]){
+  const f=setup(),a=f.adapter();a.tabs.set('lavka',9);
+  Object.assign(f.controls,{open:'dismissed',open_after_terms:'dispatched',read_named:entry,observe:'named'});
+  const check=await a.inspectDeliveryAddress('lavka',{before:{id:9,url},frame:{documentId:'fixture-doc'},label:'Дом',expected:address,deadline:10000});
+  assert.equal(check.status,expected);assert.ok(!f.steps.includes('commit'));
+ }
 });
 test('Ozon address already observed on selected courier row needs no write',async()=>{
  const fixture=setup('ozon');
@@ -195,6 +236,18 @@ test('Ozon alternatives retain the city and hide private sub-addresses',()=>{
  });
 });
 
+test('Lavka dismisses only delivery information once, never an unrelated confirmation',()=>{
+ let heading='Подтвердить заказ';
+ addressDOM('lavka',(selector,node)=>selector.startsWith('[role="dialog"]')?[{
+  ...node(),matches:()=>true,querySelectorAll:s=>s.includes('delivery-conditions')?[node(heading)]:s.includes('modal-close-button')?[node('Close')]:[]
+ }]:[],(read,clicks)=>{
+  assert.equal(read('open',address).state,'blocked');
+  heading='Условия доставки';
+  assert.equal(read('open',address).state,'dismissed');
+  assert.equal(read('open_after_terms',address).state,'waiting');
+  assert.deepEqual(clicks,['Close']);
+ });
+});
 test('Lavka suggests matching saved buildings but omits apartment details and unrelated addresses',()=>{
  const street='Тестовский проспект',building=street+', 24 корпус 3';
  addressDOM('lavka',(selector,node)=>{
@@ -207,7 +260,7 @@ test('Lavka suggests matching saved buildings but omits apartment details and un
   const list={...node(),querySelectorAll:()=>rows};
   return [{...node(),querySelectorAll:()=>[list]}];
  },(read,clicks)=>{
-  for(const request of ['Тестовскй проспект','Тестосвкий проспект','Тестовский проспект, 24']){
+  for(const request of ['Тестовскй проспект','Тестосвкий проспект','Тестовский проспект, 24','Тестовскй 24','Тестовский 24к3','Тестовский проспект, 24к9']){
    assert.deepEqual(read('candidate',request),{state:'suggestions',candidates:[{address:building},{address:street+', 26'}]});
    assert.deepEqual(read('commit',request),{state:'not_found'});
   }
@@ -256,6 +309,7 @@ test('building matching keeps locality and corpus distinct',()=>{
  assert.equal(matchDeliveryBuilding(expected,'пр-кт Примеров, 10к2'),'unverified');
  assert.equal(matchDeliveryBuilding(expected,'Санкт-Петербург, пр-кт Примеров, 10'),'mismatch');
  assert.equal(matchDeliveryBuilding('Учебный пр-кт, 24','Учебный проспект, 24к3'),'mismatch');
+ assert.equal(matchDeliveryBuilding('Учебный пр-кт, д. 24, корпус 3','Учебный проспект, 24к3'),'match');
  assert.equal(matchDeliveryBuilding('Гатчина, Учебная улица, 24','Атчина, Учебная улица, 24'),'mismatch');
  assert.equal(matchDeliveryBuilding(expected,expected+', кв. 6'),'unverified');
  assert.equal(canonicalDeliveryBuilding('Учебная улица'),null);

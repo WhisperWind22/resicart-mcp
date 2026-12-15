@@ -12,7 +12,8 @@ export function setLavkaQuery({expectedURL,query}){
  if(inputs.length!==1)return {error:'SEARCH_UI_REQUIRED'};
  const input=inputs[0];
  if(input.type==='password'||input.closest('[data-testid="checkout"],[data-testid="cart"],form[action*="checkout"]'))return {error:'SEARCH_UI_REQUIRED'};
- const urls=[...document.querySelectorAll('a[href]')].slice(0,2500).map(a=>{try{const x=new URL(a.href);if(x.origin!==u.origin||x.hash||!/^\/(?:(?:supermarket\/)?good|product|products|item|goods)\/[a-zA-Z0-9_-]+\/?$/.test(x.pathname))return null;x.search='';return x.href;}catch{return null;}}).filter(Boolean);
+ const scope=u.pathname==='/'?'main':'main [data-testid="search-result"]';
+ const urls=[...document.querySelectorAll(scope+' [data-testid="product-card"] a[href]')].slice(0,2500).filter(visible).map(a=>{try{const x=new URL(a.href);if(x.origin!==u.origin||x.hash||!/^\/(?:(?:supermarket\/)?good|product|products|item|goods)\/[a-zA-Z0-9_-]+\/?$/.test(x.pathname))return null;x.search='';return x.href;}catch{return null;}}).filter(Boolean);
  const before_signature=[...new Set(urls)].sort().join('\n');
  const previous_query=input.value;
  const document_ready=['loading','interactive','complete'].includes(document.readyState)?document.readyState:null;
