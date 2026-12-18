@@ -1,4 +1,4 @@
-import {BrowserAdapter} from './adapter.mjs';
+import {BrowserAdapter,expireIdleTab} from './adapter.mjs';
 import {MCP} from './protocol.mjs';
 import {selected,plain,safeCode,fail,VERSION} from './schema.mjs';
 import {validateConfig} from './tunnel.mjs';
@@ -190,6 +190,9 @@ export class Connection{
  });
  const restore=()=>{this.restore().catch(()=>{});};
  this.api.runtime.onStartup?.addListener(restore);this.api.runtime.onInstalled?.addListener(restore);
- this.api.alarms?.onAlarm?.addListener(alarm=>{if(alarm.name===RECONNECT_ALARM)restore();});
+ this.api.alarms?.onAlarm?.addListener(alarm=>{
+  if(alarm.name===RECONNECT_ALARM)restore();
+  else expireIdleTab(this.api,alarm,()=>this.browser).catch(()=>{});
+ });
  }
 }

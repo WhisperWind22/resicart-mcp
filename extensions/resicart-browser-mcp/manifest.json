@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ResiCart Browser MCP (experimental)",
-  "version": "0.4.38",
+  "version": "0.4.40",
   "minimum_chrome_version": "120",
   "description": "Personal shopping MCP in your Chrome. Separate optional OpenAI Tunnel; no cookie export or local server.",
   "permissions": [

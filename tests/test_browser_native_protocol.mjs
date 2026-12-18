@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {MAX_IMAGE_BYTES} from '../extensions/resicart-browser-mcp/product-image.mjs';
 import {MCP,tools} from '../extensions/resicart-browser-mcp/protocol.mjs';
+import {BrowserAdapter} from '../extensions/resicart-browser-mcp/adapter.mjs';
 import {validateConfig,deadlineFor,envelope,Tunnel} from '../extensions/resicart-browser-mcp/tunnel.mjs';
 const id='tunnel_'+ 'a'.repeat(32);
 const config={tunnelId:id,apiKey:'test-local-key-not-real'};
@@ -60,6 +61,33 @@ test('product results count prepared previews without claiming display or exposi
  assert.deepEqual(result.content.map(block=>block.type),['text']);
  assert.deepEqual(JSON.parse(result.content[0].text),expected);
  assert.deepEqual(result._meta.previews,previews);
+});
+test('brief and full cards share price conditions, delivery evidence, cursor and gallery without mutating cached rows',async()=>{
+ const item={name:'Milk',url:'https://www.ozon.ru/product/milk-123/',image_urls:['https://ir.ozone.ru/1.jpg'],
+  price_text:'100 ₽',prices:[{amount:100,condition_text:'С картой'}],description:'ж'.repeat(601),
+  characteristics:Array.from({length:7},(_,i)=>({name:'Size',value:String(i)})),
+  delivery:{status:'observed',options:[{when_text:'Завтра'}],address_verified:false},stock_verified:false};
+ const m=new MCP({execute:async()=>({items:[item],next_cursor:'next'})});
+ const read=async args=>(await m.handle(rpc('tools/call',{name:'search_products',arguments:{query:'milk',...args}}))).result;
+ const result=await read({}),brief=result.structuredContent.items[0];
+ assert.deepEqual(JSON.parse(result.content[0].text),result.structuredContent);
+ assert.equal(result.structuredContent.next_cursor,'next');
+ assert.equal(brief.description,'ж'.repeat(600));assert.equal(brief.description_truncated,true);
+ assert.deepEqual(brief.characteristics,item.characteristics.slice(0,6));assert.equal(brief.characteristics_truncated,true);
+ assert.deepEqual(brief.prices,item.prices);assert.deepEqual(brief.delivery,item.delivery);
+ assert.equal(brief.stock_verified,false);assert.equal(brief.image_urls,undefined);
+ const full=(await read({detail:'full'})).structuredContent.items[0];
+ assert.deepEqual(full,item);assert.equal(full.description.length,601);assert.equal(full.characteristics.length,7);
+});
+test('successful MCP status omits diagnostics unless requested; failures retain them',async()=>{
+ const a=new BrowserAdapter({extension:{inIncognitoContext:false}},['ozon']),m=new MCP(a);
+ const diagnostic={attempt:5,kind:'catalog'};
+ a.readDiagnostics.set('ozon',diagnostic);a.states.set('ozon','READ');
+ const read=async args=>(await m.handle(rpc('tools/call',{name:'browser_store_status',arguments:args}))).result.structuredContent.stores[0];
+ assert.equal((await read({})).read_diagnostics,null);
+ assert.deepEqual((await read({detail:'full'})).read_diagnostics,diagnostic);
+ a.states.set('ozon','BROWSER_TIMEOUT');a.failures.set('ozon','dom_read');
+ assert.deepEqual((await read({})).read_diagnostics,diagnostic);
 });
 test('a product image URL alone does not count as a prepared preview',async()=>{
  const items=[{name:'Milk',image_url:'https://ir.ozone.ru/1.jpg'}];
@@ -168,7 +196,7 @@ test('legacy search names forward only to the same browser adapter with explicit
  const ozon=await m.handle(rpc('tools/call',{name:'search_products',arguments:{query:'milk',limit:1}}));assert.equal(ozon.result.structuredContent.source,'browser_dom');
  assert.deepEqual(calls[0],{name:'search_browser_products',args:{store:'ozon',query:'milk',limit:1}});
  for(const store of ['wildberries','lamoda','aliexpress']){
-  const out=await m.handle(rpc('tools/call',{name:'search_fashion_products',arguments:{store,query:'shirt'}}));assert.equal(out.result.isError,false);assert.deepEqual(calls.at(-1),{name:'search_browser_products',args:{store,query:'shirt'}});
+  const out=await m.handle(rpc('tools/call',{name:'search_fashion_products',arguments:{store,query:'shirt'}}));assert.equal(out.result.isError,false);assert.deepEqual(calls.at(-1),{name:'search_browser_products',args:{store,query:'shirt',limit:5}});
  }
 });
 test('legacy aliases reject old filters, sources, pagination and address options before any adapter call',async()=>{

@@ -1,5 +1,5 @@
 /** Fixed operations only. This module never receives a tunnel credential. */
-export const VERSION='0.4.38';
+export const VERSION='0.4.40';
 export const STORES=Object.freeze({
  ozon_fresh:{title:'Ozon Fresh',hosts:['www.ozon.ru','ozon.ru'],root:'https://www.ozon.ru/category/supermarket-25000/?miniapp=supermarket',search:'/category/supermarket-25000/?miniapp=supermarket',query:'text',product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},
  ozon:{title:'Ozon',hosts:['www.ozon.ru','ozon.ru'],root:'https://www.ozon.ru/',search:'/search/',query:'text',product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},

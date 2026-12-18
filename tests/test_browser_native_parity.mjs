@@ -240,7 +240,7 @@ test('new aliases forward only explicitly supported arguments',async()=>{
   ['get_fashion_product',{store:'wildberries',product:'123'},'get_browser_product',{store:'wildberries',url:'123'}],
   ['get_reviews',{product:'123',limit:2},'get_browser_reviews',{store:'ozon',url:'123',limit:2}],
   ['compare_products',{products:['123']},'compare_products',{store:'ozon',urls:['123']}],
-  ['search_grocery_products',{store:'lavka',query:'milk'},'search_browser_products',{store:'lavka',query:'milk'}],
+  ['search_grocery_products',{store:'lavka',query:'milk',detail:'brief'},'search_browser_products',{store:'lavka',query:'milk',limit:5}],
  ]){const r=await m.handle(rpc(name,args));assert.equal(r.result.isError,false);assert.deepEqual(calls.at(-1),{name:method,args:expected});}
  for(const [name,args] of [['get_product',{product:'123',include_variants:true}],['get_reviews',{product:'123',scope:'sku'}],['search_grocery_products',{store:'samokat',query:'milk'}]])assert.equal((await m.handle(rpc(name,args))).error.code,-32602);
 });
