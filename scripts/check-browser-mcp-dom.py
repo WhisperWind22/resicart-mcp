@@ -80,6 +80,7 @@ async def main():
         page.on('pageerror', lambda error: errors.append(str(error)))
         await page.goto(FIXTURE_URL)
         tabs = {1: {'page': page, 'url': FIXTURE_URL}}
+        active_tab = 1
         prefs, replies, calls, challenge = {}, [], [], {'lamoda': False}
 
         async def load(target, url):
@@ -88,10 +89,11 @@ async def main():
                                         ('lamoda', 'www.lamoda.ru'), ('lavka', 'lavka.yandex.ru')] if h == host)
             product = {'ozon': '/product/fixture-shirt-123/', 'wildberries': '/catalog/456/detail.aspx',
                        'lamoda': '/p/fixture789/shirt/', 'lavka': '/good/fixture-milk'}[store]
+            header = '<header><div data-widget="addressBookBar">Доставка: Тестовая улица, дом 1</div></header>'
             if challenge.get(store):
                 body = '<title>Проверка браузера</title><h1>Подтвердите, что вы человек</h1>'
             elif product in url:
-                body = '<h1>Fixture shirt</h1><script type="application/ld+json">' + json.dumps({
+                body = header + '<h1>Fixture shirt</h1><script type="application/ld+json">' + json.dumps({
                     '@type': 'Product', 'name': 'Fixture shirt', 'url': url,
                     'offers': {'price': '1200', 'priceCurrency': 'RUB'},
                 }) + '</script>'
@@ -100,8 +102,7 @@ async def main():
                 if store == 'lavka' and not query:
                     product = '/good/old-item'
                 search = f'<input type="search" value="{escape(query, quote=True)}">' if store == 'lavka' else ''
-                body = f'''<title>Fixture shop</title>{search}
-                  <header><div data-widget="addressBookBar">Доставка: Тестовая улица, дом 1</div></header>
+                body = f'''<title>Fixture shop</title>{search}{header}
                   <input type="hidden" value="fixture-private-token"><p>private account address must not be exported</p>
                   <main><div data-testid="search-result">
                   <article class="product-card" data-testid="product-card"><a href="https://{host}{product}"><span itemprop="name">Fixture shirt</span></a><b class="price">1 200 ₽ с картой</b></article>
@@ -110,6 +111,7 @@ async def main():
             await target.set_content(body)
 
         async def api_call(_source, method, args):
+            nonlocal active_tab
             calls.append({'method': method, 'args': args})
             if method == 'storage_get':
                 keys = list(prefs) if args is None else [args] if isinstance(args, str) else args
@@ -126,8 +128,9 @@ async def main():
                 target = await context.new_page()
                 await load(target, args['url'])
                 tabs[number] = {'page': target, 'url': args['url']}
-                return {'id': number, 'url': args['url'], 'incognito': False, 'status': 'complete'}
-            if method in ('get', 'update'):
+                if args.get('active', True):
+                    active_tab = number
+            elif method in ('get', 'update'):
                 number = args['id']
                 tab = tabs[number]
                 if tab['page'].is_closed():
@@ -135,7 +138,11 @@ async def main():
                 if method == 'update' and args['options'].get('url'):
                     tab['url'] = args['options']['url']
                     await load(tab['page'], tab['url'])
-                return {'id': number, 'url': tab['url'], 'incognito': False, 'status': 'complete'}
+                if method == 'update' and args['options'].get('active'):
+                    active_tab = number
+            if method in ('create', 'get', 'update'):
+                return {'id': number, 'url': tabs[number]['url'], 'active': active_tab == number,
+                        'incognito': False, 'status': 'complete'}
             if method == 'script':
                 tab = tabs[args['target']['tabId']]
                 cdp = await context.new_cdp_session(tab['page'])
@@ -157,11 +164,12 @@ async def main():
             raise RuntimeError('Unknown fixture method')
 
         await page.expose_binding('__fixture', api_call)
-        await page.add_style_tag(content=(EXT / 'style.css').read_text())
+        await page.add_style_tag(content=(EXT / 'style.css').read_text(encoding='utf-8'))
         await page.evaluate(MODULE_LOADER, module_sources(EXT))
         await page.evaluate(CONTROLLER_FIXTURE)
         await page.evaluate("() => fixtureImport('connect.mjs')")
         assert await page.locator('#parser-version').inner_text() == manifest_version(EXT)
+        await page.select_option('#test-store', 'ozon')
         await page.locator('#test-query').fill('shirt')
         await page.locator('#test').click()
         await page.wait_for_function("document.querySelector('#test-result').textContent.includes('Fixture shirt')")
@@ -215,7 +223,8 @@ async def main():
         challenge['lamoda'] = False
         tab = next(tab for tab in tabs.values() if 'lamoda' in tab['url'])
         await load(tab['page'], tab['url'])
-        await page.locator('#stores .store').nth(2).get_by_text('Проверка пройдена', exact=True).click()
+        lamoda = page.locator('#stores .store').filter(has=page.get_by_role('checkbox', name='Lamoda', exact=True))
+        await lamoda.get_by_role('button', name='Проверка пройдена', exact=True).click()
         await page.wait_for_function("async()=>(await fixtureStatus()).stores_status.stores.find(s=>s.store==='lamoda').state==='READY'")
         assert (await command(7, 'search_browser_products', {'store': 'lamoda', 'query': 'shirt'}))['isError'] is False
         for width in [1240, 420]:

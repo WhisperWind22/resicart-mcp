@@ -1,4 +1,4 @@
-import {VERSION} from './schema.mjs';
+import {STORES,VERSION} from './schema.mjs';
 /** Implementation scope, never a live readiness or merchant-support claim. */
 export function capabilities(){
  return {version:VERSION,transport:'chrome-extension',runtime:'browser_read_only',
@@ -19,7 +19,7 @@ export function capabilities(){
    address_selection:'Ozon courier building, Lavka saved address or confirmed find_lavka_address choice (may save). Persistent uncertain-operation lock and readback.',
    ozon_fresh:'native supermarket search and per-offer SKU/schema proof; public PDP/photos; search buffer-only cursor; reviews in bounded batches; no verified stock/address',
    lavka_search:'current by default; set_lavka_format or search_grocery_products can select nearby or large. Native radio readback, query echo and format-specific product links; no generic submit'},
-  stores:['ozon','ozon_fresh','wildberries','lamoda','lavka','aliexpress'],
+  stores:Object.keys(STORES),
   unsupported:['filter_application','search_sort','search_pagination','review_sort','review_pagination',
    'address_validation','other_grocery_stores','account_history','cart','checkout','payment'],
   ordinary_catalog_requires_address:false,

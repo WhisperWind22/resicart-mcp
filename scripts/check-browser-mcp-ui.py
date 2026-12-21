@@ -4,6 +4,7 @@ No credentials or real merchant/control-plane requests are used. Fixture host pe
 are pre-granted in a temporary manifest; Chrome's permission dialog is not tested.
 """
 import asyncio
+import base64
 import json
 import os
 from pathlib import Path
@@ -16,15 +17,15 @@ require_playwright()
 
 
 async def main():
-    from playwright.async_api import async_playwright
+    from playwright.async_api import Error, async_playwright, expect
     source = extension_root()
     version = manifest_version(source)
     with tempfile.TemporaryDirectory(prefix='localcart-browser-fixture-') as temp:
         extension = Path(temp) / 'extension'
         shutil.copytree(source, extension)
-        manifest = json.loads((extension / 'manifest.json').read_text())
+        manifest = json.loads((extension / 'manifest.json').read_text(encoding='utf-8'))
         manifest['host_permissions'] += manifest.pop('optional_host_permissions')
-        (extension / 'manifest.json').write_text(json.dumps(manifest))
+        (extension / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
         async with async_playwright() as p:
             options = launch_options(p)
             options['args'] += [f'--disable-extensions-except={extension}', f'--load-extension={extension}']
@@ -34,28 +35,87 @@ async def main():
                 viewport={'width': 1240, 'height': 920})
             replies, requests, queue, unexpected = [], [], [], []
             challenge = {'lamoda': False}
-            async def intercept(route):
-                request = route.request
-                url = request.url
-                requests.append((url, request.headers))
+            disconnect_poll = None
+            disconnected = asyncio.Event()
+            # tabs.create can start navigation before Playwright attaches to the page.
+            # Intercept at browser scope, including the offscreen transport worker.
+            cdp = await context.browser.new_browser_cdp_session()
+
+            async def intercept(event):
+                request = event['request']
+                url = request['url']
+                requests.append((url, request['headers']))
+
+                async def respond(body=None, *, html=False):
+                    response = {'requestId': event['requestId'], 'responseCode': 204 if body is None else 200}
+                    if body is not None:
+                        content = body if html else json.dumps(body)
+                        mime = 'text/html' if html else 'application/json'
+                        response['responseHeaders'] = [{'name': 'Content-Type', 'value': mime + '; charset=utf-8'}]
+                        response['body'] = base64.b64encode(content.encode()).decode()
+                    await cdp.send('Fetch.fulfillRequest', response)
+
                 if url.startswith('https://api.openai.com/v1/tunnels/'):
                     if '/poll?' in url:
                         if queue:
                             cmd = queue.pop(0)
-                            await route.fulfill(json={'commands': [cmd]})
+                            await respond({'commands': [cmd]})
                         else:
-                            await asyncio.sleep(.05)
-                            await route.fulfill(status=204)
+                            if disconnect_poll is not None and not disconnect_poll.done():
+                                disconnect_poll.set_result(asyncio.current_task())
+                                await disconnected.wait()
+                            else:
+                                await asyncio.sleep(.05)
+                            try:
+                                await respond()
+                            except Error as error:
+                                # Stopping the extension can abort an empty poll
+                                # before CDP receives the fixture's 204 response.
+                                if disconnect_poll is None or not error.message.endswith('Invalid InterceptionId.'):
+                                    raise
                     elif url.endswith('/response'):
-                        replies.append(json.loads(request.post_data))
-                        await route.fulfill(json={'status':'ok'})
+                        replies.append(json.loads(request['postData']))
+                        await respond({'status':'ok'})
                     else:
-                        unexpected.append(url);await route.abort()
+                        unexpected.append(url)
+                        await cdp.send('Fetch.failRequest', {'requestId': event['requestId'], 'errorReason': 'BlockedByClient'})
+                    return
+                market_card = '/card/fixture-kettle/1000000001'
+                market_product_url = 'https://market.yandex.ru' + market_card
+                market_offer_url = market_product_url + '?do-waremd5=fixture_0123456789-xYZ'
+                if url == 'https://market.yandex.ru/favicon.ico':
+                    await respond()
+                    return
+                market_search_url = 'https://market.yandex.ru/search?text=kettle'
+                market_redirect = market_search_url + '&rs=eJx-fixture%2C%2C'
+                if url == market_search_url:
+                    await cdp.send('Fetch.fulfillRequest', {
+                        'requestId': event['requestId'], 'responseCode': 302,
+                        'responseHeaders': [{'name': 'Location', 'value': market_redirect}],
+                    })
+                    return
+                if url == market_redirect:
+                    await respond(f'''<div data-auto="searchOrganic"><div data-zone-name="productSnippet">
+                        <a data-auto="snippet-link" href="{market_card}?cpc=fixture"><span data-auto="snippet-title">Fixture kettle</span></a>
+                        <div data-zone-name="price"><div><span data-auto="snippet-price-current">2 100 ₽</span>
+                        <div class="ds-textLine"><span>Пэй</span></div></div>
+                        <span data-auto="snippet-price-old">2 900 ₽</span></div></div></div>''', html=True)
+                    return
+                if url == market_product_url:
+                    await cdp.send('Fetch.fulfillRequest', {
+                        'requestId': event['requestId'], 'responseCode': 302,
+                        'responseHeaders': [{'name': 'Location', 'value': market_offer_url}],
+                    })
+                    return
+                if url == market_offer_url:
+                    await respond('''<main data-auto="product-page"><h1 data-auto="productCardTitle">Fixture kettle</h1>
+                        <div data-auto="main"><div data-zone-name="productSnippet"><div data-zone-name="price">
+                        <span data-auto="snippet-price-current">2 100 ₽</span></div></div></div></main>''', html=True)
                     return
                 store = next((s for s,h in [('ozon','www.ozon.ru'),('wildberries','www.wildberries.ru'),('lamoda','www.lamoda.ru'),('lavka','lavka.yandex.ru')] if url.startswith('https://'+h+'/')), None)
                 if store:
                     if store == 'lamoda' and challenge['lamoda']:
-                        await route.fulfill(content_type='text/html',body='<title>Проверка браузера</title><h1>Подтвердите, что вы человек</h1>');return
+                        await respond('<title>Проверка браузера</title><h1>Подтвердите, что вы человек</h1>', html=True);return
                     product = {'ozon':'/product/fixture-shirt-123/','wildberries':'/catalog/456/detail.aspx','lamoda':'/p/fixture789/shirt/','lavka':'/product/milk123/'}[store]
                     if product in url:
                         data = {'@type':'Product','name':'Fixture shirt','url':url.split('?')[0],'offers':{'price':'1200','priceCurrency':'RUB'}}
@@ -65,13 +125,12 @@ async def main():
                         <input type="hidden" value="fixture-private-token"><p>private account address must not be exported</p>
                         <article class="product-card"><a href="{product}"><span itemprop="name">Fixture shirt</span></a><b class="price">1 200 ₽ с картой</b></article>
                         <article class="product-card" style="display:none"><a href="{product}hidden"><span itemprop="name">HIDDEN SECRET</span></a></article>'''
-                    await route.fulfill(content_type='text/html',body=body);return
-                if url.startswith('chrome-extension://'):
-                    await route.continue_();return
-                if url.startswith('data:'):
-                    await route.continue_();return
-                unexpected.append(url);await route.abort()
-            await context.route('**/*', intercept)
+                    await respond(body, html=True);return
+                unexpected.append(url)
+                await cdp.send('Fetch.failRequest', {'requestId': event['requestId'], 'errorReason': 'BlockedByClient'})
+
+            cdp.on('Fetch.requestPaused', intercept)
+            await cdp.send('Fetch.enable', {'patterns': [{'urlPattern': 'http://*'}, {'urlPattern': 'https://*'}]})
             print('fixture: Chromium started', flush=True)
             workers = context.service_workers
             worker = workers[0] if workers else await context.wait_for_event('serviceworker', timeout=10000)
@@ -85,15 +144,21 @@ async def main():
             assert await page.locator('#parser-version').inner_text() == version
             print('fixture: extension UI loaded',flush=True)
             # Exercise actual chrome.tabs / scripting in the extension's isolated world.
+            await page.select_option('#test-store', 'ozon')
             await page.locator('#test-query').fill('shirt')
             await page.locator('#test').click()
             print('fixture: local read started',flush=True)
-            await page.wait_for_function("document.querySelector('#test-result').textContent.includes('Fixture shirt')",timeout=10000)
+            await expect(page.locator('#test-result')).to_contain_text('Fixture shirt', timeout=10000)
             local_result=json.loads(await page.locator('#test-result').inner_text())
             assert local_result['items'][0]['name']=='Fixture shirt'
             assert local_result['address_verified'] is False
             assert 'private account' not in json.dumps(local_result)
             assert 'HIDDEN' not in json.dumps(local_result)
+            idle_ms = await worker.evaluate("""async () => {
+                const alarm = await chrome.alarms.get('localcartIdleTab:ozon');
+                return alarm.scheduledTime - Date.now();
+            }""")
+            assert 0 < idle_ms <= 60000, idle_ms
             key='fixture-personal-runtime-key-not-real'
             await page.locator('#tunnel-id').fill('tunnel_'+'a'*32)
             await page.locator('#runtime-key').fill(key)
@@ -135,12 +200,12 @@ async def main():
             page = await context.new_page()
             page.on('pageerror',lambda e: errors.append(str(e)))
             await page.goto(settings_url)
-            await page.wait_for_function("document.querySelector('#code').textContent==='CONNECTED'")
+            await expect(page.locator('#code')).to_have_text('CONNECTED')
             assert await page.locator('#parser-version').inner_text() == version
             assert await page.locator('#runtime-key').input_value()==''
             assert await page.locator('#connect').is_disabled()
             await page.locator('#copy-diagnostics').click()
-            await page.wait_for_function("document.querySelector('#diagnostic-output').value.length>0")
+            await expect(page.locator('#diagnostic-output')).not_to_have_value('')
             diagnostic_text=await page.locator('#diagnostic-output').input_value()
             diagnostic=json.loads(diagnostic_text)
             assert diagnostic['version']==version and diagnostic['active'] is True
@@ -160,11 +225,30 @@ async def main():
             challenge['lamoda']=False
             shop=next(p for p in context.pages if p.url.startswith('https://www.lamoda.ru/'))
             await shop.reload()
-            await page.locator('#stores .store').nth(2).get_by_text('Проверка пройдена',exact=True).click()
-            await page.wait_for_function("async()=>(await chrome.runtime.sendMessage({target:'localcart-control',action:'status'})).data.stores_status.stores.find(s=>s.store==='lamoda').state==='READY'")
+            lamoda = page.locator('#stores .store').filter(has=page.get_by_role('checkbox', name='Lamoda', exact=True))
+            await expect(lamoda.locator('.store-state')).to_contain_text('Нужна проверка в магазине')
+            await lamoda.get_by_role('button', name='Проверка пройдена', exact=True).click()
+            await expect(lamoda.locator('.store-state')).to_have_text('Готов к чтению')
+            status = await page.evaluate("chrome.runtime.sendMessage({target:'localcart-control',action:'status'})")
+            assert next(s for s in status['data']['stores_status']['stores'] if s['store']=='lamoda')['state']=='READY'
             queue.append(command(10,'tools/call',{'name':'search_browser_products','arguments':{'store':'lamoda','query':'shirt'}}))
             await wait_replies(10)
             assert replies[9]['resp_json']['result']['isError'] is False
+            await expect(page.get_by_role('checkbox', name='Яндекс Маркет', exact=True)).to_be_checked()
+            queue.append(command(11,'tools/call',{'name':'search_browser_products','arguments':{'store':'yandex_market','query':'kettle','detail':'full'}}))
+            await wait_replies(11)
+            market_search=replies[10]['resp_json']['result']['structuredContent']
+            market_item=market_search['items'][0]
+            assert market_item['name']=='Fixture kettle' and market_item['price_text']=='2 100 ₽ с Яндекс Пэй'
+            assert market_item['url']=='https://market.yandex.ru/card/fixture-kettle/1000000001'
+            assert any(url.endswith('search?text=kettle&rs=eJx-fixture%2C%2C') for url, _ in requests)
+            queue.append(command(12,'tools/call',{'name':'get_browser_product','arguments':{'store':'yandex_market','url':market_item['url'],'detail':'full'}}))
+            await wait_replies(12)
+            market_pdp=replies[11]['resp_json']['result']['structuredContent']
+            assert market_pdp['items'][0]['sku']=='1000000001' and market_pdp['address_verified'] is False
+            assert market_pdp['items'][0]['price_text']=='2 100 ₽'
+            assert market_pdp['items'][0]['url']==market_item['url']
+            assert any(url.endswith('?do-waremd5=fixture_0123456789-xYZ') for url, _ in requests)
             screenshot = os.environ.get('LOCALCART_SCREENSHOTS')
             for width in [1240,420]:
                 await page.set_viewport_size({'width':width,'height':920})
@@ -172,8 +256,14 @@ async def main():
                 if screenshot:
                     out=Path(screenshot);out.mkdir(parents=True,exist_ok=True)
                     await page.screenshot(path=str(out/f'browser-mcp-extension-{width}.png'),full_page=True)
+            # Hold an empty poll across disconnect to exercise cancellation.
+            disconnect_poll = asyncio.get_running_loop().create_future()
+            pending_poll = await asyncio.wait_for(disconnect_poll, timeout=5)
             await page.locator('#disconnect').click()
-            await page.wait_for_function("!document.querySelector('#connect').disabled && document.querySelector('#code').textContent==='STOPPED'")
+            await expect(page.locator('#code')).to_have_text('STOPPED')
+            disconnected.set()
+            await asyncio.wait_for(pending_poll, timeout=5)
+            await expect(page.locator('#connect')).to_be_enabled()
             assert await page.locator('#runtime-key').input_value()==''
             status=await page.evaluate("chrome.runtime.sendMessage({target:'localcart-control',action:'status'})")
             assert status['ok'] is True and status['data']['active'] is False
@@ -181,15 +271,16 @@ async def main():
             page=await context.new_page()
             page.on('pageerror',lambda e: errors.append(str(e)))
             await page.goto(settings_url)
-            await page.wait_for_function("document.querySelector('#code').textContent==='STOPPED'")
+            await expect(page.locator('#code')).to_have_text('STOPPED')
             assert await page.locator('#connect').is_enabled()
             assert await page.locator('#runtime-key').input_value()==''
             assert not errors, errors
             assert not unexpected, unexpected
+            await cdp.detach()
             await context.close()
             print(json.dumps({'chromium_fixture_smoke':'passed','tunnel_commands':len(replies),
                 'live_requests':0,'real_extension':True,'permission_dialog_tested':False,
-                'checks':['real_DOM','isolated_world','current_runtime_IPC','local_read','initialize','tools_list','echo','Ozon_search_and_product','WB_search','settings_close_and_reopen','diagnostics','challenge_pause','manual_resume','key_isolation','disconnect_and_reopen','responsive_layout']},ensure_ascii=False))
+                'checks':['real_DOM','isolated_world','current_runtime_IPC','local_read','initialize','tools_list','echo','Ozon_search_and_product','WB_search','Yandex_Market_search_and_product','settings_close_and_reopen','diagnostics','challenge_pause','manual_resume','key_isolation','disconnect_and_reopen','responsive_layout']},ensure_ascii=False))
 
 if __name__ == '__main__':
     asyncio.run(main())

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {BrowserAdapter,validatePageResult} from '../extensions/resicart-browser-mcp/adapter.mjs';
+import {BrowserAdapter,expireIdleTab,validatePageResult} from '../extensions/resicart-browser-mcp/adapter.mjs';
 import {searchURL,productURL,storeURL,samePageURL,catalogURL} from '../extensions/resicart-browser-mcp/schema.mjs';
 const result=url=>({page_url:url,items:[{url:'https://www.ozon.ru/product/fixture-123/',name:'Fixture shirt',price_text:'1 000 ₽ с картой',image_url:null}],complete:false,address_verified:false});
 function fixture({pageResult,permission=true}={}){
@@ -12,6 +12,53 @@ function fixture({pageResult,permission=true}={}){
   scripting:{executeScript:async args=>{calls.push(['script',args]);return [{frameId:0,result:pageResult??result(tabs.get(args.target.tabId).url)}];}}};
  return {api,tabs,calls};
 }
+function idleFixture(t,options){
+ t.mock.timers.enable({apis:['Date'],now:100000});
+ const f=fixture(options),saved={},alarms=new Map();
+ f.api.storage={session:{
+  get:async keys=>Object.fromEntries([].concat(keys).map(k=>[k,saved[k]])),
+  set:async values=>Object.assign(saved,values),
+  remove:async keys=>{for(const k of [].concat(keys))delete saved[k];}
+ }};
+ f.api.alarms={create:async(name,{when})=>alarms.set(name,when)};
+ const a=new BrowserAdapter(f.api,['ozon']);
+ const search=()=>a.execute('search_browser_products',{store:'ozon',query:'shirt'});
+ const fire=(current=()=>a)=>expireIdleTab(f.api,{name:[...alarms.keys()][0]},current);
+ return {...f,a,alarms,search,fire};
+}
+test('minute starts after completion; a running follow-up survives the previous alarm',async t=>{
+ const f=idleFixture(t);await f.search();
+ assert.deepEqual([...f.alarms.values()],[160000]);
+ t.mock.timers.tick(59000);
+ const script=f.api.scripting.executeScript;
+ f.api.scripting.executeScript=async args=>{
+  t.mock.timers.tick(2000);await f.fire();return script(args);
+ };
+ await f.search();assert.equal(f.tabs.size,1);
+ assert.deepEqual([...f.alarms.values()],[221000]);
+ t.mock.timers.tick(59999);await f.fire();assert.equal(f.tabs.size,1);
+ t.mock.timers.tick(1);await f.fire();assert.equal(f.tabs.size,0);
+ assert.equal((await f.a.status()).stores[0].state,'READ');
+});
+test('alarm after worker restart closes only the automatic tab, including after failure',async t=>{
+ const f=idleFixture(t,{pageResult:{error:'BROWSER_REQUEST_FAILED'}});
+ f.tabs.set(1,{id:1,incognito:false,url:searchURL('ozon','shirt')});
+ await assert.rejects(f.search(),/BROWSER_REQUEST_FAILED/);
+ t.mock.timers.tick(60000);await f.fire(()=>null);
+ assert.deepEqual([...f.tabs.keys()],[1]);
+});
+for(const mode of ['pin','navigate','open'])test(`idle cleanup preserves a tab after ${mode}`,async t=>{
+ const f=idleFixture(t);await f.search();
+ if(mode==='pin')f.tabs.get(100).pinned=true;
+ if(mode==='navigate')f.tabs.get(100).url='https://www.ozon.ru/my/orderlist';
+ if(mode==='open')await f.a.open('ozon');
+ t.mock.timers.tick(60000);await f.fire();assert.ok(f.tabs.has(100));
+});
+test('challenge pauses cleanup until explicit resume',async t=>{
+ const f=idleFixture(t,{pageResult:{error:'CHALLENGE_REQUIRED'}});
+ await assert.rejects(f.search(),/CHALLENGE_REQUIRED/);assert.equal(f.alarms.size,0);
+ await f.a.resume('ozon');t.mock.timers.tick(60000);await f.fire();assert.equal(f.tabs.size,0);
+});
 test('search URLs fixed; query cannot inject destination',()=>{
  const u=new URL(searchURL('ozon','a&redirect=https://evil.test'));assert.equal(u.hostname,'www.ozon.ru');assert.equal(u.searchParams.get('text'),'a&redirect=https://evil.test');
  assert.throws(()=>searchURL('lavka','milk'),/SEARCH_UI_REQUIRED/);
@@ -426,6 +473,27 @@ test('AliExpress navigation shape diagnoses fixed fields without emitting names 
  }
 });
 
+test('own navigation waits through a missing Chrome URL without reading an unverified page',async()=>{
+ for(const outcome of ['commit','foreign','timeout','incognito','complete']){
+  const f=fixture(),create=f.api.tabs.create;let now=0;
+  f.api.tabs.create=async options=>{
+   const tab=await create(options);
+   return Object.assign(tab,{url:undefined,status:outcome==='complete'?'complete':'loading',incognito:outcome==='incognito'});
+  };
+  const a=new BrowserAdapter(f.api,['ozon'],{clock:()=>now,sleep:async ms=>{
+   assert.equal(f.calls.some(([name])=>name==='script'),false);
+   now+=ms;
+   if(outcome!=='timeout')Object.assign(f.tabs.get(100),{status:'complete',url:outcome==='commit'?searchURL('ozon','shirt'):'https://example.org/'});
+  }});
+  const request=a.execute('search_browser_products',{store:'ozon',query:'shirt'});
+  if(outcome==='commit')assert.equal((await request).items[0].name,'Fixture shirt');
+  else{
+   await assert.rejects(request,outcome==='timeout'?/BROWSER_TIMEOUT/:/WRONG_PAGE/);
+   assert.equal(f.calls.some(([name])=>name==='script'),false);
+   if(outcome==='incognito'||outcome==='complete')assert.equal(now,0);
+  }
+ }
+});
 test('AliExpress diagnostics tolerate a pending tab without a committed URL',async()=>{
  const f=fixture(),create=f.api.tabs.create;let waits=0;
  f.api.tabs.create=async o=>{const tab=await create(o);tab.url=undefined;tab.status='loading';tab.pendingUrl=o.url;return tab;};

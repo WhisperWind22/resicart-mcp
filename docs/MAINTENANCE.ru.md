@@ -35,7 +35,16 @@ bash scripts/check-browser.sh
 .venv/bin/python scripts/package-browser-mcp.py --output dist/browser-mcp
 ```
 
-`check-browser.sh` запускает все пять `check-browser-*.py`. Можно задать
+На Windows тот же набор запускается из PowerShell напрямую:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-server-refresh.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe scripts/check-browser.py
+```
+
+`check-browser.py` запускает все пять проверок из каталога проекта. Обёртка
+`check-browser.sh` по умолчанию выбирает `.venv/bin/python`. Можно задать
 `LOCALCART_PYTHON`, абсолютный `LOCALCART_TEST_CHROMIUM` и абсолютный
 `LOCALCART_EXTENSION_ROOT` (по умолчанию расширение в checkout). Последний нужен,
 чтобы проверить распакованный ZIP тем же набором. Без явного пути Chromium
@@ -81,6 +90,30 @@ issues, releases и внешние artifacts не входят в такую п�
 разберите происхождение находки. Для синтетических тестовых значений допустимо
 только узкое исключение; для реального секрета нужен отзыв у провайдера.
 Не прикладывайте сырые scan reports к issue.
+
+## Контракты для изменений
+
+- `ozon-mcp-http` — stdio MCP в Podman, HTTP относится к исходящим запросам.
+  Не превращайте его в публичный сервер. Health/UI `ozon-tunnel` остаются на
+  loopback; у `ozon-cloud-bridge` нет своей авторизации, нужен защищённый ingress.
+- В Browser MCP штатный вариант — runtime key без дополнительного шифрования
+  в `chrome.storage.local` (`TRUSTED_CONTEXTS`, без Sync). Системный vault
+  необязателен. Не вводите обязательные Native Messaging, Keychain/Credential
+  Manager или пароли без прямого запроса. Ключ принадлежит туннелю, не странице,
+  магазину, дочернему MCP, Podman или парсеру. Не выводите его в статус и логи.
+- Согласия для каталога и аккаунта разделены. Общий импорт, новый магазин и
+  расписание требуют выбора пользователя. Chrome-таймер — opt-in, 30 минут
+  независимо от старых имён `hourly`. Сохраняйте поколения состояния, opt-out,
+  последовательную очередь и ограниченные повторы. Не снимайте `pending`,
+  cooldown и не меняйте срок снимка для обхода проверок.
+- `configured`, `imported`, успешный probe, наличие каталога и подтверждение
+  доставки — разные факты. Не считайте тестовые данные живой интеграцией.
+  Ответ магазина не может задавать произвольный маршрут HTTP или SSH.
+- Не ослабляйте TLS, проверки размера, владельца, прав и типа файлов, assertions
+  или тесты. Не подменяйте MCP SDK ради зелёного прогона. Не исключайте целые
+  каталоги тестов и fixtures из Gitleaks. Исключения допустимы только для точных
+  синтетических значений с объяснением. Подозрительный ключ не проверяйте
+  запросом: сообщите тип, файл и порядок отзыва без значения.
 
 ## Карта кода
 
@@ -157,8 +190,10 @@ worker: перезагрузите существующее расширение
 helper и хост MCP. Они могут находиться на одной машине или на разных.
 Push в GitHub сам по себе их не обновляет.
 
-1. Проверьте `git status --short`. Получите актуальный `main` обычным
-   `git pull --ff-only origin main`, сохранив локальные изменения.
+1. Проверьте `git status -sb`. Для обновления установки из основной ветки
+   переключитесь на чистую локальную `main` и выполните `git pull --ff-only origin main`.
+   Не выполняйте эту команду из ветки задачи. Для разработки и форков см.
+   [CONTRIBUTING.md](../CONTRIBUTING.md).
 2. На Python-хостах обновите установленный пакет:
    `.venv/bin/python -m pip install -c constraints-dev.txt -e '.[vision]'`.
    Для разработки используйте `.[dev,vision]` и выполните `bash scripts/check.sh`.

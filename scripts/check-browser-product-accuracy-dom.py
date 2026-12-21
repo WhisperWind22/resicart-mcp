@@ -11,6 +11,8 @@ from playwright.sync_api import sync_playwright
 EXT = extension_root()
 PRODUCT = 'https://www.ozon.ru/product/fixture-shirt-123/'
 SEARCH = 'https://www.ozon.ru/search/?text=shirt'
+MARKET_PRODUCT = 'https://market.yandex.ru/card/fixture-lamp/103600000001'
+MARKET_SEARCH = 'https://market.yandex.ru/search?text=lamp'
 
 
 class ProductAccuracyDOMTests(unittest.TestCase):
@@ -18,7 +20,7 @@ class ProductAccuracyDOMTests(unittest.TestCase):
     def setUpClass(cls):
         cls.pw = sync_playwright().start()
         cls.browser = cls.pw.chromium.launch(**launch_options(cls.pw))
-        cls.reader = (EXT / 'page-reader.mjs').read_text().replace(
+        cls.reader = (EXT / 'page-reader.mjs').read_text(encoding='utf-8').replace(
             'export function readPage', 'function readPage', 1,
         )
 
@@ -27,7 +29,7 @@ class ProductAccuracyDOMTests(unittest.TestCase):
         cls.browser.close()
         cls.pw.stop()
 
-    def observe(self, html, kind='product'):
+    def observe(self, html, kind='product', store='ozon'):
         context = self.browser.new_context(service_workers='block')
         context.route('**/*', lambda route: route.abort())
         try:
@@ -35,9 +37,10 @@ class ProductAccuracyDOMTests(unittest.TestCase):
             page.route('**/*', lambda route: route.abort())
             page.set_content('<html><body>' + html + '</body></html>')
             before = page.content()
+            product, search = (MARKET_PRODUCT, MARKET_SEARCH) if store == 'yandex_market' else (PRODUCT, SEARCH)
             result = page.evaluate(
                 '(args)=>{const location={href:args.expectedURL};' + self.reader + ';return readPage(args)}',
-                dict(store='ozon', kind=kind, limit=10, expectedURL=PRODUCT if kind == 'product' else SEARCH),
+                dict(store=store, kind=kind, limit=10, expectedURL=product if kind == 'product' else search),
             )
             self.assertEqual(page.content(), before)
             return result
@@ -92,6 +95,46 @@ class ProductAccuracyDOMTests(unittest.TestCase):
                 data = {'@type': 'Product', 'url': PRODUCT, 'name': 'Fixture shirt', **fields}
                 result = self.observe('<h1>Fixture shirt</h1><script type="application/ld+json">' + json.dumps(data) + '</script>')
                 self.assertIsNone(result['items'][0]['price_text'])
+
+    def test_market_deep_catalog_uses_current_amount_and_its_pay_badge(self):
+        html = f'''<div data-auto="searchOrganic"><article data-zone-name="productSnippet">
+          <a data-auto="snippet-link" href="{MARKET_PRODUCT}"><span data-auto="snippet-title">Fixture lamp</span></a>
+          <div data-auto="snippet-price" data-zone-name="price">
+            <span class="ds-visuallyHidden">Цена с картой Яндекс Пэй 999 ₽ вместо </span>
+            <div><span data-auto="snippet-price-current" aria-hidden="true"><span>1&#8239;210</span><span>&#8239;₽</span></span>
+              <div class="ds-textLine"><span>Пэй</span></div></div>
+            <span data-auto="snippet-price-old">2 144 ₽</span><span>−44%</span>
+          </div></article></div>'''
+        result = self.observe('<div>' * 44 + html + '</div>' * 44, kind='catalog', store='yandex_market')
+        self.assertEqual(result['items'][0]['price_text'], '1 210 ₽ с Яндекс Пэй')
+
+    def test_market_pdp_ignores_old_price_percent_and_unrelated_pay_badge(self):
+        for pay in (True, False):
+            with self.subTest(pay=pay):
+                content = '<div class="ds-textLine"><span>Пэй</span></div>'
+                badge = content if pay else ''
+                other_badge = content if not pay else ''
+                html = f'''<main data-auto="product-page"><h1 data-auto="productCardTitle">Fixture lamp</h1>
+                  <div data-auto="main"><div data-zone-name="productSnippet"><div data-zone-name="price">
+                    <div><button><span data-auto="snippet-price-current">1 210 ₽</span></button>{badge}</div>
+                    <div><span data-auto="snippet-price-old">2 144 ₽</span><span>−44%</span>{other_badge}</div>
+                  </div></div></div></main>'''
+                result = self.observe(html, store='yandex_market')
+                self.assertEqual(result['items'][0]['price_text'], '1 210 ₽' + (' с Яндекс Пэй' if pay else ''))
+                self.assertFalse(result['items'][0]['price_verified'])
+
+    def test_market_refuses_multiple_visible_or_hidden_prices(self):
+        for prices in [
+            '<span data-auto="snippet-price-current">1 210 ₽</span><span data-auto="snippet-price-current">1 199 ₽</span>',
+            '<span data-auto="snippet-price-current" hidden>1 210 ₽</span><span data-auto="snippet-price-old">1 199 ₽</span>',
+            '<del><span data-auto="snippet-price-current">1 210 ₽</span></del>',
+        ]:
+            with self.subTest(prices=prices):
+                html = f'''<main data-auto="product-page"><h1 data-auto="productCardTitle">Fixture lamp</h1>
+                  <div data-auto="main"><div data-zone-name="productSnippet"><div data-zone-name="price">
+                    {prices}
+                  </div></div></div></main>'''
+                self.assertIsNone(self.observe(html, store='yandex_market')['items'][0]['price_text'])
 
 
 if __name__ == '__main__':

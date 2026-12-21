@@ -1,11 +1,12 @@
 /** Fixed operations only. This module never receives a tunnel credential. */
-export const VERSION='0.4.38';
+export const VERSION='0.4.41';
 export const STORES=Object.freeze({
  ozon_fresh:{title:'Ozon Fresh',hosts:['www.ozon.ru','ozon.ru'],root:'https://www.ozon.ru/category/supermarket-25000/?miniapp=supermarket',search:'/category/supermarket-25000/?miniapp=supermarket',query:'text',product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},
  ozon:{title:'Ozon',hosts:['www.ozon.ru','ozon.ru'],root:'https://www.ozon.ru/',search:'/search/',query:'text',product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},
  wildberries:{title:'Wildberries',hosts:['www.wildberries.ru','wildberries.ru'],root:'https://www.wildberries.ru/',search:'/catalog/0/search.aspx',query:'search',product:/^\/catalog\/\d+\/detail\.aspx$/},
  lamoda:{title:'Lamoda',hosts:['www.lamoda.ru','lamoda.ru'],root:'https://www.lamoda.ru/',search:'/catalogsearch/result/',query:'q',product:/^\/p\/[a-zA-Z0-9_-]+\/[^?#]*$/},
  lavka:{title:'Яндекс Лавка',hosts:['lavka.yandex.ru'],root:'https://lavka.yandex.ru/',search:null,product:/^\/(?:(?:supermarket\/)?good|product|products|item|goods)\/[a-zA-Z0-9_-]+\/?$/},
+ yandex_market:{title:'Яндекс Маркет',hosts:['market.yandex.ru'],root:'https://market.yandex.ru/',search:'/search',query:'text',product:/^\/(?:card\/|product--)[a-z0-9-]+\/[1-9][0-9]{0,19}\/?$/},
  aliexpress:{title:'AliExpress RU',hosts:['aliexpress.ru','www.aliexpress.ru'],root:'https://aliexpress.ru/',search:'/wholesale',query:'SearchText',product:/^\/item\/(?:[01]_)?[1-9][0-9]{8,19}\.html$/}
 });
 export const CODES=new Set(['STORE_NOT_CONNECTED','STORE_PERMISSION_REQUIRED','INVALID_ARGUMENTS','SEARCH_UI_REQUIRED','CATALOG_NOT_READY','CHALLENGE_REQUIRED','LOGIN_REQUIRED','PAGE_CHANGED','TAB_CLOSED','BROWSER_TIMEOUT','BROWSER_REQUEST_FAILED','WRONG_PAGE','TUNNEL_AUTH_REQUIRED','TUNNEL_NETWORK_ERROR','TUNNEL_PROTOCOL_ERROR','TUNNEL_RATE_LIMITED','TUNNEL_REPLY_UNCONFIRMED','TUNNEL_DUPLICATE_CONFLICT','STOPPED','IMAGE_NOT_AVAILABLE','IMAGE_TYPE_UNSUPPORTED','IMAGE_TOO_LARGE','IMAGE_PERMISSION_REQUIRED','PRODUCT_REFERENCE_EXPIRED','REVIEWS_NOT_OBSERVED','FILTERS_NOT_OBSERVED','DELIVERY_NOT_OBSERVED','SEARCH_QUERY_UNVERIFIED']);
@@ -30,7 +31,7 @@ export function storeURL(id,value){
 }
 export function productURL(id,value){
  if(!storeURL(id,value))fail('INVALID_ARGUMENTS');const u=new URL(value),s=store(id);
- if(!s.product.test(decodeURI(u.pathname)))fail('INVALID_ARGUMENTS');
+ if(!s.product.test(id==='yandex_market'?u.pathname:decodeURI(u.pathname)))fail('INVALID_ARGUMENTS');
  if(id==='aliexpress'){u.hostname='aliexpress.ru';u.pathname=u.pathname.replace(/^\/item\/[01]_/, '/item/');}
  u.search=id==='ozon_fresh'?'?miniapp=supermarket':'';return u.href;
 }
@@ -39,6 +40,10 @@ export function productIdentity(id,value){
  const u=new URL(productURL(id,value));
  const patterns={ozon_fresh:/([0-9]+)\/?$/,ozon:/([0-9]+)\/?$/,wildberries:/\/catalog\/([0-9]+)\/detail\.aspx$/,lamoda:/^\/p\/([^/]+)\//,aliexpress:/\/item\/([0-9]+)\.html$/};
  if(id==='lavka')return u.pathname.replace(/\/$/,''); // Keep nearby/large routes distinct.
+ if(id==='yandex_market'){
+  const number=u.pathname.match(/([0-9]+)\/?$/)[1];
+  return u.pathname.startsWith('/card/')?number:'model-'+number;
+ }
  const match=u.pathname.match(patterns[id]);if(!match)fail('INVALID_ARGUMENTS');return match[1].toLowerCase();
 }
 export function sameProductURL(id,a,b){
@@ -64,7 +69,7 @@ export function searchURL(id,query){
  const u=new URL(s.search,s.root);u.searchParams.set(s.query,query);return u.href;
 }
 // Only observed query-preserving canonical search redirects are equivalent:
-// Ozon's predicted category, AliExpress first-page metadata and Lamoda markers.
+// Ozon's predicted category, Market's rs, AliExpress and Lamoda markers.
 // A changed query, filter, duplicate parameter or other route is not it.
 export function samePageURL(id,expected,actual){
  if(id==='ozon_fresh'){
@@ -90,6 +95,14 @@ export function samePageURL(id,expected,actual){
  }
  // Only bare canonical product routes can use an unchanged SKU identity.
  if(storeURL(id,expected)&&storeURL(id,actual)&&!new URL(expected).search&&!new URL(actual).search&&sameProductURL(id,expected,actual))return true;
+ if(id==='yandex_market'&&storeURL(id,expected)&&storeURL(id,actual)){
+  const a=new URL(expected),b=new URL(actual),query=a.searchParams.get('text'),rs=b.searchParams.get('rs');
+  // A bare card can select its default offer without changing the Market SKU.
+  if(!a.search&&a.pathname.startsWith('/card/')&&b.searchParams.size===1&&
+   /^[A-Za-z0-9_-]{22}$/.test(b.searchParams.get('do-waremd5')??'')&&sameProductURL(id,expected,actual))return true;
+  return a.pathname==='/search'&&b.pathname===a.pathname&&a.searchParams.size===1&&text(query)&&
+   b.searchParams.size===2&&b.searchParams.get('text')===query&&text(rs,4096)&&!/\s/u.test(rs);
+ }
  // Ozon adds this observed share marker after opening a canonical PDP.
  // No variant/seller/filter parameters are equivalent to the original page.
  if(id==='ozon'&&storeURL(id,expected)&&storeURL(id,actual)){
@@ -146,7 +159,9 @@ export function samePageURL(id,expected,actual){
   a.searchParams.get('q')===b.searchParams.get('q');
 }
 export function challengeURL(id,value){
- return id==='lamoda'&&storeURL(id,value)&&/^\/xpvnsulc\/?$/.test(new URL(value).pathname);
+ if(id!=='lamoda'&&id!=='yandex_market'||!storeURL(id,value))return false;
+ const path=new URL(value).pathname;
+ return id==='lamoda'?/^\/xpvnsulc\/?$/.test(path):/^\/(?:showcaptcha|checkcaptcha)\/?$/.test(path);
 }
 export function permissions(ids){return {origins:ids.flatMap(id=>store(id).hosts.map(h=>'https://'+h+'/*'))};}
 export function selected(ids){
@@ -156,6 +171,8 @@ export function selected(ids){
 
 export function catalogURL(id,value){
  if(!storeURL(id,value))return false;const u=new URL(value),p=u.pathname;
+ if(id==='yandex_market')return p==='/'||/^\/category\/[a-z0-9-]+\/?$/.test(p)||
+  /^\/search\/?$/.test(p)&&u.searchParams.getAll('text').length===1&&text(u.searchParams.get('text'));
  if(id==='ozon_fresh'){
   const nativeCategory=/^\/category\/(?:supermarket-[a-z0-9-]*[0-9]|hleb-94622000|frukty-i-yagody-92012000)\/$/.test(p);
   const predictedCategory=nativeCategory&&u.searchParams.get('category_was_predicted')==='true';

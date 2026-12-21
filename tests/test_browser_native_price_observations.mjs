@@ -4,7 +4,8 @@ import {validatePageResult} from '../extensions/resicart-browser-mcp/adapter.mjs
 
 const products={
  ozon:'https://www.ozon.ru/product/fixture-123/',
- wildberries:'https://www.wildberries.ru/catalog/123/detail.aspx'
+ wildberries:'https://www.wildberries.ru/catalog/123/detail.aspx',
+ yandex_market:'https://market.yandex.ru/card/fixture-123/123'
 };
 function observedProduct(store,candidates,fields={}){
  const url=products[store];
@@ -31,6 +32,13 @@ test('Ozon card conditions and a different JSON-LD amount remain distinct observ
 test('WB wallet wording is kept with its amount',()=>{
  assert.deepEqual(observedProduct('wildberries',[visible('709 ₽ с WB\u00a0Кошельком')]).prices,[
   {amount:709,currency:'RUB',kind:'wallet',condition_text:'с WB\u00a0Кошельком',unit:null,source:'visible_dom'}
+ ]);
+});
+
+test('Market Yandex Pay amount remains conditional',()=>{
+ assert.deepEqual(observedProduct('yandex_market',[visible('1 210 ₽ с Яндекс Пэй'),visible('2 144 ₽')]).prices,[
+  {amount:1210,currency:'RUB',kind:'wallet',condition_text:'с Яндекс Пэй',unit:null,source:'visible_dom'},
+  {amount:2144,currency:'RUB',kind:'unknown',condition_text:null,unit:null,source:'visible_dom'}
  ]);
 });
 

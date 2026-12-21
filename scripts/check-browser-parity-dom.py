@@ -16,7 +16,7 @@ class DOMTests(unittest.TestCase):
     def setUpClass(cls):
         cls.pw = sync_playwright().start()
         cls.browser = cls.pw.chromium.launch(**launch_options(cls.pw))
-        cls.reader = (EXT/'page-reader.mjs').read_text().replace('export function readPage', 'function readPage', 1)
+        cls.reader = (EXT/'page-reader.mjs').read_text(encoding='utf-8').replace('export function readPage', 'function readPage', 1)
     @classmethod
     def tearDownClass(cls):
         cls.browser.close(); cls.pw.stop()
@@ -49,7 +49,7 @@ class DOMTests(unittest.TestCase):
             data=results()
             self.assertEqual([item['url'] for item in data['items']],[url])
             self.assertEqual(data['catalog_signature'],url)
-            setter=(EXT/'lavka-search.mjs').read_text().replace('export function','function',1)
+            setter=(EXT/'lavka-search.mjs').read_text(encoding='utf-8').replace('export function','function',1)
             old=page.evaluate('(url)=>{const location={href:url};'+setter+';return setLavkaQuery({expectedURL:url,query:"coffee"})}',base)
             self.assertEqual(old['before_signature'],url)
     def test_lavka_switch_only_uses_the_unique_native_header_radio(self):
@@ -140,7 +140,7 @@ class DOMTests(unittest.TestCase):
     def lavka_query(self,html,query='milk'):
         context=self.browser.new_context(service_workers='block');context.route('**/*',lambda route:route.abort());page=context.new_page()
         page.route('**/*',lambda route:route.abort());page.set_content(html)
-        source=(EXT/'lavka-search.mjs').read_text().replace('export function setLavkaQuery','function setLavkaQuery',1)
+        source=(EXT/'lavka-search.mjs').read_text(encoding='utf-8').replace('export function setLavkaQuery','function setLavkaQuery',1)
         try:
             return page.evaluate('(args)=>{const location={href:args.expectedURL};'+source+";let submitted=false,events=0;document.querySelector('form')?.addEventListener('submit',e=>{e.preventDefault();submitted=true});document.querySelector('input')?.addEventListener('input',()=>events++);const result=setLavkaQuery(args);return {result,submitted,events,value:document.querySelector('input')?.value};}",dict(expectedURL='https://lavka.yandex.ru/search',query=query))
         finally: context.close()
