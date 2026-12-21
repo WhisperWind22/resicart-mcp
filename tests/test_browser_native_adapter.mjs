@@ -473,6 +473,27 @@ test('AliExpress navigation shape diagnoses fixed fields without emitting names 
  }
 });
 
+test('own navigation waits through a missing Chrome URL without reading an unverified page',async()=>{
+ for(const outcome of ['commit','foreign','timeout','incognito','complete']){
+  const f=fixture(),create=f.api.tabs.create;let now=0;
+  f.api.tabs.create=async options=>{
+   const tab=await create(options);
+   return Object.assign(tab,{url:undefined,status:outcome==='complete'?'complete':'loading',incognito:outcome==='incognito'});
+  };
+  const a=new BrowserAdapter(f.api,['ozon'],{clock:()=>now,sleep:async ms=>{
+   assert.equal(f.calls.some(([name])=>name==='script'),false);
+   now+=ms;
+   if(outcome!=='timeout')Object.assign(f.tabs.get(100),{status:'complete',url:outcome==='commit'?searchURL('ozon','shirt'):'https://example.org/'});
+  }});
+  const request=a.execute('search_browser_products',{store:'ozon',query:'shirt'});
+  if(outcome==='commit')assert.equal((await request).items[0].name,'Fixture shirt');
+  else{
+   await assert.rejects(request,outcome==='timeout'?/BROWSER_TIMEOUT/:/WRONG_PAGE/);
+   assert.equal(f.calls.some(([name])=>name==='script'),false);
+   if(outcome==='incognito'||outcome==='complete')assert.equal(now,0);
+  }
+ }
+});
 test('AliExpress diagnostics tolerate a pending tab without a committed URL',async()=>{
  const f=fixture(),create=f.api.tabs.create;let waits=0;
  f.api.tabs.create=async o=>{const tab=await create(o);tab.url=undefined;tab.status='loading';tab.pendingUrl=o.url;return tab;};

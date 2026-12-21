@@ -2,10 +2,10 @@
 import {fail} from './schema.mjs';
 export const MAX_IMAGE_BYTES=1024*1024;
 const HOST={ozon_fresh:/^ir(?:-[0-9]+)?\.ozone\.ru$/,ozon:/^ir(?:-[0-9]+)?\.ozone\.ru$/,wildberries:/^(?:basket-\d{2,3}\.wbbasket|[a-z]{3}-basket-cdn-\d{2,3}\.geobasket)\.ru$/,
- lamoda:/^[a-z0-9-]+\.lmcdn\.ru$/,lavka:/^avatars\.mds\.yandex\.net$/,
+ lamoda:/^[a-z0-9-]+\.lmcdn\.ru$/,lavka:/^avatars\.mds\.yandex\.net$/,yandex_market:/^avatars\.mds\.yandex\.net$/,
  aliexpress:/^(?:[a-z0-9-]+\.)?(?:alicdn\.com|aliexpress-media\.com)$/};
 export const IMAGE_ORIGINS=Object.freeze({ozon_fresh:['https://*.ozone.ru/*'],ozon:['https://*.ozone.ru/*'],wildberries:['https://*.wbbasket.ru/*'],
- lamoda:['https://*.lmcdn.ru/*'],lavka:['https://avatars.mds.yandex.net/*'],
+ lamoda:['https://*.lmcdn.ru/*'],lavka:['https://avatars.mds.yandex.net/*'],yandex_market:['https://avatars.mds.yandex.net/*'],
  aliexpress:['https://*.alicdn.com/*','https://alicdn.com/*','https://*.aliexpress-media.com/*','https://aliexpress-media.com/*']});
 export function imagePermissions(ids,regional=false){
  const origins=new Set(ids.flatMap(id=>IMAGE_ORIGINS[id]??[]));

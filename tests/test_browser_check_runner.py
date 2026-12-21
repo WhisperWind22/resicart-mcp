@@ -10,12 +10,13 @@ import shutil
 import subprocess
 import sys
 from types import SimpleNamespace
+import venv
 
 import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNNER = ROOT / "scripts/check-browser.sh"
+RUNNER = ROOT / "scripts/check-browser.py"
 HARNESSES = [
     "check-browser-mcp-dom.py",
     "check-browser-mcp-ui.py",
@@ -25,21 +26,25 @@ HARNESSES = [
 ]
 
 
+@pytest.fixture
 def recorder(tmp_path: Path) -> tuple[Path, Path]:
-    python = tmp_path / "selected python"
+    scripts = tmp_path / 'checkout with spaces' / 'scripts'
+    scripts.mkdir(parents=True)
+    runner = scripts / RUNNER.name
+    shutil.copyfile(RUNNER, runner)
     log = tmp_path / "calls.jsonl"
-    python.write_text(
-        f"#!{sys.executable}\n"
-        "import json, os, pathlib, sys\n"
-        "name = pathlib.Path(sys.argv[1]).name\n"
-        "with open(os.environ['FIXTURE_CALLS'], 'a') as out:\n"
-        " out.write(json.dumps({'name': name, 'cwd': os.getcwd(), "
-        "'extension': os.getenv('LOCALCART_EXTENSION_ROOT'), "
-        "'chromium': os.getenv('LOCALCART_TEST_CHROMIUM')}) + '\\n')\n"
-        "sys.exit(37 if name == os.getenv('FIXTURE_FAIL') else 0)\n"
-    )
-    python.chmod(0o700)
-    return python, log
+    for name in HARNESSES:
+        (scripts / name).write_text(
+            "import json, os, pathlib, sys\n"
+            "name = pathlib.Path(__file__).name\n"
+            "with open(os.environ['FIXTURE_CALLS'], 'a', encoding='utf-8') as out:\n"
+            " out.write(json.dumps({'name': name, 'cwd': os.getcwd(), 'python': sys.executable, "
+            "'extension': os.getenv('LOCALCART_EXTENSION_ROOT'), "
+            "'chromium': os.getenv('LOCALCART_TEST_CHROMIUM')}) + '\\n')\n"
+            "sys.exit(37 if name == os.getenv('FIXTURE_FAIL') else 0)\n",
+            encoding='utf-8',
+        )
+    return runner, log
 
 
 def run(runner: Path, tmp_path: Path, python: Path | None, log: Path, **env):
@@ -48,50 +53,52 @@ def run(runner: Path, tmp_path: Path, python: Path | None, log: Path, **env):
     if python is not None:
         environment['LOCALCART_PYTHON'] = str(python)
     return subprocess.run(
-        ['bash', str(runner)], cwd=tmp_path, env=environment,
+        [sys.executable, str(runner)], cwd=tmp_path, env=environment,
         capture_output=True, text=True, timeout=20, check=False,
     )
 
 
-def test_runner_uses_selected_python_and_runs_all_five_from_checkout(tmp_path):
-    python, log = recorder(tmp_path)
-    result = run(RUNNER, tmp_path, python, log,
+def test_runner_uses_selected_python_and_runs_all_five_from_checkout(tmp_path, recorder):
+    runner, log = recorder
+    environment = tmp_path / 'selected python'
+    venv.create(environment, with_pip=False, symlinks=os.name != 'nt')
+    python = environment / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+    result = run(runner, tmp_path, python, log,
                  LOCALCART_EXTENSION_ROOT=str(tmp_path / 'unpacked extension'),
                  LOCALCART_TEST_CHROMIUM=str(tmp_path / 'selected chromium'))
     assert result.returncode == 0, result.stderr
-    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    calls = [json.loads(line) for line in log.read_text(encoding='utf-8').splitlines()]
     assert [call['name'] for call in calls] == HARNESSES
-    assert all(call['cwd'] == str(ROOT) for call in calls)
+    assert all(Path(call['cwd']) == runner.parent.parent for call in calls)
+    assert all(Path(call['python']) == python for call in calls)
     assert all(call['extension'] == str(tmp_path / 'unpacked extension') for call in calls)
     assert all(call['chromium'] == str(tmp_path / 'selected chromium') for call in calls)
 
 
 @pytest.mark.parametrize('failed', HARNESSES)
-def test_runner_preserves_failure_and_does_not_run_later_harnesses(tmp_path, failed):
-    python, log = recorder(tmp_path)
-    result = run(RUNNER, tmp_path, python, log, FIXTURE_FAIL=failed)
+def test_runner_preserves_failure_and_does_not_run_later_harnesses(tmp_path, recorder, failed):
+    runner, log = recorder
+    result = run(runner, tmp_path, None, log, FIXTURE_FAIL=failed)
     assert result.returncode == 37, result.stderr
-    calls = [json.loads(line)['name'] for line in log.read_text().splitlines()]
+    calls = [json.loads(line)['name'] for line in log.read_text(encoding='utf-8').splitlines()]
     assert calls == HARNESSES[:HARNESSES.index(failed) + 1]
     assert 'passed' not in result.stdout.lower()
 
 
-def test_runner_defaults_to_its_own_venv(tmp_path):
-    scripts = tmp_path / 'checkout/scripts'
-    scripts.mkdir(parents=True)
-    shutil.copyfile(RUNNER, scripts / RUNNER.name)
-    python, log = recorder(tmp_path)
-    venv = scripts.parent / '.venv/bin'
-    venv.mkdir(parents=True)
-    (venv / 'python').symlink_to(python)
-    result = run(scripts / RUNNER.name, tmp_path, None, log)
+def test_runner_defaults_to_its_current_interpreter(tmp_path, recorder):
+    runner, log = recorder
+    result = run(runner, tmp_path, None, log)
     assert result.returncode == 0, result.stderr
-    assert len(log.read_text().splitlines()) == len(HARNESSES)
+    calls = [json.loads(line) for line in log.read_text(encoding='utf-8').splitlines()]
+    assert len(calls) == len(HARNESSES)
+    assert all(Path(call['python']) == Path(sys.executable) for call in calls)
 
 
-def test_runner_rejects_missing_python_without_successful_skip(tmp_path):
-    result = run(RUNNER, tmp_path, tmp_path / 'missing-python', tmp_path / 'calls')
+def test_runner_rejects_missing_python_without_successful_skip(tmp_path, recorder):
+    runner, log = recorder
+    result = run(runner, tmp_path, tmp_path / 'missing-python', log)
     assert result.returncode != 0
+    assert not log.exists()
     assert 'LOCALCART_PYTHON' in result.stderr
     assert 'passed' not in result.stdout.lower()
 
@@ -109,7 +116,7 @@ def support(monkeypatch):
 def test_extension_defaults_to_checkout_and_reads_manifest(support):
     extension = support.extension_root()
     assert extension == ROOT / 'extensions/resicart-browser-mcp'
-    assert support.manifest_version(extension) == json.loads((extension / 'manifest.json').read_text())['version']
+    assert support.manifest_version(extension) == json.loads((extension / 'manifest.json').read_text(encoding='utf-8'))['version']
 
 
 def test_extension_override_reads_the_unpacked_artifact(support, tmp_path, monkeypatch):
@@ -163,7 +170,7 @@ def test_missing_optional_playwright_explains_test_dependency(support, monkeypat
 
 def test_dom_fixture_routes_current_connection_ipc_without_a_browser():
     """Catch controller/fixture drift without importing optional Playwright."""
-    tree = ast.parse((ROOT / 'scripts/check-browser-mcp-dom.py').read_text())
+    tree = ast.parse((ROOT / 'scripts/check-browser-mcp-dom.py').read_text(encoding='utf-8'))
     fixture = next(ast.literal_eval(node.value) for node in tree.body
                    if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name)
                    and target.id == 'CONTROLLER_FIXTURE' for target in node.targets))

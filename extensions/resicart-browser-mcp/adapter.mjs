@@ -30,6 +30,7 @@ const wait=(ms,signal)=>new Promise((resolve,reject)=>{
 });
 function imageURL(store,value){
  if(typeof value!=='string'||value.length>2000)return null;
+ if(store==='yandex_market')return publicImageURL(store,value);
  if(store==='wildberries'&&value.includes('.geobasket.ru/'))return publicImageURL(store,value);
  try{const u=new URL(value),suffix={ozon_fresh:['ozone.ru'],ozon:['ozone.ru'],wildberries:['wbbasket.ru','wbstatic.net','wildberries.ru'],lamoda:['lamoda.ru','lamoda.net','lmcdn.ru'],lavka:['yandex.net','yandex.ru'],aliexpress:['alicdn.com','aliexpress-media.com']}[store];
   if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!suffix.some(s=>u.hostname===s||u.hostname.endsWith('.'+s)))return null;
@@ -182,9 +183,12 @@ export class BrowserAdapter{
   const saved=(await this.api.storage?.session?.get(key))?.[key];
   if(Number.isSafeInteger(saved)&&saved>=0){this.tabs.set(id,saved);return saved;}
  }
- async tab(id,{pending=false}={}){const tid=await this.ownedTabId(id);if(tid===undefined)fail('TAB_CLOSED');let tab;try{tab=await this.api.tabs.get(tid);}catch(e){fail(e?.message==='No tab with id: '+tid+'.'?'TAB_CLOSED':'BROWSER_REQUEST_FAILED');}
+ async tab(id,{pending=false,waitForURL=false}={}){const tid=await this.ownedTabId(id);if(tid===undefined)fail('TAB_CLOSED');let tab;try{tab=await this.api.tabs.get(tid);}catch(e){fail(e?.message==='No tab with id: '+tid+'.'?'TAB_CLOSED':'BROWSER_REQUEST_FAILED');}
+  if(tab.incognito!==false)fail('WRONG_PAGE');
   const checkURL=pending&&tab.status==='loading'?(tab.pendingUrl||tab.url):tab.url;
-  if(tab.incognito!==false||!storeURL(id,checkURL))fail('WRONG_PAGE');return tab;}
+  // Between pending and commit Chromium may expose neither URL without "tabs".
+  if(waitForURL&&tab.status==='loading'&&!tab.url&&!tab.pendingUrl)return null;
+  if(!storeURL(id,checkURL))fail('WRONG_PAGE');return tab;}
  async acquireTab(id,url,active=false,signal,manual=false){
   return withTabLock(this.api,id,async()=>{
    const key=idlePrefix+id,session=this.api.storage?.session;
@@ -1066,7 +1070,11 @@ export class BrowserAdapter{
     abort(signal);if(this.closed)fail('STOPPED');await this.permitted(id);
    };
    while(true){
-    abort(signal);if(this.closed)fail('STOPPED');tab=await this.tab(id,{pending:true});
+    abort(signal);if(this.closed)fail('STOPPED');tab=await this.tab(id,{pending:true,waitForURL:navigated});
+    if(!tab){
+     if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');
+     await this.sleep(200,signal);continue;
+    }
     diagnostic.navigation=navigationView(id,target,tab,matchesTarget);
     if(challengeURL(id,tab.url))fail('CHALLENGE_REQUIRED');
     if(tab.pendingUrl&&target&&!matchesTarget(tab.pendingUrl)&&!(matchesTarget(tab.url)&&sameQueryPending(tab.pendingUrl)))fail('PAGE_CHANGED');

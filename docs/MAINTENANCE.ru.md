@@ -35,7 +35,16 @@ bash scripts/check-browser.sh
 .venv/bin/python scripts/package-browser-mcp.py --output dist/browser-mcp
 ```
 
-`check-browser.sh` запускает все пять `check-browser-*.py`. Можно задать
+На Windows тот же набор запускается из PowerShell напрямую:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-server-refresh.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe scripts/check-browser.py
+```
+
+`check-browser.py` запускает все пять проверок из каталога проекта. Обёртка
+`check-browser.sh` по умолчанию выбирает `.venv/bin/python`. Можно задать
 `LOCALCART_PYTHON`, абсолютный `LOCALCART_TEST_CHROMIUM` и абсолютный
 `LOCALCART_EXTENSION_ROOT` (по умолчанию расширение в checkout). Последний нужен,
 чтобы проверить распакованный ZIP тем же набором. Без явного пути Chromium

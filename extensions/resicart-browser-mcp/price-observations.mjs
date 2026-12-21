@@ -26,6 +26,7 @@ function visiblePrice(store,value,condition=''){
  let kind='unknown';
  if(store==='ozon'&&label==='с картой')kind='store_card';
  else if(store==='wildberries'&&label==='с wb кошельком')kind='wallet';
+ else if(store==='yandex_market'&&label==='с яндекс пэй')kind='wallet';
  else if(label==='по промокоду')kind='promo';
  else if(label==='в рассрочку')kind='installment';
  else if(store==='ozon'&&label==='/ шт')kind='unit';

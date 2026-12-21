@@ -7,6 +7,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   wildberries:{hosts:['wildberries.ru','www.wildberries.ru'],product:/^\/catalog\/\d+\/detail\.aspx$/},
   lamoda:{hosts:['lamoda.ru','www.lamoda.ru'],product:/^\/p\/[a-zA-Z0-9_-]+\/[^?#]*$/},
   lavka:{hosts:['lavka.yandex.ru'],product:/^\/(?:(?:supermarket\/)?good|product|products|item|goods)\/[a-zA-Z0-9_-]+\/?$/},
+  yandex_market:{hosts:['market.yandex.ru'],product:/^\/(?:card\/|product--)[a-z0-9-]+\/[1-9][0-9]{0,19}\/?$/},
   aliexpress:{hosts:['aliexpress.ru','www.aliexpress.ru'],product:/^\/item\/(?:[01]_)?[1-9][0-9]{8,19}\.html$/}
  };
  const d=defs[store];if(!d||location.href!==expectedURL)return {error:'PAGE_CHANGED'};
@@ -15,11 +16,13 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
  const visible=e=>!!e&&!!e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&getComputedStyle(e).display!=='none';
  const title=clean(document.title,300),intro=clean(document.body?.innerText,1000);
  if(/captcha|smartcaptcha|challenge/i.test(current.pathname)||store==='lamoda'&&/^\/xpvnsulc\/?$/.test(current.pathname)||
+  store==='yandex_market'&&/^Вы не робот\?$/i.test(title)||
   /подозрительная активность|доступ ограничен|подтвердите,? что вы|проверка браузера|access denied|verify you are human/i.test(title+' '+intro)||
   [...document.querySelectorAll('iframe[src*="captcha"],iframe[src*="challenge"]')].some(visible))return {error:'CHALLENGE_REQUIRED'};
  if(/\/(?:login|signin|auth)(?:\/|$)/i.test(current.pathname)||[...document.querySelectorAll('input[type="password"]')].some(visible))return {error:'LOGIN_REQUIRED'};
- const canonical=value=>{try{const u=new URL(value,location.href);if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!d.hosts.includes(u.hostname)||!d.product.test(decodeURI(u.pathname)))return null;if(store==='aliexpress'){u.hostname='aliexpress.ru';u.pathname=u.pathname.replace(/^\/item\/[01]_/, '/item/');}if(fresh&&(u.searchParams.getAll('miniapp').length!==1||u.searchParams.get('miniapp')!=='supermarket'))return null;u.search=fresh?'?miniapp=supermarket':'';return u.href;}catch{return null;}};
+ const canonical=value=>{try{const u=new URL(value,location.href);if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!d.hosts.includes(u.hostname)||!d.product.test(store==='yandex_market'?u.pathname:decodeURI(u.pathname)))return null;if(store==='aliexpress'){u.hostname='aliexpress.ru';u.pathname=u.pathname.replace(/^\/item\/[01]_/, '/item/');}if(fresh&&(u.searchParams.getAll('miniapp').length!==1||u.searchParams.get('miniapp')!=='supermarket'))return null;u.search=fresh?'?miniapp=supermarket':'';return u.href;}catch{return null;}};
  const photo=value=>{if(typeof value!=='string'||!value.trim())return null;try{const u=new URL(value,location.href);if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||u.href.length>2000)return null;
+  if(store==='yandex_market'){if(u.hostname!=='avatars.mds.yandex.net')return null;u.search='';return u.href;}
   const h=u.hostname;const suffix={ozon:['ozone.ru'],wildberries:['wbbasket.ru','wbstatic.net','wildberries.ru','geobasket.ru'],lamoda:['lamoda.ru','lamoda.net','lmcdn.ru'],lavka:['yandex.net','yandex.ru'],aliexpress:['alicdn.com','aliexpress-media.com']}[store];
   if(store==='wildberries'&&h.endsWith('.geobasket.ru')&&!/^[a-z]{3}-basket-cdn-\d{2,3}\.geobasket\.ru$/.test(h))return null;
   if(!suffix.some(s=>h===s||h.endsWith('.'+s))||store==='aliexpress'&&!/^(?:[a-z0-9-]+\.)?(?:alicdn\.com|aliexpress-media\.com)$/.test(h))return null;u.search='';return u.href;}catch{return null;}};
@@ -27,10 +30,10 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
  const firstVisible=selectors=>{for(const selector of selectors){const el=[...document.querySelectorAll(selector)].find(visible);if(el)return el;}return null;};
  // Keep rendered payment conditions, but never promote a struck/hidden amount.
  // Traverse only the already selected price block, with a fixed DOM budget.
- const readPriceText=(node,max=180,excludedSelector=null)=>{
+ const readPriceText=(node,max=180,excludedSelector=null,ancestorLimit=32)=>{
   if(!node)return '';
   const excluded=el=>{const style=getComputedStyle(el);return !!(excludedSelector&&el.matches?.(excludedSelector))||/^(?:DEL|S|STRIKE)$/.test(el.tagName)||style.display==='none'||style.visibility==='hidden'||/line-through/.test(style.textDecorationLine??'');};
-  let ancestor=node,depth=0;for(;ancestor&&depth<32;ancestor=ancestor.parentElement,depth++)if(excluded(ancestor))return '';
+  let ancestor=node,depth=0;for(;ancestor&&depth<ancestorLimit;ancestor=ancestor.parentElement,depth++)if(excluded(ancestor))return '';
   if(ancestor)return '';
   let budget=200,overflow=false;
   const read=(el,depth)=>{
@@ -47,6 +50,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
  };
  const identity=value=>{const url=canonical(value);if(!url)return null;const p=new URL(url).pathname;
   if(store==='lavka')return p.replace(/\/$/,'');
+  if(store==='yandex_market')return (p.startsWith('/card/')?'':'model-')+p.match(/([0-9]+)\/?$/)[1];
   return p.match(({ozon:/([0-9]+)\/?$/,wildberries:/\/catalog\/([0-9]+)\/detail\.aspx$/,lamoda:/^\/p\/([^/]+)\//,aliexpress:/\/item\/([0-9]+)\.html$/})[store])?.[1]?.toLowerCase()??null;};
  // Read only bounded, named public widget states. Never execute their actions
  // or return tracking/action payloads to the caller.
@@ -133,7 +137,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    const labels=[...document.querySelectorAll('header[data-widget="header"] [data-widget="addressBookBarWeb"] .checkout_a4r[data-content]')].filter(visible);
    if(labels.length===1){const label=clean(labels[0].innerText,300);if(label)return label;}
   }
-  return clean(firstVisible(selectors)?.innerText,300)||null;
+  return clean(firstVisible(selectors??[])?.innerText,300)||null;
  };
  // Both formats share the same URL. The SSR checked attribute stays stale
  // after a switch: use the live radio properties in the native header only.
@@ -585,20 +589,39 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   return options.length?{product_sku:identity(url),to_text,ships_from_text,address_note_text,stock_note_text,options}:undefined;
  };
  const rows=[],seen=new Set();let search_navigation=null,price_ui=null,catalog_signature;
+ const marketPriceBlock='[data-zone-name="price"]';
+ const marketOfferPrice='[data-auto="product-page"] [data-auto="main"] [data-zone-name="productSnippet"] '+marketPriceBlock;
+ const marketCurrentPrice='[data-auto="snippet-price-current"]';
+ const marketOldPrice='[data-auto="snippet-price-old"]';
+ const marketPrice=node=>{
+  if(!node)return '';
+  const current=[...node.querySelectorAll(marketCurrentPrice)].filter(visible);
+  if(current.length!==1)return '';
+  // Market catalog prices are nested more than 32 elements deep. Read only
+  // the current amount and its own badge, apart from old prices and discounts.
+  const ancestorLimit=64;
+  const amount=readPriceText(current[0],80,marketOldPrice,ancestorLimit);
+  if(!/^(?:\d{1,3}(?: \d{3})+|\d+)(?:[.,]\d{1,2})? ?₽$/u.test(amount))return '';
+  const parent=current[0].parentElement;
+  const line=parent?.tagName==='BUTTON'?parent.parentElement:parent;
+  const badges=line&&node.contains(line)?line.querySelectorAll(':scope > .ds-textLine > span'):[];
+  const pay=[...badges].slice(0,12).some(badge=>visible(badge)&&readPriceText(badge,16,marketOldPrice,ancestorLimit)==='Пэй');
+  return pay?amount+' с Яндекс Пэй':amount;
+ };
  const add=(url,name,price,image)=>{url=canonical(url);name=clean(name);if(fresh&&(!url||!freshOffers.has(identity(url))))return;if(!url||!meaningful(name)||seen.has(url)||kind==='product'&&identity(url)!==identity(location.href))return;
   const price_text=clean(price,180)||null;
   seen.add(url);rows.push({url,name,price_text,price_source:price_text?'visible_dom':null,
    price_candidates:price_text?[{text:price_text,source:'visible_dom'}]:[],image_url:photo(image)});};
  if(kind==='product'){
   const url=canonical(location.href);if(!url)return {error:'WRONG_PAGE'};
-  const skuBound=['ozon','wildberries','lamoda','aliexpress'].includes(store);
+  const skuBound=['ozon','wildberries','lamoda','aliexpress'].includes(store)||store==='yandex_market'&&current.pathname.startsWith('/card/');
   const matchingSKU=value=>skuBound&&['string','number'].includes(typeof value)&&String(value).toLowerCase()===identity(url);
   const matchingURL=value=>{try{if(typeof value!=='string'||!value.trim())return false;const candidate=new URL(value,location.href);if(candidate.search)return false;if(fresh)candidate.search='?miniapp=supermarket';return identity(candidate.href)===identity(url);}catch{return false;}};
   const consistentIdentity=value=>!!value&&typeof value==='object'&&!Array.isArray(value)&&
    (!Object.hasOwn(value,'url')||matchingURL(value.url))&&(!skuBound||!Object.hasOwn(value,'sku')||matchingSKU(value.sku));
   // WB's React layout binds its rendered product root to the current SKU.
   const wbRoot='.product-page[data-testid="'+identity(url)+'"]';
-  const names={ozon:['[data-widget="webProductHeading"] h1','h1'],wildberries:['.product-page__title','h1[itemprop="name"]','h1',wbRoot+' h2[class*="productTitle--"]'],lamoda:['[itemprop="name"]','h1'],lavka:['[data-testid="product-title"]','h1'],aliexpress:['h1','[data-testid="product-title"]']}[store];
+  const names={ozon:['[data-widget="webProductHeading"] h1','h1'],wildberries:['.product-page__title','h1[itemprop="name"]','h1',wbRoot+' h2[class*="productTitle--"]'],lamoda:['[itemprop="name"]','h1'],lavka:['[data-testid="product-title"]','h1'],aliexpress:['h1','[data-testid="product-title"]'],yandex_market:['h1[data-auto="productCardTitle"]','h1[itemprop="name"]']}[store];
   let name=null;for(const selector of names){const node=[...document.querySelectorAll(selector)].find(x=>visible(x)&&meaningful(x.innerText));if(node){name=clean(node.innerText);break;}}
   let structured=null;
   // JSON-LD must explicitly identify this product. An unbound recommendation
@@ -616,7 +639,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    if(structured)break;
   }
   name=name||clean(structured?.name);if(!meaningful(name))return {error:'CATALOG_NOT_READY'};
-  const priceSelectors={ozon:['[data-widget="webPrice"]'],wildberries:['.price-block__final-price','.product-page__price-block',wbRoot+' [data-testid="product-price-wallet"]'],lamoda:['.x-premium-product-prices','.x-product-price','[data-testid="product-price"]'],lavka:['[data-testid="product-price"]','[class*="product-price"]'],aliexpress:['[data-testid="HazeProductPrice"] [class^="HazeProductPrice_SnowPrice__blockMain__"]','[data-testid="product-price"]','[class*="product-price"]']}[store];
+  const priceSelectors={ozon:['[data-widget="webPrice"]'],wildberries:['.price-block__final-price','.product-page__price-block',wbRoot+' [data-testid="product-price-wallet"]'],lamoda:['.x-premium-product-prices','.x-product-price','[data-testid="product-price"]'],lavka:['[data-testid="product-price"]','[class*="product-price"]'],aliexpress:['[data-testid="HazeProductPrice"] [class^="HazeProductPrice_SnowPrice__blockMain__"]','[data-testid="product-price"]','[class*="product-price"]'],yandex_market:[marketOfferPrice]}[store];
   let priceNode=null,visiblePrice='';
   if(diagnostics===true&&store==='aliexpress'){
    const candidates=[...document.querySelectorAll(priceSelectors[0])];
@@ -628,11 +651,11 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    }
    price_ui={candidate_count:Math.min(100,candidates.length),visible_count:Math.min(100,candidates.filter(visible).length),readable_count:Math.min(100,candidates.filter(x=>!!readPriceText(x)).length),ancestor_depth:depth,ancestor_excluded:excluded};
   }
-  for(const selector of [...priceSelectors,'[data-testid="product-price"]']){
+  for(const selector of store==='yandex_market'?priceSelectors:[...priceSelectors,'[data-testid="product-price"]']){
    // In the native Ozon price widget this historical amount uses a drawn strike.
    const excluded=store==='ozon'&&selector===priceSelectors[0]?'.pdp_j6b > span.pdp_jb4.pdp_b5j.pdp_j3b':null;
    const matches=[...document.querySelectorAll(selector)].filter(visible)
-    .map(node=>({node,caption:readPriceText(node,180,excluded)})).filter(x=>x.caption);
+    .map(node=>({node,caption:store==='yandex_market'?marketPrice(node):readPriceText(node,180,excluded)})).filter(x=>x.caption);
    if(matches.length>1)break; // Ambiguous prices must not be chosen by DOM order.
    if(matches.length===1){
     priceNode=matches[0].node;visiblePrice=matches[0].caption;break;
@@ -645,7 +668,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   const offer=consistentIdentity(offered)&&(!Object.hasOwn(offered,'itemOffered')||consistentIdentity(offered.itemOffered))?offered:null;
   const rawPrice=offer?.price;const ldPrice=(typeof rawPrice==='number'&&Number.isFinite(rawPrice)&&rawPrice>=0||typeof rawPrice==='string'&&/^\d+(?:\.\d{1,2})?$/.test(rawPrice))?clean(String(rawPrice)+' '+String(offer.priceCurrency??''),180):null;
   const candidates=[];if(visiblePrice)candidates.push({text:visiblePrice,source:'visible_dom'});if(ldPrice)candidates.push({text:ldPrice,source:'json_ld'});
-  const gallery={ozon:['[data-widget="webGallery"]'],wildberries:['.product-page__slider','.product-page__gallery',wbRoot+' [class*="mediaSlider--"]'],lamoda:['.x-product-gallery','[data-testid="product-gallery"]'],lavka:['[data-testid="product-gallery"]'],aliexpress:['[data-testid="product-gallery"]']}[store];
+  const gallery={ozon:['[data-widget="webGallery"]'],wildberries:['.product-page__slider','.product-page__gallery',wbRoot+' [class*="mediaSlider--"]'],lamoda:['.x-product-gallery','[data-testid="product-gallery"]'],lavka:['[data-testid="product-gallery"]'],aliexpress:['[data-testid="product-gallery"]'],yandex_market:['[data-auto="product-page"] [data-auto="media-viewer-gallery"]']}[store];
   const fashion=store==='wildberries'||store==='lamoda',maxPhotos=fashion||store==='ozon'&&!fresh?30:8;
   const images=[];
   // Ozon renders the thumbnail rail before the main image. Use only original
@@ -738,7 +761,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   const rating=Number.isFinite(ratingValue)&&ratingValue>=0&&ratingValue<=5?{value:ratingValue,count:Number.isSafeInteger(ratingCount)&&ratingCount>=0?ratingCount:null,scope:'unknown',source:'json_ld'}:null;
   rows.push({url,name,sku:identity(url),brand:clean(brandNode?.innerText||structured?.brand?.name||(typeof structured?.brand==='string'?structured.brand:''),100)||null,
    price_text:visiblePrice||ldPrice||null,price_source:visiblePrice?'visible_dom':ldPrice?'json_ld':null,price_candidates:candidates,
-   image_url:image_urls[0]??(fashion?null:photo(document.querySelector('meta[property="og:image"]')?.content)),image_urls,
+   image_url:image_urls[0]??(fashion||store==='yandex_market'?null:photo(document.querySelector('meta[property="og:image"]')?.content)),image_urls,
    description:description.slice(0,12000).toWellFormed()||null,description_source:domDescription?'visible_dom':structuredDescription?'json_ld':null,description_truncated:description.length>12000,characteristics,rating,delivery:productDelivery(url),available:null,price_verified:false});
  }else{
   const catalogName=value=>meaningful(value)&&!/^(?:Вау-цены|Чёрная пятница)$/i.test(clean(value));
@@ -750,6 +773,8 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    const areas=[...document.querySelectorAll(searching?'main [data-testid="search-result"]':'main')].filter(visible);
    if(areas.length!==1)return {error:'CATALOG_NOT_READY'};
    catalogAnchors=[...areas[0].querySelectorAll('[data-testid="product-card"] a[href]')].filter(visible);
+  }else if(store==='yandex_market'){
+   catalogAnchors=[...document.querySelectorAll('[data-auto="searchOrganic"] [data-zone-name="productSnippet"] a[data-auto="snippet-link"][href]')];
   }else catalogAnchors=[...document.querySelectorAll('a[href]')];
   if(expectedQuery!==undefined)catalog_signature=[...new Set(catalogAnchors.slice(0,2500).map(a=>canonical(a.href)).filter(Boolean))].sort().join('\n');
   if(searchCollection===true&&store==='ozon'){
@@ -767,6 +792,17 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   }
   for(const a of catalogAnchors.slice(0,2500)){
    const url=canonical(a.href);if(!url||!visible(a)||seen.has(url))continue;
+   if(store==='yandex_market'){
+    const card=a.closest('[data-zone-name="productSnippet"]');
+    const title=a.querySelector('[data-auto="snippet-title"]');
+    if(!card||!visible(title)||!catalogName(title.innerText))continue;
+    const prices=[...card.querySelectorAll(marketPriceBlock)].filter(visible);
+    const imageLink=card.querySelector('a[data-auto="galleryLink"][href]');
+    const image=imageLink&&identity(imageLink.href)===identity(url)?imageLink.querySelector('img'):null;
+    add(url,title.innerText,prices.length===1?marketPrice(prices[0]):'',visible(image)?productPhoto(image,url):null);
+    if(rows.length>=limit)break;
+    continue;
+   }
    if(store==='aliexpress'){
     // RU UniversalSnippet has no semantic name/price classes. Bind this
     // projection to its one observed product root, not a multi-card ancestor.

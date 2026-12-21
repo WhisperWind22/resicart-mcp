@@ -56,11 +56,14 @@ class UITests(unittest.TestCase):
         self.errors = []
         self.page.on('pageerror', lambda error: self.errors.append(str(error)))
         self.page.set_content(connection_html(EXT))
-        self.page.add_style_tag(content=(EXT / 'style.css').read_text())
+        self.page.add_style_tag(content=(EXT / 'style.css').read_text(encoding='utf-8'))
         self.page.evaluate(MOCK)
         self.page.evaluate(MODULE_LOADER, module_sources(EXT))
         self.page.evaluate("() => fixtureImport('connect.mjs')")
-        self.page.wait_for_function("document.querySelectorAll('#stores .store').length===5")
+        self.assertCountEqual(
+            self.page.locator('#stores .store label').all_text_contents(),
+            ['Ozon', 'Ozon Fresh', 'Wildberries', 'Lamoda', 'Яндекс Лавка', 'Яндекс Маркет', 'AliExpress RU'],
+        )
         self.page.evaluate('fixture.calls=[]')
 
     def tearDown(self):
@@ -105,7 +108,9 @@ class UITests(unittest.TestCase):
         self.assertEqual(call['args'], {'store': 'lavka', 'limit': 3})
 
     def test_delivery_mode_is_read_only_and_unknown(self):
-        self.page.get_by_role('button', name='Открыть', exact=True).first.click()
+        self.page.select_option('#test-store', 'ozon')
+        ozon = self.page.locator('#stores .store').filter(has=self.page.get_by_role('checkbox', name='Ozon', exact=True))
+        ozon.get_by_role('button', name='Открыть', exact=True).click()
         self.page.select_option('#test-mode', 'delivery')
         self.page.click('#test')
         self.page.wait_for_function("document.querySelector('#test-result').textContent.includes('visible_label_only')")
