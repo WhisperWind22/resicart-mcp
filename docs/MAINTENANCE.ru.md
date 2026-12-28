@@ -26,7 +26,7 @@ Podman, SSH, туннеля или доступности магазинов. Н
 
 ### Браузерные проверки и архив
 
-Browser MCP 0.3.3 имеет отдельный набор синтетических DOM/UI проверок:
+Browser MCP имеет отдельный набор синтетических DOM/UI проверок:
 
 ```bash
 .venv/bin/python -m pip install -r requirements-server-refresh.txt
