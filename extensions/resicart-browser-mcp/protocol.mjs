@@ -81,12 +81,13 @@ export class MCP{
     else if(params.name==='browser_capabilities')data=capabilities();
     else if(params.name==='prepare_browser_order'){
      if(!this.adapter.stores?.includes(args.store))throw Error('STORE_NOT_CONNECTED');
-     if(!this.adapter.orders)throw Error('ORDER_DISABLED');
+     const service=this.adapter.orders?.get(args.store);
+     if(!service)throw Error('ORDER_DISABLED');
      const lines=args.items.map(({url,quantity})=>{
       if(this.adapter.resolveProduct(args.store,url)!==url)throw Error('PRODUCT_REFERENCE_EXPIRED');
       return {url,quantity};
      });
-     data=await this.adapter.orders.prepare(lines,{signal});
+     data=await service.prepare(lines,{signal});
     }
     else if(params.name==='get_product'||params.name==='get_fashion_product')data=await this.adapter.execute('get_browser_product',{store:args.store??'ozon',url:args.product},options);
     else if(params.name==='compare_products')data=await this.adapter.execute('compare_products',{store:'ozon',urls:args.products},options);

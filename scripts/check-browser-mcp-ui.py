@@ -36,6 +36,11 @@ async def main():
             replies, requests, queue, unexpected = [], [], [], []
             challenge = {'lamoda': False}
             cart_events = []
+            lavka_events = []
+            lavka_sku = 'ab' * 22
+            lavka_header = '''<header><button data-testid="profile-button"><img width="24" height="24" src="https://avatars.mds.yandex.net/get-yapic/111/fixture/normal"></button>
+                <span data-testid="address-placeholder-street">Fixture Street</span>
+                <span data-testid="address-placeholder-house">50</span></header>'''
             product_path = '/goods/fixture-salt-125/'
             member = '<header><a class="HeaderSubMenuPersonalAuth__Link">Profile</a><span class="js-clipboard-copy-usermenu" data-copy-text="ABC1234"></span></header>'
             disconnect_poll = None
@@ -83,6 +88,46 @@ async def main():
                         unexpected.append(url)
                         await cdp.send('Fetch.failRequest', {'requestId': event['requestId'], 'errorReason': 'BlockedByClient'})
                     return
+                if url == 'https://avatars.mds.yandex.net/get-yapic/111/fixture/normal':
+                    return await respond()
+                if url.startswith('https://lavka.yandex.ru/'):
+                    path = url.removeprefix('https://lavka.yandex.ru')
+                    if path == '/':
+                        return await respond('''<main><input type="search" oninput="location.href='/search?text='+this.value"></main>''', html=True)
+                    if path == '/search?text=salt':
+                        return await respond('''<input type="search" value="salt"><main><div data-testid="search-result">
+                            <article data-testid="product-card"><a href="/good/fixture-salt"><span itemprop="name">Fixture salt</span></a>
+                            <b class="price">116 ₽</b></article></div></main>''', html=True)
+                    if path == '/good/ambiguous':
+                        return await respond(lavka_header + '''<h1 data-testid="product-title">Fixture salt</h1>
+                            <span data-testid="product-amount">500 г</span><div data-testid="add-to-cart-bar">
+                            <span data-testid="price-text">116 ₽</span>
+                            <button type="button" data-testid="snippet-control" onclick="fetch('/fixture-add')">В корзину</button>
+                            <input data-testid="keyboard-input" value="1"><input data-testid="keyboard-input" value="1"></div>''', html=True)
+                    if path == '/good/fixture-salt':
+                        return await respond(lavka_header + '''<h1 data-testid="product-title">Fixture salt fine</h1>
+                            <span data-testid="product-amount">500 г</span><div data-testid="add-to-cart-bar">
+                            <span data-testid="price-text">116 ₽</span>
+                            <button type="button" data-testid="snippet-control" onclick="fetch('/fixture-add').then(()=>this.nextElementSibling.hidden=false)">В корзину</button>
+                            <input hidden data-testid="keyboard-input" value="1"></div>''', html=True)
+                    if path in ('/fixture-add', '/fixture-pay'):
+                        lavka_events.append(path)
+                        return await respond()
+                    if path == '/cart':
+                        body = '''<section data-testid="empty-cart">В вашей корзине пока пусто<a data-testid="back-to-main">В каталог</a></section>'''
+                        if lavka_events:
+                            body = f'''<article data-testid="cart_item_{lavka_sku}"><a href="/good/{lavka_sku}">Fixture salt</a>
+                                <div data-testid="price-text">116 ₽</div><div>500 г</div><input data-testid="keyboard-input" value="1"></article>
+                                <section data-testid="summary-cart">
+                                <div data-testid="detailed-prices-products"><span data-testid="price-text">116 ₽</span></div>
+                                <div data-testid="detailed-prices-delivery"><span data-testid="price-text">249 ₽</span></div>
+                                <div data-testid="detailed-prices-total"><span data-testid="price-text">365 ₽</span></div>
+                                <button type="button" data-testid="cart-button-desktop">Перейти к оплате</button></section>'''
+                        return await respond(lavka_header + '<main data-testid="cart-page-desktop">' + body + '</main>', html=True)
+                    if path == '/check':
+                        lavka_events.append(path)
+                        return await respond('''<main data-testid="check-page-desktop"><button data-testid="submit-button"
+                           onclick="fetch('/fixture-pay')">Оплатить</button></main>''', html=True)
                 if url.startswith('https://vkusvill.ru/'):
                     path = url.removeprefix('https://vkusvill.ru')
                     if path in ('/fixture-add', '/fixture-submit'):
@@ -329,6 +374,54 @@ async def main():
             await expect(page.locator('#order-unknown')).to_be_visible(timeout=5000)
             assert cart_events == ['/fixture-add', '/fixture-submit']
             await expect(page.locator('#order-submit')).to_be_hidden()
+            # A pending VkusVill reconciliation must neither grant nor block Lavka.
+            await page.set_viewport_size({'width':1240,'height':920})
+            await page.select_option('#order-store', 'lavka')
+            await expect(page.locator('#order-cap')).to_be_enabled()
+            await page.fill('#order-cap', '400')
+            await page.click('#order-enable', timeout=5000)
+            await expect(page.locator('#order-revoke')).to_be_enabled(timeout=9000)
+            # Real isolated page reader must reject conflicting quantity widgets before the click.
+            conflict = await context.new_page()
+            await conflict.goto('https://lavka.yandex.ru/good/ambiguous')
+            rejected = await page.evaluate("""async()=>{
+                const {lavkaOrderPage}=await import('./lavka-order-page.mjs');
+                const url='https://lavka.yandex.ru/good/ambiguous';
+                const [tab]=await chrome.tabs.query({url});
+                const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['111/fixture','Fixture Street','50'])));
+                const account=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+                const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:lavkaOrderPage,
+                  args:[{op:'add',url,sku:'ambiguous',account,quantity:1,previousQuantity:0,notAfter:Date.now()+5000}]});
+                return result.result;
+            }""")
+            assert rejected['clicked'] is False and not lavka_events
+            await conflict.close()
+            await page.bring_to_front()
+            queue.append(command(15,'tools/call',{'name':'search_browser_products','arguments':{'store':'lavka','query':'salt'}}))
+            await wait_replies(15)
+            result = replies[-1]['resp_json']['result']
+            assert not result['isError'], result
+            lavka_item = result['structuredContent']['items'][0]
+            queue.append(command(16,'tools/call',{'name':'prepare_browser_order','arguments':{'store':'lavka','items':[{'url':lavka_item['url'],'quantity':1}]}}))
+            await wait_replies(16)
+            assert replies[-1]['resp_json']['result']['structuredContent']=={'state':'review_required','store':'lavka'}, replies[-1]
+            await expect(page.locator('#order-details')).to_contain_text('365,00', timeout=6000)
+            await expect(page.locator('#order-details')).to_contain_text('500 г')
+            await expect(page.locator('#order-amount-label')).to_be_hidden()
+            await expect(page.locator('#order-amount')).to_be_hidden()
+            await expect(page.locator('#order-submit')).to_be_hidden()
+            assert lavka_events == ['/fixture-add']
+            if screenshot:
+                await page.locator('#order-panel').screenshot(path=str(out/'lavka-handoff.png'))
+            checkout = next(p for p in context.pages if p.url == 'https://lavka.yandex.ru/cart')
+            await page.click('#order-handoff', timeout=5000)
+            await checkout.wait_for_url('https://lavka.yandex.ru/check', timeout=10000)
+            await expect(page.locator('#order-handoff')).to_be_hidden()
+            await expect(checkout.get_by_role('button', name='Оплатить')).to_be_visible()
+            assert lavka_events == ['/fixture-add', '/check']
+            await page.bring_to_front()
+            await page.select_option('#order-store', 'vkusvill')
+            await expect(page.locator('#order-unknown')).to_be_visible()
             # Hold an empty poll across disconnect to exercise cancellation.
             disconnect_poll = asyncio.get_running_loop().create_future()
             pending_poll = await asyncio.wait_for(disconnect_poll, timeout=5)

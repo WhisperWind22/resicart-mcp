@@ -7,6 +7,9 @@ const idle=(limit_minor=0)=>({state:'idle',limit_minor});
 const review=(nonce,expires=Date.now()+60_000)=>({state:'review_required',nonce,expires,limit_minor:100_000,
  lines:[{sku:'85123',title:'Напиток <strong>ягодный</strong>',quantity:2,unit_minor:19995,line_minor:39990}],
  quote:{total_minor:46512,delivery_minor:5000,packaging_minor:1522,address:'Тестовый дом, 7',slot:'17:00–19:00',payment:'Карта •••• 9876',seller:'Тестовый продавец'}});
+const lavkaReview=(nonce,expires=Date.now()+60_000)=>({state:'review_required',nonce,expires,limit_minor:70_000,
+ lines:[{sku:'berryA28',title:'Ягоды',amount:'250 г',quantity:3,unit_minor:12050,line_minor:36150}],
+ quote:{products_minor:36150,delivery_minor:9900,total_minor:46050}});
 class Element{
  value='';checked=false;disabled=false;hidden=true;textContent='';children=[];
  append(...children){this.children.push(...children);}
@@ -14,12 +17,14 @@ class Element{
  get text(){return this.textContent+this.children.map(child=>child.text??child).join(' ');}
 }
 let instance=0;
-async function withUI({view=idle(),active=false,allowed=true}={},run){
+async function withUI({view=idle(),lavka=idle(),active=false,allowed=true}={},run){
  const elements=new Map(),permissionsRequested=[],messages=[],listeners=new Map(),inputs=[];
  const get=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
+ get('order-store').value='vkusvill';
+ const views={vkusvill:view,lavka};
  const saved={saved:true,enabled:true,can_forget:true,storage:'browser',stores:['ozon']};
  let connection={active,code:active?'CONNECTED':'STOPPED',stores:['ozon'],remembered:saved};
- let tick,orderHandler;
+ let tick,orderHandler,viewHandler;
  const globals=['document','window','chrome','setInterval','clearInterval'];
  const descriptors=new Map(globals.map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
  const drain=()=>new Promise(resolve=>setImmediate(resolve));
@@ -37,18 +42,25 @@ async function withUI({view=idle(),active=false,allowed=true}={},run){
     if(action==='stop')connection={...connection,active:false,code:'STOPPED'};
     if(action==='reconnect')connection={...connection,active:true,code:'CONNECTED',stores};
     if(action.startsWith('order-')){
-     if(action==='order-view')return {ok:true,data:structuredClone(view)};
+     const store=message.store??'vkusvill';
+     if(action==='order-view')return {ok:true,data:structuredClone(viewHandler?await viewHandler(message):views[store])};
      const result=await orderHandler?.(message);
      if(result)return result;
-     if(action==='order-limit')view=idle(message.limit_minor);
-     if(action==='order-cancel'||action==='order-resolve')view=idle(view.limit_minor);
-     return {ok:true,data:structuredClone(view)};
+     if(action==='order-limit')views[store]=idle(message.limit_minor);
+     if(action==='order-cancel'||action==='order-resolve')views[store]=idle(views[store].limit_minor);
+     if(action==='order-handoff'){
+      views[store]=idle(views[store].limit_minor);
+      return {ok:true,data:{...views[store],handed_off:true}};
+     }
+     return {ok:true,data:structuredClone(views[store])};
     }
     return {ok:true,version:VERSION,data:connection};
    }}};
   await import('../extensions/resicart-browser-mcp/connect.mjs?order-ui='+ ++instance);
   await drain();
-  await run({get,messages,permissionsRequested,inputs,setView:v=>{view=v;},onOrder:fn=>{orderHandler=fn;},
+  await run({get,messages,permissionsRequested,inputs,setView:(v,store='vkusvill')=>{views[store]=v;},
+   onOrder:fn=>{orderHandler=fn;},onView:fn=>{viewHandler=fn;},
+   selectStore:store=>{const selector=get('order-store');selector.value=store;return selector.onchange();},
    poll:async()=>{tick();await drain();},visibility:async value=>{
     document.visibilityState=value;listeners.get('visibilitychange')();await drain();
    }});
@@ -133,6 +145,93 @@ test('ambiguous send failure never re-enables the same submission or exposes err
  await f.get('copy-diagnostics').onclick();
  assert.equal(JSON.parse(f.get('diagnostic-output').value).version,VERSION);
  assert.doesNotMatch(f.get('diagnostic-output').value,/Тестовый дом|private checkout|85123|9876|uncertain/);
+}));
+
+test('Lavka renders its cart calculation and hands off only on a fresh trusted click',()=>withUI({lavka:lavkaReview('lavka-quote')},async f=>{
+ await f.selectStore('lavka');
+ const amount=f.get('order-amount'),submit=f.get('order-submit'),handoff=f.get('order-handoff');
+ assert.deepEqual(requests(f,'order-view').at(-1),control('order-view',{store:'lavka'}));
+ assert.equal(f.get('order-vkusvill-help').hidden,true);
+ assert.equal(f.get('order-lavka-help').hidden,false);
+ assert.equal(f.get('order-package-label').hidden,false);
+ assert.deepEqual(f.get('order-lines').children[0].children.map(cell=>cell.textContent),
+  ['Ягоды','berryA28','250 г',3,'120,50 ₽','361,50 ₽']);
+ const quote=f.get('order-quote').text;
+ assert.match(quote,/Товары 361,50 ₽ Доставка 99,00 ₽ Итого 460,50 ₽/);
+ assert.doesNotMatch(quote,/Продавец|Способ оплаты|Адрес|Упаковка/);
+ assert.equal(amount.hidden,true);
+ assert.equal(submit.hidden,true);
+ assert.equal(handoff.hidden,false);
+ assert.equal(handoff.disabled,false);
+ enter(amount,'460,50');await submit.onclick(trusted);
+ await handoff.onclick(synthetic);
+ assert.deepEqual(requests(f,'order-submit'),[]);
+ assert.deepEqual(requests(f,'order-handoff'),[]);
+ const expires=Date.now()+60_000;
+ f.setView(lavkaReview('near-expiry',expires),'lavka');await f.poll();
+ const now=Date.now;
+ try{Date.now=()=>expires;await handoff.onclick(trusted);}finally{Date.now=now;}
+ assert.deepEqual(requests(f,'order-handoff'),[]);
+ f.setView(lavkaReview('fresh-lavka'),'lavka');await f.poll();
+ await handoff.onclick(trusted);await handoff.onclick(trusted);await f.poll();
+ assert.deepEqual(requests(f,'order-handoff'),[control('order-handoff',{store:'lavka',nonce:'fresh-lavka'})]);
+ assert.match(f.get('order-state').textContent,/оплатите заказ самостоятельно/);
+ assert.equal(f.get('order-details').hidden,true);
+ assert.equal(handoff.hidden,true);
+ assert.deepEqual(f.permissionsRequested,[]);
+}));
+
+test('Lavka limits, cancellation and reconciliation are scoped to Lavka',()=>withUI({view:idle(50_000)},async f=>{
+ enter(f.get('order-cap'),'720,50');await f.selectStore('lavka');
+ assert.equal(f.get('order-cap').value,'');
+ assert.equal(f.get('order-revoke').disabled,true);
+ enter(f.get('order-cap'),'720,50');await f.get('order-enable').onclick(trusted);
+ await f.get('order-revoke').onclick(trusted);
+ assert.deepEqual(requests(f,'order-limit'),[
+  control('order-limit',{store:'lavka',limit_minor:72050}),control('order-limit',{store:'lavka',limit_minor:0})
+ ]);
+ f.setView(lavkaReview('cancel-lavka'),'lavka');await f.poll();
+ await f.get('order-cancel').onclick(trusted);
+ assert.deepEqual(requests(f,'order-cancel'),[control('order-cancel',{store:'lavka',nonce:'cancel-lavka'})]);
+ f.setView({state:'unknown',nonce:'unknown-lavka',limit_minor:72050},'lavka');await f.poll();
+ assert.match(f.get('order-unknown-help').textContent,/корзину Лавки/);
+ assert.doesNotMatch(f.get('order-unknown-help').textContent,/ВкусВилл/);
+ const checked=f.get('order-checked'),resolve=f.get('order-resolve');
+ checked.checked=true;checked.onchange(synthetic);await resolve.onclick(trusted);
+ assert.deepEqual(requests(f,'order-resolve'),[]);
+ checked.onchange(trusted);await resolve.onclick(trusted);
+ assert.deepEqual(requests(f,'order-resolve'),[control('order-resolve',{store:'lavka',nonce:'unknown-lavka'})]);
+ await f.selectStore('vkusvill');
+ assert.match(f.get('order-state').textContent,/Лимит: 500,00 ₽/);
+ assert.deepEqual(f.permissionsRequested,[]);
+}));
+
+test('late responses from the other store cannot replace the displayed quote or carry confirmation across',()=>withUI({
+ view:review('same-nonce'),lavka:lavkaReview('same-nonce')
+},async f=>{
+ const amount=f.get('order-amount'),submit=f.get('order-submit'),handoff=f.get('order-handoff');
+ enter(amount,'465,12');assert.equal(submit.disabled,false);
+ const stale=Promise.withResolvers();
+ f.onView(message=>message.store==='lavka'?lavkaReview('same-nonce'):stale.promise);
+ await f.poll();
+ await f.selectStore('lavka');
+ stale.resolve(review('late-vkusvill'));await f.poll();
+ assert.match(f.get('order-lines').text,/berryA28/);
+ assert.equal(amount.value,'');
+ await submit.onclick(trusted);
+ assert.deepEqual(requests(f,'order-submit'),[]);
+ const mutation=Promise.withResolvers();
+ f.onOrder(()=>mutation.promise);
+ const pending=handoff.onclick(trusted);
+ f.onView(null);await f.selectStore('vkusvill');
+ await handoff.onclick(trusted);
+ assert.equal(requests(f,'order-handoff').length,1);
+ mutation.resolve({ok:true,data:{...idle(70_000),handed_off:true}});await pending;
+ assert.match(f.get('order-lines').text,/85123/);
+ assert.doesNotMatch(f.get('order-state').textContent,/Лавк/);
+ assert.equal(amount.value,'');
+ assert.equal(submit.disabled,true);
+ enter(amount,'465,12');assert.equal(submit.disabled,false);
 }));
 
 test('all-stores button grants exactly known merchant hosts, leaves active tunnel alone and preserves selection for saved reconnect',()=>withUI({active:true},async f=>{

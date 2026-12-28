@@ -8,14 +8,25 @@ const sku='103071', other='103072';
 const pdp=s=>`https://vkusvill.ru/goods/fixture-${s}/`;
 const line=(s=sku,quantity=1)=>({url:pdp(s),quantity});
 const key='browserMcpOrderGuard', reviewKey='browserMcpOrderReview';
+const lavkaCart='https://lavka.yandex.ru/cart', lavkaCheck='https://lavka.yandex.ru/check';
+const salt='a'.repeat(44), snack='b'.repeat(44);
+const lavkaLine=(slug='salt-pack',quantity=1,market=false)=>({
+ url:`https://lavka.yandex.ru/${market?'supermarket/':''}good/${slug}`,quantity,
+});
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
 
-function fixture(){
- const memory={local:{},session:{}};
+function fixture({store='vkusvill',shared}={}){
+ const lavka=store==='lavka', cartURL=lavka?lavkaCart:cart;
+ const memory=shared?.memory??{local:{},session:{}};
  const f={memory,now:1_000,account:digest('fixture account A'),permission:true,counts:new Map(),
   details:{address:'Синтетический адрес 10',slot:'Завтра 09:00–11:00',payment:'Карта •• 8801',seller:'Тестовый продавец',delivery_minor:200,packaging_minor:100},
   calls:[],tabCalls:[],tabs:new Map(),submissions:0};
+ const products=new Map([
+  [salt,{title:'Соль розовая гималайская Из Лавки',amount:'500 г',unit_minor:500}],
+  [snack,{title:'Тестовый снек',amount:'35 г',unit_minor:500}],
+ ]);
+ f.aliases=new Map([['salt-pack',salt],['market-snack',snack]]);
  let doc=0,id=0;
  const navigate=(tab,url)=>Object.assign(tab,{url,status:'complete',documentId:`doc-${++doc}`});
  const storage=name=>({
@@ -25,14 +36,22 @@ function fixture(){
   remove:async k=>{delete memory[name][k];},
  });
  const snapshot=()=>{
-  const lines=[...f.counts].map(([sku,quantity])=>({sku,quantity,title:`Fixture item ${sku}`,unit_minor:500,line_minor:500*quantity}));
-  const quote=lines.length?{...f.details,total_minor:lines.reduce((sum,item)=>sum+item.line_minor,300)}:null;
+  const lines=[...f.counts].map(([sku,quantity])=>lavka?
+   {sku,quantity,...products.get(sku),line_minor:500*quantity}:
+   {sku,quantity,title:`Fixture item ${sku}`,unit_minor:500,line_minor:500*quantity});
+  const products_minor=lines.reduce((sum,item)=>sum+item.line_minor,0);
+  const quote=lines.length?(lavka?{products_minor,delivery_minor:f.details.delivery_minor,
+   total_minor:products_minor+f.details.delivery_minor,address:f.details.address}:
+   {...f.details,total_minor:products_minor+300}):null;
   const data={account:f.account,empty:lines.length===0,lines,quote};
   return {...data,fingerprint:digest(JSON.stringify(data))};
  };
  const api={
-  storage:{local:storage('local'),session:storage('session')},
-  permissions:{contains:async value=>{assert.deepEqual(value,{origins:['https://vkusvill.ru/*']});return f.permission;}},
+  storage:shared?.storage??{local:storage('local'),session:storage('session')},
+  permissions:{contains:async value=>{
+   assert.deepEqual(value,{origins:[lavka?'https://lavka.yandex.ru/*':'https://vkusvill.ru/*']});
+   return f.permission;
+  }},
   tabs:{
    create:async props=>{
     f.tabCalls.push(['create',props]);
@@ -45,9 +64,14 @@ function fixture(){
    },
    update:async(id,props)=>{
     f.tabCalls.push(['update',id,props]);const tab=navigate(f.tabs.get(id),props.url);
+    if(props.active!==undefined)tab.active=props.active;
     await f.onNavigate?.(tab);return {...tab};
    },
-   reload:async id=>{f.tabCalls.push(['reload',id]);const tab=f.tabs.get(id);navigate(tab,tab.url);await f.onReload?.(tab);},
+   reload:async id=>{
+    f.tabCalls.push(['reload',id]);
+    const tab=f.tabs.get(id),previousDocument=tab.documentId;
+    navigate(tab,tab.url);await f.onReload?.(tab,previousDocument);
+   },
    remove:async id=>{f.tabCalls.push(['remove',id]);f.tabs.delete(id);},
   },
   scripting:{executeScript:async request=>{
@@ -59,32 +83,46 @@ function fixture(){
    if(target.documentIds)assert.deepEqual(target.documentIds,[tab.documentId]);else assert.deepEqual(target.frameIds,[0]);
    let result;
    if(command.op==='inspect'){
-    assert.equal(tab.url,cart);
+    assert.equal(tab.url,cartURL);
     const observed=snapshot();result=f.onInspect?.(observed,tab)??observed;
    }else{
     assert.equal(command.account,f.account);
     assert.ok(command.notAfter>f.now);
+    result={clicked:true};
     if(command.op==='add'){
-     assert.equal(command.url,tab.url);assert.equal(tab.url,pdp(command.sku));assert.equal(command.quantity,1);
+     assert.equal(command.url,tab.url);assert.equal(command.quantity,1);
      assert.equal(command.previousQuantity,[...f.counts.values()].reduce((sum,n)=>sum+n,0));
-     assert.equal(f.counts.has(command.sku),false);f.counts.set(command.sku,1);
+     if(lavka){
+      assert.equal(command.sku,tab.url.split('/').at(-1));
+      const internal=f.aliases.get(command.sku)??command.sku;
+      if(f.counts.has(internal))result={clicked:false,error:'ORDER_PAGE_UNAVAILABLE'};
+      else{
+       const product=products.get(internal);assert.ok(product);
+       f.counts.set(internal,1);
+       const proof=internal===salt?{...product,title:'Соль розовая гималай\u00adская «Из Лавки» каменная среднего помола',amount:'500\u00a0г'}:product;
+       result={clicked:true,...proof,...f.addProof};
+      }
+     }else{
+      assert.equal(tab.url,pdp(command.sku));
+      assert.equal(f.counts.has(command.sku),false);f.counts.set(command.sku,1);
+     }
     }else{
-     assert.equal(tab.url,cart);
+     assert.equal(tab.url,cartURL);
      assert.equal(command.fingerprint,snapshot().fingerprint);
      if(command.op==='increment')f.counts.set(command.sku,f.counts.get(command.sku)+1);
-     else if(command.op==='submit')f.submissions++;
+     else if(command.op==='submit'&&!lavka)f.submissions++;
      else assert.fail('unexpected action');
     }
-    result={clicked:true};
    }
    await f.afterScript?.(command,tab);
    return [{frameId:0,documentId:tab.documentId,result}];
   }},
  };
- f.service=()=>new OrderService(api,{clock:()=>f.now});
+ f.storage=api.storage;
+ f.service=()=>new OrderService(api,lavka?{clock:()=>f.now,store}:{clock:()=>f.now});
  f.order=f.service();
- f.limit=(limit_minor=100_000)=>f.order.control('order-limit',{limit_minor});
- f.view=(order=f.order)=>order.control('order-view');
+ f.limit=(limit_minor=100_000)=>f.order.control('order-limit',{limit_minor,...lavka&&{store}});
+ f.view=(order=f.order)=>order.control('order-view',lavka?{store}:{});
  f.clicks=()=>f.calls.filter(x=>x.command.op!=='inspect');
  f.confirm=(nonce,order=f.order)=>order.control('order-submit',{nonce});
  return f;
@@ -293,4 +331,165 @@ test('lost cart mutation acknowledgement cannot be replayed or mistaken for a re
  await assert.rejects(f.order.control('order-resolve',{nonce:view.nonce}),/ORDER_BUSY/);
  f.now=f.clicks()[0].command.notAfter;
  assert.equal((await f.order.control('order-resolve',{nonce:view.nonce})).state,'idle');
+});
+
+async function preparedLavka(f,lines=[lavkaLine()]){
+ await f.limit();
+ assert.deepEqual(await f.order.prepare(lines),{state:'review_required',store:'lavka'});
+ return f.view();
+}
+
+test('Lavka resolves PDP slugs to exact cart SKUs, then hands off a freshly verified cart without clicking Pay',async()=>{
+ const f=fixture({store:'lavka'});
+ const view=await preparedLavka(f,[lavkaLine('salt-pack',2),lavkaLine('market-snack',1,true)]);
+ assert.deepEqual(f.clicks().map(({command:c})=>[c.op,c.sku,c.previousQuantity]),[
+  ['add','salt-pack',0],['increment',salt,undefined],['add','market-snack',2],
+ ]);
+ assert.deepEqual(view.lines.map(({sku,quantity,amount})=>[sku,quantity,amount]),[[salt,2,'500 г'],[snack,1,'35 г']]);
+ assert.deepEqual(view.quote,{total_minor:1700,delivery_minor:200,products_minor:1500});
+ assert.deepEqual([...f.tabs.values()].map(({url,active})=>[url,active]),[[lavkaCart,false]]);
+ const restarted=f.service(), tab=[...f.tabs.values()][0];
+ assert.deepEqual(await f.view(restarted),view);
+ assert.deepEqual(await restarted.control('order-handoff',{store:'lavka',nonce:view.nonce}),
+  {state:'idle',limit_minor:100_000,handed_off:true});
+ assert.deepEqual(f.tabCalls.slice(-2),[['reload',tab.id],['update',tab.id,{url:lavkaCheck,active:true}]]);
+ assert.deepEqual([tab.url,tab.active],[lavkaCheck,true]);
+ assert.deepEqual(await f.view(),{state:'idle',limit_minor:100_000});
+ await assert.rejects(restarted.control('order-handoff',{store:'lavka',nonce:view.nonce}),/ORDER_INVALID_NONCE/);
+ assert.deepEqual(f.clicks().map(({command})=>command.op),['add','increment','add']);
+});
+
+test('Lavka reloads stale cart readback without repeating the add',async()=>{
+ const f=fixture({store:'lavka'});
+ f.onInspect=s=>s.lines.length?{...s,empty:true,lines:[],quote:null}:s;
+ f.onReload=()=>{f.onInspect=null;};
+ const view=await preparedLavka(f);
+ assert.deepEqual(f.clicks().map(({command})=>[command.op,command.sku]),[['add','salt-pack']]);
+ assert.equal(f.tabCalls.filter(([op])=>op==='reload').length,1);
+ assert.equal(view.lines[0].quantity,1);
+});
+
+test('an internal SKU in the requested Lavka URL cannot resolve to another cart SKU',async()=>{
+ const f=fixture({store:'lavka'});await f.limit();
+ f.aliases.set(salt,snack);
+ await assert.rejects(f.order.prepare([lavkaLine(salt,2)]),/ORDER_OUTCOME_UNKNOWN/);
+ assert.deepEqual(f.clicks().map(({command})=>[command.op,command.sku]),[['add',salt]]);
+ assert.equal((await f.view()).state,'unknown');
+});
+
+test('Lavka rejects unconfirmed optimistic increments instead of repeating them or moving on',async()=>{
+ const f=fixture({store:'lavka'});await f.limit();
+ let reads=0;
+ f.onReload=()=>{
+  // The optimistic value in the original document was 2. The reloaded
+  // server state still shows 1, then the readback deadline elapses.
+  f.counts.set(salt,1);
+  f.onInspect=s=>{if(++reads===2)f.now+=8_000;return s;};
+ };
+ await assert.rejects(f.order.prepare([lavkaLine('salt-pack',3)]),/ORDER_OUTCOME_UNKNOWN/);
+ assert.deepEqual(f.clicks().map(({command})=>[command.op,command.sku]),[['add','salt-pack'],['increment',salt]]);
+ assert.equal(f.tabCalls.filter(([op])=>op==='reload').length,2);
+ assert.equal((await f.view()).state,'unknown');
+});
+
+test('Lavka refuses ambiguous readback before another click and persists unknown outcomes',async()=>{
+ for(const variant of ['price','title','partialWord','package','quantity','sku','extraLine','priorChanged','priorQuantityChanged','missingProof']){
+  const f=fixture({store:'lavka'});
+  await f.limit();
+  if(variant==='missingProof')f.addProof={amount:undefined};
+  f.onInspect=s=>{
+   if(!s.lines.length)return s;
+   const first=s.lines[0];
+   if(variant==='price')first.unit_minor++;
+   if(variant==='title')first.title='Другой товар';
+   if(variant==='partialWord')first.title='Соль розов';
+   if(variant==='package')first.amount='250 г';
+   if(variant==='quantity')first.quantity++;
+   if(variant==='sku')first.sku='salt-pack';
+   if(variant==='extraLine')s.lines.push({...first,sku:snack});
+   if(variant==='priorChanged'&&s.lines.length===2)first.title+=' изменён';
+   if(variant==='priorQuantityChanged'&&s.lines.length===2){first.quantity++;s.lines.pop();}
+   return s;
+  };
+  const second=['priorChanged','priorQuantityChanged'].includes(variant);
+  const lines=second?[lavkaLine(),lavkaLine('market-snack',2,true)]:[lavkaLine('salt-pack',2)];
+  await assert.rejects(f.order.prepare(lines),/ORDER_OUTCOME_UNKNOWN/,variant);
+  assert.deepEqual(f.clicks().map(({command})=>command.op),second?['add','add']:['add'],variant);
+  const restarted=f.service(),view=await f.view(restarted);
+  assert.equal(view.state,'unknown',variant);
+  assert.equal(view.quote,undefined,variant);
+  await assert.rejects(restarted.control('order-handoff',{store:'lavka',nonce:view.nonce}),/ORDER_OUTCOME_UNKNOWN/);
+ }
+});
+
+test('Lavka URL aliases cannot re-add an already known SKU',async()=>{
+ const f=fixture({store:'lavka'});await f.limit();
+ const url=lavkaLine().url;
+ for(const invalid of [url+'/',url+'?tracking=1',url+'#x',url+'\n',url.replace('/good/','/item/'),
+  url.replace('lavka.yandex.ru','lavka.yandex.ru.invalid'),url.replace('salt-pack','%73alt-pack')]){
+  await assert.rejects(f.order.prepare([{url:invalid,quantity:1}]),/INVALID_ORDER_LINES/);
+ }
+ await assert.rejects(f.order.prepare([lavkaLine(),lavkaLine('salt-pack',1,true)]),/INVALID_ORDER_LINES/);
+ assert.deepEqual(f.clicks(),[]);
+ await assert.rejects(f.order.prepare([lavkaLine(),lavkaLine(salt,1,true)]),/ORDER_CART_CHANGED/);
+ assert.deepEqual([...f.counts],[[salt,1]]);
+ assert.deepEqual(f.clicks().map(({command})=>command.op),['add']);
+
+ const alias=fixture({store:'lavka'});await alias.limit();
+ alias.aliases.set('other-slug',salt);
+ await assert.rejects(alias.order.prepare([lavkaLine(),lavkaLine('other-slug',2,true)]),/ORDER_PAGE_UNAVAILABLE/);
+ assert.deepEqual([...alias.counts],[[salt,1]]);
+ assert.equal((await alias.view()).state,'failed');
+});
+
+test('Lavka and Vkusvill have independent local consent, reviews and allowed actions',async()=>{
+ const vv=fixture(), lavka=fixture({store:'lavka',shared:vv});
+ const vvView=await prepared(vv);
+ await assert.rejects(lavka.order.prepare([lavkaLine()]),/ORDER_DISABLED/);
+ assert.deepEqual(lavka.tabCalls,[]);
+ const lavkaView=await preparedLavka(lavka);
+ for(const [service,action,data,error] of [
+  [vv.order,'order-handoff',{nonce:vvView.nonce},'ORDER_INVALID_ACTION'],
+  [lavka.order,'order-submit',{store:'lavka',nonce:lavkaView.nonce},'ORDER_INVALID_ACTION'],
+  [lavka.order,'order-limit',{store:'vkusvill',limit_minor:0},'ORDER_INVALID_ACTION'],
+  [vv.order,'order-cancel',{store:'lavka',nonce:vvView.nonce},'ORDER_INVALID_ACTION'],
+  [lavka.order,'order-handoff',{store:'lavka',nonce:vvView.nonce},'ORDER_INVALID_NONCE'],
+  [vv.order,'order-submit',{nonce:lavkaView.nonce},'ORDER_INVALID_NONCE'],
+  [lavka.order,'order-resolve',{store:'lavka',nonce:vvView.nonce},'ORDER_INVALID_NONCE'],
+ ]){
+  await assert.rejects(service.control(action,data),{message:error});
+ }
+ assert.equal(vv.submissions,0);assert.equal(lavka.clicks().length,1);
+ assert.deepEqual(await vv.view(),vvView);
+ assert.deepEqual(await lavka.view(),lavkaView);
+ assert.deepEqual(await lavka.limit(0),{state:'idle',limit_minor:0});
+ assert.deepEqual(await vv.view(),vvView);
+});
+
+test('Lavka handoff blocks stale or substituted carts and changed fresh quotes',async()=>{
+ for(const variant of ['expired','account','products','amount','document','staleReload','swappedAfterFresh']){
+  const f=fixture({store:'lavka'}),view=await preparedLavka(f);
+  if(variant==='expired')f.now=view.expires;
+  if(variant==='document')[...f.tabs.values()][0].documentId='unreviewed-document';
+  f.onReload=(tab,previousDocument)=>{
+   if(variant==='account')f.account=digest('second Lavka account');
+   if(variant==='products')f.onInspect=s=>({...s,quote:{...s.quote,products_minor:499}});
+   if(variant==='amount')f.onInspect=s=>{s.lines[0].amount='250 г';return s;};
+   if(variant==='staleReload'){
+    tab.documentId=previousDocument;
+    let reads=0;
+    f.onInspect=s=>{if(++reads===2)f.now+=8_000;return s;};
+   }
+   if(variant==='swappedAfterFresh'){
+    let read=false;
+    f.onInspect=s=>{read=true;return s;};
+    f.onGet=tab=>{if(read)tab.documentId='unexpected-next-document';};
+   }
+  };
+  const result=await f.order.control('order-handoff',{store:'lavka',nonce:view.nonce});
+  assert.equal(result.state,'failed',variant);
+  assert.ok(!f.tabCalls.some(([op,,props])=>op==='update'&&props.url===lavkaCheck),variant);
+  if(variant==='staleReload')assert.ok(!f.calls.some(({target})=>target.documentIds));
+  assert.deepEqual(f.clicks().map(({command})=>command.op),['add'],variant);
+ }
 });

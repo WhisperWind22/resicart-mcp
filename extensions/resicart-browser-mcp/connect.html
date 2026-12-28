@@ -29,20 +29,23 @@
 <p id="status" class="status" role="status" aria-live="polite">Не подключено</p><p id="code" class="small code"></p>
 </section></div>
 <section class="card" id="order-panel" aria-labelledby="order-title">
-<h2 id="order-title">Заказ во ВкусВилле</h2>
-<p id="order-warning"><strong>Нужна пустая корзина.</strong> Войдите во ВкусВилл в обычном профиле Chrome. Выделите корзину только для этой операции: это реальная корзина вашего аккаунта, а не отдельная копия. Не меняйте её параллельно. Подготовка добавляет товары, но не оформляет заказ. Отмена подтверждения или отзыв разрешения не очищают корзину.</p>
-<p>Выберите ВкусВилл в списке магазинов и нажмите «Открыть», чтобы выдать доступ и войти. Для заказа из чата ВкусВилл также должен быть включён в подключение MCP.</p>
-<p>Разрешение действует локально в текущем сеансе. После включения чат может запросить подготовку по свежим ссылкам на товары ВкусВилла. Оформление возможно только после отдельного подтверждения здесь.</p>
+<h2 id="order-title">Подготовка заказа</h2>
+<label for="order-store">Магазин</label><select id="order-store"><option value="vkusvill" selected>ВкусВилл</option><option value="lavka">Яндекс Лавка</option></select>
+<p id="order-warning"><strong>Нужна пустая корзина.</strong> Это реальная корзина вашего аккаунта, а не отдельная копия. Не меняйте её параллельно. Подготовка добавляет товары, но не оформляет заказ. Отмена расчёта или отзыв разрешения не очищают корзину.</p>
+<p>Выберите этот магазин в списке выше и нажмите «Открыть», чтобы выдать доступ и войти в обычном профиле Chrome. Для подготовки из чата магазин должен быть включён в подключение MCP.</p>
+<p>Разрешение для выбранного магазина действует локально в текущем сеансе. После включения чат может запросить подготовку по свежим ссылкам на товары.</p>
+<p id="order-vkusvill-help">Во ВкусВилле оформление возможно только после отдельного подтверждения здесь.</p>
+<p id="order-lavka-help" hidden>В Лавке расширение только готовит корзину и по вашей кнопке открывает расчёт на сайте. Проверьте условия на сайте и оплатите заказ самостоятельно, если они подходят.</p>
 <p id="order-state" class="status" role="status">Проверяю состояние заказа…</p>
 <p id="order-error" role="alert" hidden></p>
-<label for="order-cap">Лимит за один заказ, ₽ (до 10 000 ₽, включая доставку и упаковку)</label>
+<label for="order-cap">Лимит итоговой суммы за один заказ, ₽ (до 10 000 ₽)</label>
 <input id="order-cap" type="text" inputmode="decimal" maxlength="17" autocomplete="off" aria-describedby="order-cap-help" disabled>
 <p class="small" id="order-cap-help">Введите сумму больше нуля: например, 1500 или 1500,50.</p>
 <div class="actions"><button type="button" id="order-enable" disabled>Разрешить подготовку заказа</button><button type="button" id="order-revoke" disabled>Отозвать разрешение</button></div>
 <div id="order-details" hidden>
 <h3>Расчёт заказа</h3>
 <div class="order-table" tabindex="0" role="region" aria-label="Товары в заказе"><table>
-<thead><tr><th scope="col">Товар</th><th scope="col">SKU</th><th scope="col">Количество</th><th scope="col">За единицу</th><th scope="col">Стоимость</th></tr></thead>
+<thead><tr><th scope="col">Товар</th><th scope="col">SKU</th><th scope="col" id="order-package-label" hidden>Размер упаковки</th><th scope="col">Количество</th><th scope="col" id="order-unit-label">За единицу</th><th scope="col">Стоимость</th></tr></thead>
 <tbody id="order-lines"></tbody>
 </table></div>
 <dl id="order-quote"></dl>
@@ -50,11 +53,11 @@
 <div id="order-review" hidden>
 <p id="order-amount-help">Сверьте товары, адрес, время и оплату. Введите сумму из строки «Итого», без пробелов и знака ₽ (например, 1234,50). Нажатие может оформить реальный заказ с указанной оплатой.</p>
 <label for="order-amount" id="order-amount-label">Точная итоговая сумма, ₽</label><input id="order-amount" type="text" inputmode="decimal" maxlength="17" autocomplete="off" aria-describedby="order-amount-help" disabled>
-<div class="actions"><button type="button" class="primary" id="order-submit" disabled>Подтверждаю сумму — оформить заказ</button><button type="button" id="order-cancel" disabled>Отменить подтверждение</button></div>
+<div class="actions"><button type="button" class="primary" id="order-submit" disabled>Подтверждаю сумму — оформить заказ</button><button type="button" class="primary" id="order-handoff" hidden disabled>Открыть расчёт в Лавке</button><button type="button" id="order-cancel" disabled>Отменить подтверждение</button></div>
 </div>
 <div id="order-unknown" hidden>
-<p>Результат подготовки или оформления не подтверждён. Не повторяйте операцию. Откройте историю заказов и корзину ВкусВилла в том же аккаунте и вручную проверьте результат. Кнопка ниже только снимает блокировку в ResiCart, а не оформляет и не отменяет заказ.</p>
-<label class="check"><input type="checkbox" id="order-checked" autocomplete="off" disabled>Я проверил(а) историю заказов и корзину ВкусВилла и знаю, был ли оформлен заказ.</label>
+<p id="order-unknown-help"></p>
+<label class="check"><input type="checkbox" id="order-checked" autocomplete="off" disabled><span id="order-checked-label"></span></label>
 <button type="button" id="order-resolve" disabled>Завершить ручную сверку</button>
 </div>
 </section>

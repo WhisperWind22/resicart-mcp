@@ -9,6 +9,26 @@ const id='tunnel_'+ 'a'.repeat(32);
 const config={tunnelId:id,apiKey:'test-local-key-not-real'};
 const rpc=(method,params={},id=1)=>({jsonrpc:'2.0',id,method,params});
 const command=(m=rpc('ping'))=>({request_id:'r1',shard_token:'opaque',command_type:'jsonrpc',channel:'main',jsonrpc:m});
+test('Lavka preparation accepts only current observed product links, never a checkout path or a remote confirmation',async()=>{
+ let count=0;
+ const a=new BrowserAdapter({extension:{inIncognitoContext:false}},['lavka'],{clock:()=>5});
+ const url='https://lavka.yandex.ru/good/fixture-salt';
+ a.refs.set('lavka|'+url,10);
+ a.orders=new Map([['lavka',{prepare:async()=>{count++;return {state:'review_required',store:'lavka'};}}]]);
+ const m=new MCP(a);
+ const call=(name,item,more={})=>m.handle(rpc('tools/call',{name,arguments:{store:'lavka',items:[item],...more}}));
+ const item={url,quantity:1};
+ for(const name of ['order-handoff','order-submit','submit_browser_order'])assert.equal((await call(name,item)).error.code,-32602);
+ for(const invalid of [{...item,confirmed:true},{...item,quantity:0},{...item,quantity:1.5}])
+  assert.equal((await call('prepare_browser_order',invalid)).error.code,-32602);
+ for(const link of [url+'-other','https://lavka.yandex.ru/check','https://vkusvill.ru/goods/fixture-125/'])
+  assert.equal((await call('prepare_browser_order',{...item,url:link})).result.isError,true);
+ assert.equal(count,0);
+ assert.equal((await call('prepare_browser_order',item)).result.structuredContent.state,'review_required');
+ a.refs.set('lavka|'+url,5);
+ assert.equal((await call('prepare_browser_order',item)).result.structuredContent.error,'PRODUCT_REFERENCE_EXPIRED');
+ assert.equal(count,1);
+});
 test('address and format selection are disclosed as actions, ordinary searches remain read-only',async()=>{
  const m=new MCP({status:async()=>({}),execute:async()=>({})});
  const r=await m.handle(rpc('initialize',{protocolVersion:'2025-11-25'}));

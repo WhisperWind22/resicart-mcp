@@ -28,8 +28,8 @@ const tool=(name,description,properties,required=[])=>{
  inputSchema:{type:'object',properties,required,additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}};
 };
 export const tools=Object.freeze([
- {...tool('prepare_browser_order','WRITES to the signed-in VkusVill cart after local opt-in. Only on explicit request for these exact recent product URLs and integer quantities, initially empty cart, at most 10 units. Never submits. Review and confirm in the extension. On failure inspect cart; do not retry.',{
-  store:{type:'string',enum:['vkusvill']},
+ {...tool('prepare_browser_order','WRITES to an empty signed-in cart after separate local opt-in for this store. Only on explicit request for these exact recent product URLs and integer quantities, at most 10 units. Never submits. Review in the extension. Lavka checkout and payment are manual. On failure inspect cart; do not retry.',{
+  store:{type:'string',enum:['vkusvill','lavka']},
   items:{type:'array',minItems:1,maxItems:5,items:{type:'object',additionalProperties:false,required:['url','quantity'],properties:{url:product,quantity:{type:'integer',minimum:1,maximum:10}}}}
  },['store','items']),annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}},
  tool('localcart_echo','Connectivity check; no shop access.',{text:string},['text']),

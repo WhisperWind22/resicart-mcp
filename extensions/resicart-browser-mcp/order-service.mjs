@@ -1,65 +1,90 @@
 import {addressDigest} from './address-selection.mjs';
+import {lavkaOrderPage} from './lavka-order-page.mjs';
 import {orderPage} from './order-page.mjs';
 import {fail, permissions, plain, productURL, text} from './schema.mjs';
 
-const STORE='vkusvill', CART='https://vkusvill.ru/cart/';
-const GUARD='browserMcpOrderGuard', SESSION='browserMcpOrderReview', CONSENT='browserMcpOrderConsent';
+const LAVKA_ORIGIN='https://lavka.yandex.ru', LAVKA_CHECK=LAVKA_ORIGIN+'/check';
+function settings(cart,page,suffix=''){
+ return {cart,page,guard:'browserMcpOrderGuard'+suffix,session:'browserMcpOrderReview'+suffix,
+  consent:'browserMcpOrderConsent'+suffix,operations:new WeakMap(),revocations:new WeakMap()};
+}
+const stores={
+ vkusvill:settings('https://vkusvill.ru/cart/',orderPage),
+ lavka:settings(LAVKA_ORIGIN+'/cart',lavkaOrderPage,'Lavka'),
+};
 const TTL=120_000, PREPARE_MS=75_000, PAGE_MS=8_000, CLICK_MS=6_000, POLL_MS=150;
 const CAP=1_000_000, MAX_LINES=5, MAX_QUANTITY=10;
-const operations=new WeakMap(), revocations=new WeakMap();
 const localErrors=new Set([
  'INVALID_ORDER_LINES','INVALID_ORDER_LIMIT','ORDER_INVALID_NONCE','ORDER_INVALID_ACTION',
  'ORDER_DISABLED','ORDER_BUSY','ORDER_PENDING','ORDER_OUTCOME_UNKNOWN','ORDER_ACCOUNT_CHANGED',
  'ORDER_CART_NOT_EMPTY','ORDER_CART_CHANGED','ORDER_QUOTE_UNAVAILABLE','ORDER_LIMIT_EXCEEDED',
  'ORDER_PAGE_UNAVAILABLE','ORDER_STORAGE_FAILED','ORDER_TIMEOUT','STORE_PERMISSION_REQUIRED','STOPPED',
 ]);
-const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const hex=v=>typeof v==='string'&&v.length===64&&/^[a-f0-9]+$/.test(v);
 const skuText=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v);
+const lavkaSku=v=>typeof v==='string'&&v.length===44&&/^[a-f0-9]+$/.test(v);
+const lavkaURL=/^https:\/\/lavka\.yandex\.ru\/(?:supermarket\/)?good\/([A-Za-z0-9_-]+)$/;
 const amount=v=>Number.isSafeInteger(v)&&v>=0;
 const tabId=v=>Number.isSafeInteger(v)&&v>=0;
 const token=v=>typeof v==='string'&&/^[0-9a-f-]{36}$/.test(v);
-const accountKey=account=>addressDigest(STORE+'\0'+account);
+const accountKey=(store,account)=>addressDigest(store+'\0'+account);
 // chrome.storage does not guarantee object insertion order. Preserve line array order.
 const canonical=value=>JSON.stringify(value,(_,v)=>plain(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 const reviewKey=record=>addressDigest(canonical(record));
-const emptyGuard=()=>({version:1,store:STORE,pending:null});
+const emptyGuard=store=>({version:1,store,pending:null});
 
-function requestedLines(lines){
+function requestedLines(lines,store){
  if(!Array.isArray(lines)||!lines.length||lines.length>MAX_LINES)fail('INVALID_ORDER_LINES');
  const requested=new Map();let total=0;
  for(const line of lines){
   if(!plain(line)||typeof line.url!=='string'||line.url.length>1024||
    !Number.isSafeInteger(line.quantity)||line.quantity<1||(total+=line.quantity)>MAX_QUANTITY)fail('INVALID_ORDER_LINES');
-  let url;try{url=productURL(STORE,line.url);}catch{fail('INVALID_ORDER_LINES');}
-  const sku=new URL(url).pathname.match(/-([0-9]+)\/?$/)?.[1];
-  if(!skuText(sku)||requested.has(sku))fail('INVALID_ORDER_LINES');
-  requested.set(sku,{url,sku,quantity:line.quantity});
+  let url,sku;
+  if(store==='lavka'){
+   const match=lavkaURL.exec(line.url);
+   if(!match||match[0]!==line.url)fail('INVALID_ORDER_LINES');
+   url=line.url;sku=match[1];
+  }else{
+   try{url=productURL(store,line.url);}catch{fail('INVALID_ORDER_LINES');}
+   sku=new URL(url).pathname.match(/-([0-9]+)\/?$/)?.[1];
+   if(!skuText(sku))fail('INVALID_ORDER_LINES');
+  }
+  const identity=store==='lavka'&&lavkaSku(sku.toLowerCase())?sku.toLowerCase():sku;
+  if(requested.has(identity))fail('INVALID_ORDER_LINES');
+  requested.set(identity,{url,sku,quantity:line.quantity});
  }
  return requested;
 }
 
-function guardShape(guard){
- if(!plain(guard)||guard.version!==1||guard.store!==STORE)return false;
+function guardShape(guard,store){
+ if(!plain(guard)||guard.version!==1||guard.store!==store)return false;
  const p=guard.pending;
  return p===null||plain(p)&&hex(p.id)&&['preparing','review_required','submitting','failed','unknown'].includes(p.phase)&&
   amount(p.notAfter)&&(p.phase==='review_required'?hex(p.review)&&p.notAfter===0:p.review===null);
 }
 
-function readSnapshot(result){
+function readSnapshot(result,lavka){
  if(!plain(result)||!hex(result.account)||!hex(result.fingerprint)||typeof result.empty!=='boolean'||
   !Array.isArray(result.lines)||result.empty!==(result.lines.length===0))fail('ORDER_PAGE_UNAVAILABLE');
  if(result.lines.length>MAX_LINES)fail('ORDER_CART_CHANGED');
  const seen=new Set();let total=0;
  const lines=result.lines.map(line=>{
-  if(!plain(line)||!skuText(line.sku)||seen.has(line.sku)||!text(line.title,400)||
-   !Number.isSafeInteger(line.quantity)||line.quantity<1||!amount(line.unit_minor)||!amount(line.line_minor))fail('ORDER_PAGE_UNAVAILABLE');
+  if(!plain(line)||!(lavka?lavkaSku:skuText)(line.sku)||seen.has(line.sku)||!text(line.title,400)||
+   !Number.isSafeInteger(line.quantity)||line.quantity<1||!amount(line.unit_minor)||!amount(line.line_minor)||
+   lavka&&!text(line.amount,160))fail('ORDER_PAGE_UNAVAILABLE');
   seen.add(line.sku);total+=line.quantity;
-  return {sku:line.sku,title:line.title,quantity:line.quantity,unit_minor:line.unit_minor,line_minor:line.line_minor};
+  const item={sku:line.sku,title:line.title,quantity:line.quantity,unit_minor:line.unit_minor,line_minor:line.line_minor};
+  if(lavka)item.amount=line.amount;
+  return item;
  }).sort((a,b)=>a.sku<b.sku?-1:1);
  if(total>MAX_QUANTITY)fail('ORDER_CART_CHANGED');
  const q=result.quote;
  let quote=null;
- if(plain(q)&&amount(q.total_minor)&&amount(q.delivery_minor)&&amount(q.packaging_minor)&&
+ if(lavka){
+  if(plain(q)&&amount(q.total_minor)&&amount(q.delivery_minor)&&amount(q.products_minor)){
+   quote={total_minor:q.total_minor,delivery_minor:q.delivery_minor,products_minor:q.products_minor};
+  }
+ }else if(plain(q)&&amount(q.total_minor)&&amount(q.delivery_minor)&&amount(q.packaging_minor)&&
   text(q.address,500)&&text(q.slot,300)&&text(q.payment,160)&&text(q.seller,300)){
   quote={total_minor:q.total_minor,delivery_minor:q.delivery_minor,packaging_minor:q.packaging_minor,
    address:q.address,slot:q.slot,payment:q.payment,seller:q.seller};
@@ -72,27 +97,46 @@ function hasCounts(snapshot,expected,priorSku,priorQuantity){
   snapshot.lines.every(line=>(line.sku===priorSku?priorQuantity:expected.get(line.sku))===line.quantity);
 }
 
+function sameLavkaLine(line,prior,increment=0){
+ return !!line&&line.sku===prior.sku&&line.quantity===prior.quantity+increment&&
+  line.title===prior.title&&line.amount===prior.amount&&line.unit_minor===prior.unit_minor&&
+  line.line_minor===prior.line_minor+increment*prior.unit_minor;
+}
+
+const normalized=value=>value.normalize('NFKC').toLowerCase().replace(/[\u00ad«»“”"]/gu,'').replace(/\s+/gu,' ').trim();
+function matchesLavkaAdded(line,proof){
+ if(line.quantity!==1||line.unit_minor!==proof.unit_minor||line.line_minor!==proof.unit_minor)return false;
+ const packageAmount=normalized(proof.amount).replaceAll(' ','');
+ if(!packageAmount||normalized(line.amount).replaceAll(' ','')!==packageAmount)return false;
+ const cartTitle=normalized(line.title),pdpTitle=normalized(proof.title);
+ return !!cartTitle&&pdpTitle.startsWith(cartTitle)&&
+  (pdpTitle.length===cartTitle.length||/[\s\p{P}]/u.test(pdpTitle[cartTitle.length]));
+}
+
 function checkout(snapshot,limit){
  if(!snapshot.quote)fail('ORDER_QUOTE_UNAVAILABLE');
  if(snapshot.quote.total_minor>limit)fail('ORDER_LIMIT_EXCEEDED');
 }
 
 export class OrderService{
- #api;#local;#session;#clock;
- constructor(api,{clock=()=>Date.now()}={}){
+ #api;#local;#session;#clock;#store;#settings;
+ constructor(api,{clock=()=>Date.now(),store='vkusvill'}={}){
+  if(typeof store!=='string'||!Object.hasOwn(stores,store))fail('ORDER_INVALID_ACTION');
   this.#api=api;this.#local=api.storage?.local;this.#session=api.storage?.session;this.#clock=clock;
+  this.#store=store;this.#settings=stores[store];
  }
 
  async #stored(){
+  const {guard:key,consent:sessionKey}=this.#settings;
   try{
    await this.#local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
-   const saved=await this.#local.get(GUARD);
+   const saved=await this.#local.get(key);
    if(!plain(saved))fail('ORDER_STORAGE_FAILED');
-   const guard=Object.hasOwn(saved,GUARD)?saved[GUARD]:emptyGuard();
-   if(!guardShape(guard))fail('ORDER_STORAGE_FAILED');
-   const consent=(await this.#session.get(CONSENT))[CONSENT];
+   const guard=Object.hasOwn(saved,key)?saved[key]:emptyGuard(this.#store);
+   if(!guardShape(guard,this.#store))fail('ORDER_STORAGE_FAILED');
+   const consent=(await this.#session.get(sessionKey))[sessionKey];
    if(consent===undefined)return {...guard,limit_minor:0,account:null};
-   if(plain(consent)&&consent.store===STORE&&amount(consent.limit_minor)&&consent.limit_minor>0&&
+   if(plain(consent)&&consent.store===this.#store&&amount(consent.limit_minor)&&consent.limit_minor>0&&
     consent.limit_minor<=CAP&&hex(consent.account)){
     return {...guard,limit_minor:consent.limit_minor,account:consent.account};
    }
@@ -101,25 +145,28 @@ export class OrderService{
  }
 
  async #save(guard){
-  try{await this.#local.set({[GUARD]:{version:1,store:STORE,pending:guard.pending}});}
+  try{await this.#local.set({[this.#settings.guard]:{version:1,store:this.#store,pending:guard.pending}});}
   catch{fail('ORDER_STORAGE_FAILED');}
  }
 
  async #consent(limit_minor,account=null){
+  const key=this.#settings.consent;
   try{
-   if(limit_minor)await this.#session.set({[CONSENT]:{store:STORE,limit_minor,account}});
-   else await this.#session.remove(CONSENT);
+   if(limit_minor)await this.#session.set({[key]:{store:this.#store,limit_minor,account}});
+   else await this.#session.remove(key);
   }catch{fail('ORDER_STORAGE_FAILED');}
  }
 
  async #readSession(){
-  try{return (await this.#session.get(SESSION))[SESSION];}catch{fail('ORDER_STORAGE_FAILED');}
+  const key=this.#settings.session;
+  try{return (await this.#session.get(key))[key];}catch{fail('ORDER_STORAGE_FAILED');}
  }
 
  async #saveSession(record){
+  const key=this.#settings.session;
   try{
-   if(record)await this.#session.set({[SESSION]:record});
-   else await this.#session.remove(SESSION);
+   if(record)await this.#session.set({[key]:record});
+   else await this.#session.remove(key);
   }catch{fail('ORDER_STORAGE_FAILED');}
  }
 
@@ -156,6 +203,7 @@ export class OrderService{
  }
 
  async #exclusive(work,{revocation=false}={}){
+  const {operations,revocations}=this.#settings;
   if(!this.#local||!this.#session)fail('ORDER_STORAGE_FAILED');
   if(operations.has(this.#local)||!revocation&&revocations.has(this.#local))fail('ORDER_BUSY');
   const active={phase:null,limit_minor:0,revoked:false,done:null};
@@ -184,10 +232,10 @@ export class OrderService{
  }
 
  #stage(ctx,ms){return {...ctx,deadline:Math.min(ctx.deadline,this.#clock()+ms)};}
- async #wait(ctx){await this.#bounded(ctx,()=>new Promise(resolve=>setTimeout(resolve,Math.min(POLL_MS,ctx.deadline-this.#clock()))));}
+ async #wait(ctx,ms=POLL_MS){await this.#bounded(ctx,()=>new Promise(resolve=>setTimeout(resolve,Math.min(ms,ctx.deadline-this.#clock()))));}
 
  async #permitted(ctx){
-  if(this.#api.extension?.inIncognitoContext||!await this.#bounded(ctx,()=>this.#api.permissions.contains(permissions([STORE]))))fail('STORE_PERMISSION_REQUIRED');
+  if(this.#api.extension?.inIncognitoContext||!await this.#bounded(ctx,()=>this.#api.permissions.contains(permissions([this.#store]))))fail('STORE_PERMISSION_REQUIRED');
  }
 
  async #ready(ctx,id,url){
@@ -199,14 +247,19 @@ export class OrderService{
   }
  }
 
- async #newTab(ctx,owner){
+ #watch(owner){
   const activation=info=>{if(owner.id===info.tabId)owner.activated=true;};
-  owner.detach=()=>this.#api.tabs.onActivated?.removeListener(activation);
   this.#api.tabs.onActivated?.addListener(activation);
+  return ()=>this.#api.tabs.onActivated?.removeListener(activation);
+ }
+
+ async #newTab(ctx,owner){
+  const {cart}=this.#settings;
+  owner.detach=this.#watch(owner);
   await this.#bounded(ctx,async()=>{
-   const tab=await this.#api.tabs.create({url:CART,active:false});
+   const tab=await this.#api.tabs.create({url:cart,active:false});
    if(!tabId(tab?.id))fail('ORDER_PAGE_UNAVAILABLE');
-   owner.id=tab.id;owner.url=CART;owner.activated||=tab.active===true;
+   owner.id=tab.id;owner.url=cart;owner.activated||=tab.active===true;
    if(owner.finished)await this.#close(owner);
   });
  }
@@ -233,7 +286,7 @@ export class OrderService{
  async #script(ctx,target,command,onDispatch){
   const results=await this.#bounded(ctx,()=>{
    onDispatch?.();
-   return this.#api.scripting.executeScript({target,world:'ISOLATED',func:orderPage,args:[command]});
+   return this.#api.scripting.executeScript({target,world:'ISOLATED',func:this.#settings.page,args:[command]});
   });
   const result=results?.[0];
   if(!Array.isArray(results)||results.length!==1||result?.frameId!==0||!text(result.documentId,128)||
@@ -241,11 +294,12 @@ export class OrderService{
   return {documentId:result.documentId,value:result.result};
  }
 
- async #inspect(ctx,id){
+ async #inspect(ctx,id,doc){
   for(;;){
-   await this.#ready(ctx,id,CART);
-   const {documentId,value}=await this.#script(ctx,{tabId:id,frameIds:[0]},{op:'inspect'});
-   if(!value.error)return {documentId,snapshot:readSnapshot(value)};
+   await this.#ready(ctx,id,this.#settings.cart);
+   const target=doc?{tabId:id,documentIds:[doc]}:{tabId:id,frameIds:[0]};
+   const {documentId,value}=await this.#script(ctx,target,{op:'inspect'});
+   if(!value.error)return {documentId,snapshot:readSnapshot(value,this.#store==='lavka')};
    if(value.error!=='ORDER_PAGE_UNAVAILABLE')fail('ORDER_PAGE_UNAVAILABLE');
    await this.#wait(ctx);
   }
@@ -262,6 +316,49 @@ export class OrderService{
   }
  }
 
+ async #reloadCart(ctx,id,delay=0){
+  if(delay)await this.#wait(ctx,delay);
+  await this.#ready(ctx,id,this.#settings.cart);
+  await this.#bounded(ctx,()=>this.#api.tabs.reload(id));
+ }
+
+ async #lavkaAfter(ctx,id,prior,{sku,proof}){
+  const stage=this.#stage(ctx,PAGE_MS);
+  const increment=!proof,previousLines=prior.snapshot.lines;
+  let staleDocument,retried=false;
+  if(increment){
+   // The increment button updates its own document optimistically. Only a
+   // new document can confirm the quantity before another mutation or review.
+   staleDocument=prior.documentId;
+   await this.#reloadCart(stage,id,800);
+  }
+  for(;;){
+   const observed=await this.#inspect(stage,id),{lines,account}=observed.snapshot;
+   if(observed.documentId===staleDocument){await this.#wait(stage);continue;}
+   if(account!==prior.snapshot.account)fail('ORDER_ACCOUNT_CHANGED');
+   let changed=false;
+   for(const item of previousLines){
+    const line=lines.find(line=>line.sku===item.sku);
+    if(increment&&sku===item.sku&&sameLavkaLine(line,item,1))changed=true;
+    else if(!sameLavkaLine(line,item))fail('ORDER_CART_CHANGED');
+   }
+   if(increment){
+    if(lines.length!==previousLines.length)fail('ORDER_CART_CHANGED');
+    if(changed)return observed;
+   }else if(lines.length!==previousLines.length){
+    if(lines.length!==previousLines.length+1)fail('ORDER_CART_CHANGED');
+    const added=lines.find(line=>!previousLines.some(item=>item.sku===line.sku));
+    if(!added||lavkaSku(sku.toLowerCase())&&added.sku!==sku||!matchesLavkaAdded(added,proof))fail('ORDER_CART_CHANGED');
+    return {...observed,sku:added.sku};
+   }
+   if(!retried){
+    // A newly loaded cart can still show the previously verified quantities.
+    await this.#reloadCart(stage,id,800);
+    staleDocument=observed.documentId;retried=true;
+   }else await this.#wait(stage);
+  }
+ }
+
  async #click(ctx,id,url,doc,command,claim,onDispatch){
   const stage=this.#stage(ctx,CLICK_MS);
   await this.#permitted(stage);
@@ -272,10 +369,12 @@ export class OrderService{
   const ack=await this.#script(stage,target,{...command,notAfter:stage.deadline},onDispatch);
   if(ack.value.clicked===false)onDispatch(false);
   if(ack.value.error||ack.value.clicked!==true)fail('ORDER_PAGE_UNAVAILABLE');
+  return ack.value;
  }
 
  async prepare(lines,{signal}={}){
-  const requested=requestedLines(lines);
+  const {cart}=this.#settings,lavka=this.#store==='lavka';
+  const requested=requestedLines(lines,this.#store);
   return this.#exclusive(async active=>{
    let guard=await this.#stored();
    if(guard.pending)fail(['preparing','submitting','unknown'].includes(guard.pending.phase)?'ORDER_OUTCOME_UNKNOWN':'ORDER_PENDING');
@@ -289,7 +388,7 @@ export class OrderService{
     await this.#permitted(ctx);await this.#newTab(this.#stage(ctx,PAGE_MS),owner);
     let observed=await this.#inspect(this.#stage(ctx,PAGE_MS),owner.id);
     const account=observed.snapshot.account;
-    if(await accountKey(account)!==guard.account)fail('ORDER_ACCOUNT_CHANGED');
+    if(await accountKey(this.#store,account)!==guard.account)fail('ORDER_ACCOUNT_CHANGED');
     if(!observed.snapshot.empty)fail('ORDER_CART_NOT_EMPTY');
     const nonce=crypto.randomUUID(),id=await addressDigest(nonce);
     this.#check(ctx);
@@ -297,27 +396,38 @@ export class OrderService{
     guard={...guard,pending:{id,phase:'preparing',review:null,notAfter:0}};
     await this.#save(guard);guarded=true;
     const counts=new Map();let previousQuantity=0;
-    for(const {url,sku,quantity} of requested.values()){
+    for(const {url,sku:slug,quantity} of requested.values()){
+     let sku=slug;
+     if(counts.has(lavka?sku.toLowerCase():sku))fail('ORDER_CART_CHANGED');
      for(let n=0;n<quantity;n++){
-       if(n===0){
-        await this.#navigate(ctx,owner,url);
-        await this.#click(ctx,owner.id,url,null,{op:'add',account,sku,quantity:1,url,previousQuantity},claim,dispatch);
-        await this.#navigate(ctx,owner,CART);
-       }else{
-        await this.#click(ctx,owner.id,CART,observed.documentId,{op:'increment',account,sku,fingerprint:observed.snapshot.fingerprint},claim,dispatch);
-       }
-       counts.set(sku,n+1);
-       observed=await this.#cartAfter(ctx,owner.id,account,counts,sku,n);
-       dirty=true;unconfirmed=false;previousQuantity++;
+      const prior=observed;
+      let proof;
+      if(n===0){
+       await this.#navigate(ctx,owner,url);
+       proof=await this.#click(ctx,owner.id,url,null,{op:'add',account,sku,quantity:1,url,previousQuantity},claim,dispatch);
+       if(lavka&&(!text(proof.title,400)||!amount(proof.unit_minor)||!text(proof.amount,160)))fail('ORDER_PAGE_UNAVAILABLE');
+       await this.#navigate(ctx,owner,cart);
+      }else{
+       await this.#click(ctx,owner.id,cart,prior.documentId,{op:'increment',account,sku,fingerprint:prior.snapshot.fingerprint},claim,dispatch);
       }
+      if(lavka){
+       observed=await this.#lavkaAfter(ctx,owner.id,prior,{sku,proof});
+       if(n===0)sku=observed.sku;
+      }
+      counts.set(sku,n+1);
+      if(!lavka)observed=await this.#cartAfter(ctx,owner.id,account,counts,sku,n);
+      dirty=true;unconfirmed=false;previousQuantity++;
      }
+    }
+    const verified=observed.snapshot.lines;
     const quoteStage=this.#stage(ctx,PAGE_MS);
     while(!observed.snapshot.quote){
      if(this.#clock()+POLL_MS>=quoteStage.deadline)fail('ORDER_QUOTE_UNAVAILABLE');
      await this.#wait(quoteStage);
      observed=await this.#inspect(quoteStage,owner.id);
      if(observed.snapshot.account!==account)fail('ORDER_ACCOUNT_CHANGED');
-     if(!hasCounts(observed.snapshot,counts))fail('ORDER_CART_CHANGED');
+     if(!hasCounts(observed.snapshot,counts)||
+      lavka&&!observed.snapshot.lines.every((line,i)=>sameLavkaLine(line,verified[i])))fail('ORDER_CART_CHANGED');
     }
     checkout(observed.snapshot,guard.limit_minor);
     const created=this.#clock();
@@ -329,7 +439,7 @@ export class OrderService{
     this.#check(ctx);
     await this.#save({...guard,pending:{id,phase:'review_required',review,notAfter:0}});
     this.#check(ctx);
-    return {state:'review_required',store:STORE};
+    return {state:'review_required',store:this.#store};
    }catch(e){
     if(guarded){
      if(unconfirmed){
@@ -354,7 +464,7 @@ export class OrderService{
   try{
    await this.#permitted(ctx);await this.#newTab(ctx,owner);
    const {snapshot}=await this.#inspect(ctx,owner.id);
-   const account=await accountKey(snapshot.account);
+   const account=await accountKey(this.#store,snapshot.account);
    this.#check(ctx);
    await this.#consent(limit,account);
    return this.#state({limit_minor:limit},'idle');
@@ -365,6 +475,7 @@ export class OrderService{
  }
 
  async #disable(){
+  const {operations,revocations}=this.#settings;
   if(!this.#local||!this.#session)fail('ORDER_STORAGE_FAILED');
   const inFlight=revocations.get(this.#local);
   if(inFlight)return inFlight;
@@ -390,8 +501,7 @@ export class OrderService{
   const before=await this.#inspect(ctx,review.tabId);
   const expected=canonical(review.snapshot);
   if(before.documentId!==review.documentId||canonical(before.snapshot)!==expected)fail('ORDER_CART_CHANGED');
-  await this.#ready(ctx,review.tabId,CART);
-  await this.#bounded(ctx,()=>this.#api.tabs.reload(review.tabId));
+  await this.#reloadCart(ctx,review.tabId);
   const lines=canonical(review.snapshot.lines);
   let freshDocument;
   for(;;){
@@ -402,7 +512,7 @@ export class OrderService{
      canonical(after.snapshot.lines)!==lines)fail('ORDER_CART_CHANGED');
     if(after.snapshot.quote){
      if(canonical(after.snapshot)!==expected||
-      await accountKey(after.snapshot.account)!==guard.account)fail('ORDER_CART_CHANGED');
+      await accountKey(this.#store,after.snapshot.account)!==guard.account)fail('ORDER_CART_CHANGED');
      checkout(after.snapshot,guard.limit_minor);return after;
     }
    }
@@ -419,7 +529,7 @@ export class OrderService{
   let dispatched=false,acknowledged=false;
   const claim=async notAfter=>{guard=await this.#transition(guard,'submitting',notAfter);};
   try{
-   await this.#click(ctx,review.tabId,CART,observed.documentId,
+   await this.#click(ctx,review.tabId,this.#settings.cart,observed.documentId,
     {op:'submit',account:observed.snapshot.account,fingerprint:observed.snapshot.fingerprint},claim,(possible=true)=>{dispatched=possible;});
    acknowledged=true;
   }catch(e){if(e?.message==='ORDER_STORAGE_FAILED')throw e;}
@@ -428,13 +538,38 @@ export class OrderService{
   return (await this.#current(await this.#transition(guard,dispatched?'unknown':'failed',notAfter))).view;
  }
 
+ async #handoff(active,guard,review){
+  const owner={id:review.tabId};
+  const ctx={active,owner,deadline:Math.min(review.expires,this.#clock()+PAGE_MS)};
+  const detach=this.#watch(owner);
+  try{
+   const fresh=await this.#fresh(ctx,guard,review);
+   // Verify the same reloaded document immediately before activating the tab.
+   const final=await this.#inspect(ctx,owner.id,fresh.documentId);
+   if(canonical(final.snapshot)!==canonical(review.snapshot))fail('ORDER_CART_CHANGED');
+   const handoff={...ctx,owner:null};
+   await this.#bounded(handoff,()=>{
+    this.#check(ctx);
+    return this.#api.tabs.update(owner.id,{url:LAVKA_CHECK,active:true});
+   });
+   const tab=await this.#ready(handoff,owner.id,LAVKA_CHECK);
+   if(tab.active!==true)fail('ORDER_PAGE_UNAVAILABLE');
+  }catch{return (await this.#current(await this.#transition(guard,'failed'))).view;}
+  finally{detach();}
+  await this.#saveSession(null);
+  return this.#state(await this.#transition(guard,null),'idle',{handed_off:true});
+ }
+
  async control(action,data={}){
+  const storeAction=this.#store==='lavka'?'order-handoff':'order-submit';
+  if(data.store!==undefined&&data.store!==this.#store||
+   !(action===storeAction||['order-view','order-limit','order-cancel','order-resolve'].includes(action)))fail('ORDER_INVALID_ACTION');
   if(action==='order-limit'){
    if(!amount(data.limit_minor)||data.limit_minor>CAP)fail('INVALID_ORDER_LIMIT');
    if(data.limit_minor===0)return this.#disable();
   }
   if(action==='order-view'){
-   const active=operations.get(this.#local);
+   const active=this.#settings.operations.get(this.#local);
    if(active?.phase)return {state:active.phase,limit_minor:active.limit_minor};
   }
   return this.#exclusive(async active=>{
@@ -442,12 +577,11 @@ export class OrderService{
    const {guard,view,review}=current;
    if(action==='order-view')return view;
    if(action==='order-limit')return this.#enable(active,guard,data.limit_minor);
-   if(!['order-submit','order-cancel','order-resolve'].includes(action))fail('ORDER_INVALID_ACTION');
    if(!token(data.nonce)||data.nonce!==view.nonce)fail('ORDER_INVALID_NONCE');
-   if(action==='order-submit'){
+   if(action===storeAction){
     if(view.state==='unknown')fail('ORDER_OUTCOME_UNKNOWN');
     if(view.state==='failed')return view;
-    return this.#submit(active,guard,review);
+    return action==='order-handoff'?this.#handoff(active,guard,review):this.#submit(active,guard,review);
    }
    if(action==='order-resolve'?view.state!=='unknown':view.state!=='review_required'&&view.state!=='failed')fail('ORDER_PENDING');
    // An injection may have lost its response while still queued. Do not accept

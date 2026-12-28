@@ -11,7 +11,7 @@ import {OrderService} from './order-service.mjs';
 export class Connection{
  constructor(api,{Adapter=BrowserAdapter,Protocol=MCP}={}){
   this.api=api;this.Adapter=Adapter;this.Protocol=Protocol;this.browser=null;
-  this.orders=new OrderService(api);
+  this.orders=new Map(['vkusvill','lavka'].map(store=>[store,new OrderService(api,{store})]));
   this.requests=new Map();this.cancelled=new Set();this.session=null;this.starting=false;this.creating=null;this.generation=0;
   this.saved=new ConnectionStore(api);this.journal=new CommandJournal(api);this.savedSlot=null;this.stopping=false;this.restoreCode=null;
  }
@@ -156,9 +156,12 @@ export class Connection{
   if(m.target!=='localcart-control'||!this.trusted(sender,'connect.html'))fail('INVALID_ARGUMENTS');
   if(m.uiVersion!==undefined&&m.uiVersion!==VERSION&&!['status','stop'].includes(m.action))fail('EXTENSION_RELOAD_REQUIRED');
   if(m.action==='status')return this.status();
-  if(['order-view','order-submit','order-limit','order-cancel','order-resolve'].includes(m.action)){
+  if(['order-view','order-submit','order-limit','order-cancel','order-resolve','order-handoff'].includes(m.action)){
    if(m.uiVersion!==VERSION||sender.frameId!==0||!sender.tab||sender.tab.url!==sender.url)fail('INVALID_ARGUMENTS');
-   return this.orders.control(m.action,m);
+   const store=m.store===undefined?'vkusvill':m.store;
+   const service=this.orders.get(store);
+   if(!service||m.action==='order-submit'&&store!=='vkusvill'||m.action==='order-handoff'&&store!=='lavka')fail('ORDER_INVALID_ACTION');
+   return service.control(m.action,m);
   }
   if(this.stopping&&m.action!=='stop')fail('STOPPED');
   if(m.action==='reconnect'){await this.restore({user:true,...(m.stores!==undefined?{stores:m.stores}:{})});return this.status();}
