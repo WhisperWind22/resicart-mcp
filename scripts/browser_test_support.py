@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,6 +53,34 @@ def launch_options(playwright) -> dict:
     if hasattr(os, 'geteuid') and os.geteuid() == 0:
         args.append('--no-sandbox')  # Disposable fixture profiles only.
     return {'executable_path': str(binary.resolve()), 'headless': True, 'args': args}
+
+
+class ChromiumTestCase(unittest.TestCase):
+    """One browser per suite, isolated contexts per fixture."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        require_playwright()
+        from playwright.sync_api import sync_playwright
+
+        pw = sync_playwright().start()
+        cls.addClassCleanup(pw.stop)
+        cls.browser = pw.chromium.launch(**launch_options(pw))
+        cls.addClassCleanup(cls.browser.close)
+
+    def fixture_context(self, **options):
+        context = self.browser.new_context(service_workers='block', **options)
+        context.route('**/*', lambda route: route.abort())
+        return context
+
+
+def page_reader_script(root: Path) -> str:
+    # Supply a synthetic location without navigating to a merchant.
+    source = (root / 'page-reader.mjs').read_text(encoding='utf-8').replace(
+        'export function readPage', 'function readPage', 1,
+    )
+    return '(args)=>{const location={href:args.expectedURL};' + source + ';return readPage(args)}'
 
 
 def connection_html(root: Path) -> str:

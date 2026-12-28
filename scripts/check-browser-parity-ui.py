@@ -5,12 +5,9 @@ import os
 import unittest
 
 from browser_test_support import (
-    MODULE_LOADER, connection_html, extension_root, launch_options,
-    manifest_version, module_sources, require_playwright,
+    ChromiumTestCase, MODULE_LOADER, connection_html, extension_root,
+    manifest_version, module_sources,
 )
-
-require_playwright()
-from playwright.sync_api import sync_playwright
 
 EXT = extension_root()
 MOCK = r'''(()=>{
@@ -38,21 +35,11 @@ MOCK = r'''(()=>{
 })();'''
 
 
-class UITests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(**launch_options(cls.pw))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.browser.close()
-        cls.pw.stop()
-
+class UITests(ChromiumTestCase):
     def setUp(self):
-        self.context = self.browser.new_context(viewport={'width': 1280, 'height': 960}, service_workers='block')
-        self.context.route('**/*', lambda route: route.abort())
-        self.page = self.context.new_page()
+        context = self.fixture_context(viewport={'width': 1280, 'height': 960})
+        self.addCleanup(context.close)
+        self.page = context.new_page()
         self.errors = []
         self.page.on('pageerror', lambda error: self.errors.append(str(error)))
         self.page.set_content(connection_html(EXT))
@@ -67,7 +54,6 @@ class UITests(unittest.TestCase):
         self.page.evaluate('fixture.calls=[]')
 
     def tearDown(self):
-        self.context.close()
         self.assertEqual(self.errors, [])
 
     def start(self):

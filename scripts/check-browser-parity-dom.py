@@ -1,46 +1,34 @@
 #!/usr/bin/env python3
 """Optional offline Chromium DOM regressions. All pages are synthetic; no shop requests."""
 import unittest
-from browser_test_support import extension_root, launch_options, require_playwright
+from browser_test_support import ChromiumTestCase, extension_root, page_reader_script
 
-require_playwright()
-from playwright.sync_api import sync_playwright
 EXT = extension_root()
 URLS = {
     'ozon': 'https://www.ozon.ru/product/fixture-123/',
     'wildberries': 'https://www.wildberries.ru/catalog/123/detail.aspx',
     'lavka': 'https://lavka.yandex.ru/good/fixture-milk',
 }
-class DOMTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(**launch_options(cls.pw))
-        cls.reader = (EXT/'page-reader.mjs').read_text(encoding='utf-8').replace('export function readPage', 'function readPage', 1)
-    @classmethod
-    def tearDownClass(cls):
-        cls.browser.close(); cls.pw.stop()
+
+
+class DOMTests(ChromiumTestCase):
+    reader = page_reader_script(EXT)
+
     def read(self, store, html, kind='product'):
-        context=self.browser.new_context(service_workers='block')
-        context.route('**/*', lambda route: route.abort())
-        page=context.new_page()
-        page.route('**/*', lambda route: route.abort())
-        page.set_content('<html><body>'+html+'</body></html>')
-        try:
-            # A synthetic location fixture avoids administrator-blocked merchant navigation.
-            # Real Chromium renders DOM; URL and Chrome APIs are not live integration.
-            return page.evaluate('(args)=>{const location={href:args.expectedURL};'+self.reader+';return readPage(args)}',dict(store=store,kind=kind,limit=10,expectedURL=URLS[store]))
-        finally:
-            context.close()
+        with self.fixture_context() as context:
+            page = context.new_page()
+            page.set_content('<html><body>' + html + '</body></html>')
+            return page.evaluate(self.reader, dict(store=store, kind=kind, limit=10, expectedURL=URLS[store]))
+
     def test_lavka_sidebar_is_never_a_search_result_or_freshness_signal(self):
-        with self.browser.new_context(service_workers='block') as context:
+        with self.fixture_context() as context:
             page=context.new_page()
             base='https://lavka.yandex.ru/'
             page.set_content(f'''<input type="search" value="milk">
               <aside data-testid="mini-cart"><a href="{base}good/cart-only">Private cart</a></aside>
               <main><div data-testid="search-result"></div></main>''')
             def results():
-                return page.evaluate('(args)=>{const location={href:args.expectedURL};'+self.reader+';return readPage(args)}',
+                return page.evaluate(self.reader,
                     dict(store='lavka',expectedQuery='milk',expectedURL=base+'search?text=milk'))
             self.assertEqual(results(),{'error':'CATALOG_NOT_READY'})
             url=base+'supermarket/good/milk'
@@ -53,13 +41,13 @@ class DOMTests(unittest.TestCase):
             old=page.evaluate('(url)=>{const location={href:url};'+setter+';return setLavkaQuery({expectedURL:url,query:"coffee"})}',base)
             self.assertEqual(old['before_signature'],url)
     def test_lavka_switch_only_uses_the_unique_native_header_radio(self):
-        with self.browser.new_context(service_workers='block') as context:
+        with self.fixture_context() as context:
             page=context.new_page()
             switch='''<div data-testid="depot-switcher">
               <label data-testid="segmented-control-option-regular"><input type="radio" name="depot" checked>Лавка у дома</label>
               <label data-testid="segmented-control-option-supermarket"><input type="radio" name="depot">Большая Лавка</label></div>'''
             def select(value):
-                return page.evaluate('(args)=>{const location={href:args.expectedURL};'+self.reader+';return readPage(args)}',
+                return page.evaluate(self.reader,
                     dict(store='lavka',kind='lavka_format',expectedURL='https://lavka.yandex.ru/',requestedFormat=value))
             def load(body):
                 page.set_content('<header data-testid="headerArea">'+body+'</header><button onclick="window.cart=true">Большая Лавка</button>')
@@ -138,12 +126,12 @@ class DOMTests(unittest.TestCase):
         r=self.read('lavka','<h1>Milk</h1><div data-testid="product-price">100 ₽</div><div data-testid="product-price">200 ₽</div>')
         self.assertIsNone(r['items'][0]['price_text'])
     def lavka_query(self,html,query='milk'):
-        context=self.browser.new_context(service_workers='block');context.route('**/*',lambda route:route.abort());page=context.new_page()
-        page.route('**/*',lambda route:route.abort());page.set_content(html)
         source=(EXT/'lavka-search.mjs').read_text(encoding='utf-8').replace('export function setLavkaQuery','function setLavkaQuery',1)
-        try:
+        with self.fixture_context() as context:
+            page = context.new_page()
+            page.set_content(html)
             return page.evaluate('(args)=>{const location={href:args.expectedURL};'+source+";let submitted=false,events=0;document.querySelector('form')?.addEventListener('submit',e=>{e.preventDefault();submitted=true});document.querySelector('input')?.addEventListener('input',()=>events++);const result=setLavkaQuery(args);return {result,submitted,events,value:document.querySelector('input')?.value};}",dict(expectedURL='https://lavka.yandex.ru/search',query=query))
-        finally: context.close()
+
     def test_lavka_uses_native_input_event_without_form_submission(self):
         r=self.lavka_query('''<form><input type="search" value="old"><button>Submit</button></form>
             <main><div data-testid="search-result"><article data-testid="product-card">

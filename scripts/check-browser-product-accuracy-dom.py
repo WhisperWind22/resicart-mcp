@@ -2,50 +2,29 @@
 """Optional real-DOM checks on synthetic pages; no live merchant requests or profile."""
 import json
 import unittest
-from browser_test_support import extension_root, launch_options, require_playwright
+from browser_test_support import ChromiumTestCase, extension_root, page_reader_script
 
-require_playwright()
-from playwright.sync_api import sync_playwright
-
-
-EXT = extension_root()
 PRODUCT = 'https://www.ozon.ru/product/fixture-shirt-123/'
 SEARCH = 'https://www.ozon.ru/search/?text=shirt'
 MARKET_PRODUCT = 'https://market.yandex.ru/card/fixture-lamp/103600000001'
 MARKET_SEARCH = 'https://market.yandex.ru/search?text=lamp'
 
 
-class ProductAccuracyDOMTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(**launch_options(cls.pw))
-        cls.reader = (EXT / 'page-reader.mjs').read_text(encoding='utf-8').replace(
-            'export function readPage', 'function readPage', 1,
-        )
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.browser.close()
-        cls.pw.stop()
+class ProductAccuracyDOMTests(ChromiumTestCase):
+    reader = page_reader_script(extension_root())
 
     def observe(self, html, kind='product', store='ozon'):
-        context = self.browser.new_context(service_workers='block')
-        context.route('**/*', lambda route: route.abort())
-        try:
+        with self.fixture_context() as context:
             page = context.new_page()
-            page.route('**/*', lambda route: route.abort())
             page.set_content('<html><body>' + html + '</body></html>')
             before = page.content()
             product, search = (MARKET_PRODUCT, MARKET_SEARCH) if store == 'yandex_market' else (PRODUCT, SEARCH)
             result = page.evaluate(
-                '(args)=>{const location={href:args.expectedURL};' + self.reader + ';return readPage(args)}',
+                self.reader,
                 dict(store=store, kind=kind, limit=10, expectedURL=product if kind == 'product' else search),
             )
             self.assertEqual(page.content(), before)
             return result
-        finally:
-            context.close()
 
     def test_card_uses_title_and_visible_price_after_badge_rating_and_old_amount(self):
         result = self.observe(f'''<article>
