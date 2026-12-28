@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {STORES,VERSION,permissions} from '../extensions/resicart-browser-mcp/schema.mjs';
+
+const trusted={isTrusted:true},synthetic={isTrusted:false};
+const idle=(limit_minor=0)=>({state:'idle',limit_minor});
+const review=(nonce,expires=Date.now()+60_000)=>({state:'review_required',nonce,expires,limit_minor:100_000,
+ lines:[{sku:'85123',title:'Напиток <strong>ягодный</strong>',quantity:2,unit_minor:19995,line_minor:39990}],
+ quote:{total_minor:46512,delivery_minor:5000,packaging_minor:1522,address:'Тестовый дом, 7',slot:'17:00–19:00',payment:'Карта •••• 9876',seller:'Тестовый продавец'}});
+class Element{
+ value='';checked=false;disabled=false;hidden=true;textContent='';children=[];
+ append(...children){this.children.push(...children);}
+ replaceChildren(...children){this.children=children;}
+ get text(){return this.textContent+this.children.map(child=>child.text??child).join(' ');}
+}
+let instance=0;
+async function withUI({view=idle(),active=false,allowed=true}={},run){
+ const elements=new Map(),permissionsRequested=[],messages=[],listeners=new Map(),inputs=[];
+ const get=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
+ const saved={saved:true,enabled:true,can_forget:true,storage:'browser',stores:['ozon']};
+ let connection={active,code:active?'CONNECTED':'STOPPED',stores:['ozon'],remembered:saved};
+ let tick,orderHandler;
+ const globals=['document','window','chrome','setInterval','clearInterval'];
+ const descriptors=new Map(globals.map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
+ const drain=()=>new Promise(resolve=>setImmediate(resolve));
+ try{
+  globalThis.document={visibilityState:'visible',getElementById:get,querySelector:()=>get('order-panel'),
+   createElement:tag=>{const e=new Element();if(tag==='input')inputs.push(e);return e;},createTextNode:text=>text,
+   addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)};
+  globalThis.window={addEventListener(){}};
+  globalThis.setInterval=fn=>{tick=fn;return 1;};globalThis.clearInterval=()=>{};
+  globalThis.chrome={storage:{local:{get:async()=>({browserMcpPreferences:{stores:['ozon']}})}},
+   permissions:{request:async request=>{permissionsRequested.push(request);return allowed;}},
+   runtime:{sendMessage:async message=>{
+    messages.push(message);
+    const {action,stores}=message;
+    if(action==='stop')connection={...connection,active:false,code:'STOPPED'};
+    if(action==='reconnect')connection={...connection,active:true,code:'CONNECTED',stores};
+    if(action.startsWith('order-')){
+     if(action==='order-view')return {ok:true,data:structuredClone(view)};
+     const result=await orderHandler?.(message);
+     if(result)return result;
+     if(action==='order-limit')view=idle(message.limit_minor);
+     if(action==='order-cancel'||action==='order-resolve')view=idle(view.limit_minor);
+     return {ok:true,data:structuredClone(view)};
+    }
+    return {ok:true,version:VERSION,data:connection};
+   }}};
+  await import('../extensions/resicart-browser-mcp/connect.mjs?order-ui='+ ++instance);
+  await drain();
+  await run({get,messages,permissionsRequested,inputs,setView:v=>{view=v;},onOrder:fn=>{orderHandler=fn;},
+   poll:async()=>{tick();await drain();},visibility:async value=>{
+    document.visibilityState=value;listeners.get('visibilitychange')();await drain();
+   }});
+ }finally{for(const [k,v] of descriptors)if(v)Object.defineProperty(globalThis,k,v);else delete globalThis[k];}
+}
+
+const enter=(input,value,event=trusted)=>{input.value=value;input.oninput(event);};
+const requests=(f,action)=>f.messages.filter(message=>message.action===action);
+const control=(action,data)=>({target:'localcart-control',uiVersion:VERSION,action,...data});
+
+test('opt-in uses an exact ruble cap and revokes locally without a permission request',()=>withUI({},async f=>{
+ const cap=f.get('order-cap'),enable=f.get('order-enable');
+ for(const rejected of ['0','-2','10000.01','10,001','1e2','1 000','NaN']){
+  enter(cap,rejected);assert.equal(enable.disabled,true,rejected);await enable.onclick(trusted);
+ }
+ assert.deepEqual(requests(f,'order-limit'),[]);
+ enter(cap,'9999,99');await enable.onclick(synthetic);
+ assert.deepEqual(requests(f,'order-limit'),[]);
+ await enable.onclick(trusted);
+ assert.deepEqual(requests(f,'order-limit'),[control('order-limit',{limit_minor:999999})]);
+ assert.match(f.get('order-state').textContent,/Лимит: 9\s999,99 ₽/);
+ await f.get('order-revoke').onclick(trusted);
+ assert.deepEqual(requests(f,'order-limit').at(-1),control('order-limit',{limit_minor:0}));
+ assert.equal(f.get('order-revoke').disabled,true);
+ assert.deepEqual(f.permissionsRequested,[]);
+}));
+
+test('a refreshed quote displays all material details and exact amount applies only to the displayed nonce',()=>withUI({},async f=>{
+ const amount=f.get('order-amount'),submit=f.get('order-submit');
+ f.setView(review('first'));await f.poll();
+ assert.equal(f.get('order-details').hidden,false);
+ for(const text of ['Напиток <strong>ягодный</strong>','85123','2','199,95 ₽','399,90 ₽'])assert.ok(f.get('order-lines').text.includes(text));
+ for(const text of ['Тестовый продавец','50,00 ₽','15,22 ₽','Тестовый дом, 7','17:00–19:00','Карта •••• 9876','465,12 ₽','Подтвердить до'])assert.ok(f.get('order-quote').text.includes(text));
+ enter(amount,'465,1');assert.equal(submit.disabled,true);
+ enter(amount,'465,12',synthetic);assert.equal(submit.disabled,true);
+ enter(amount,'465.12');await submit.onclick(synthetic);
+ assert.equal(requests(f,'order-submit').length,0);
+ await f.poll();assert.equal(submit.disabled,false);
+ f.setView(review('different-quote'));await f.poll();
+ assert.equal(amount.value,'');assert.equal(submit.disabled,true);
+ enter(amount,'465,12');
+ f.onOrder(message=>{f.setView({state:'unknown',nonce:message.nonce,limit_minor:100_000});});
+ await submit.onclick(trusted);await submit.onclick(trusted);
+ assert.deepEqual(requests(f,'order-submit'),[control('order-submit',{nonce:'different-quote'})]);
+ assert.equal(f.get('order-unknown').hidden,false);
+ const checked=f.get('order-checked'),resolve=f.get('order-resolve');
+ checked.checked=true;checked.onchange(synthetic);await resolve.onclick(trusted);
+ assert.equal(requests(f,'order-resolve').length,0);
+ checked.onchange(trusted);await resolve.onclick(synthetic);
+ assert.equal(requests(f,'order-resolve').length,0);
+ f.onOrder(null);await resolve.onclick(trusted);
+ assert.deepEqual(requests(f,'order-resolve'),[control('order-resolve',{nonce:'different-quote'})]);
+ assert.equal(f.get('order-details').hidden,true);
+}));
+
+test('expiry blocks submission at the click, tab switch clears details and input, and cancel uses the current nonce',()=>withUI({},async f=>{
+ const amount=f.get('order-amount'),submit=f.get('order-submit');
+ const expires=Date.now()+60_000;
+ f.setView(review('near-expiry',expires));await f.poll();enter(amount,'465,12');
+ const now=Date.now;
+ try{Date.now=()=>expires;await submit.onclick(trusted);}finally{Date.now=now;}
+ assert.equal(requests(f,'order-submit').length,0);
+ assert.equal(submit.disabled,true);
+ f.setView(review('current'));await f.poll();enter(amount,'465,12');
+ await f.visibility('hidden');
+ assert.equal(amount.value,'');assert.equal(f.get('order-quote').text,'');
+ const polls=requests(f,'order-view').length;
+ await f.poll();assert.equal(requests(f,'order-view').length,polls);
+ await f.visibility('visible');assert.equal(f.get('order-details').hidden,false);assert.equal(submit.disabled,true);
+ await f.get('order-cancel').onclick(trusted);
+ assert.deepEqual(requests(f,'order-cancel'),[control('order-cancel',{nonce:'current'})]);
+}));
+
+test('ambiguous send failure never re-enables the same submission or exposes error contents in diagnostics',()=>withUI({view:review('uncertain')},async f=>{
+ f.onOrder(()=>({ok:false,error:'Тестовый дом, 7; Камера; private checkout details'}));
+ enter(f.get('order-amount'),'465,12');await f.get('order-submit').onclick(trusted);
+ assert.match(f.get('order-error').textContent,/Не повторяйте/);
+ assert.match(f.get('order-state').textContent,/Не повторяйте/);
+ assert.doesNotMatch(f.get('order-error').textContent,/Тестовый дом|private checkout/);
+ enter(f.get('order-amount'),'465,12');assert.equal(f.get('order-submit').disabled,true);
+ await f.get('order-submit').onclick(trusted);assert.equal(requests(f,'order-submit').length,1);
+ await f.get('copy-diagnostics').onclick();
+ assert.equal(JSON.parse(f.get('diagnostic-output').value).version,VERSION);
+ assert.doesNotMatch(f.get('diagnostic-output').value,/Тестовый дом|private checkout|85123|9876|uncertain/);
+}));
+
+test('all-stores button grants exactly known merchant hosts, leaves active tunnel alone and preserves selection for saved reconnect',()=>withUI({active:true},async f=>{
+ const button=f.get('enable-all-stores');
+ assert.deepEqual(f.permissionsRequested,[]);
+ await button.onclick(synthetic);assert.deepEqual(f.permissionsRequested,[]);
+ await button.onclick(trusted);
+ const ids=Object.keys(STORES);
+ assert.equal(ids.length,26);
+ assert.deepEqual(f.permissionsRequested,[permissions(ids)]);
+ assert.match(f.get('all-stores-status').textContent,/Отключить.+Подключить сохранённое/);
+ assert.deepEqual(f.messages.filter(m=>!['order-view','status'].includes(m.action)),[]);
+ await f.poll();assert.equal(f.inputs.filter(input=>input.checked).length,ids.length);
+ await f.get('disconnect').onclick();await f.get('reconnect-saved').onclick();
+ assert.deepEqual(requests(f,'reconnect'),[control('reconnect',{stores:ids})]);
+ assert.equal(requests(f,'forget').length,0);
+}));
+
+test('declining all store permissions leaves selected stores and saved tunnel unchanged',()=>withUI({allowed:false},async f=>{
+ await f.get('enable-all-stores').onclick(trusted);
+ assert.equal(f.inputs.filter(input=>input.checked).length,1);
+ assert.match(f.get('all-stores-status').textContent,/не изменились/);
+ assert.deepEqual(f.messages.filter(m=>!['status','order-view'].includes(m.action)),[]);
+}));

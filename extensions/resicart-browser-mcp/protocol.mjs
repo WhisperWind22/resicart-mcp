@@ -5,6 +5,7 @@ import {tools,productTools,imageTools,statusTools,fashionStore,catalogLimit} fro
 import {searchMarkets} from './market-search.mjs';
 export {tools};
 function validValue(s,v){
+ if(s.type==='object')return validArgs(s,v);
  if(s.type==='string')return text(v,s.maxLength??2000)&&v.length>=(s.minLength??1)&&(!s.enum||s.enum.includes(v));
  if(s.type==='number')return Number.isFinite(v)&&v>=s.minimum&&v<=s.maximum;
  if(s.type==='integer')return Number.isSafeInteger(v)&&v>=s.minimum&&v<=s.maximum;
@@ -78,6 +79,15 @@ export class MCP{
      if(allowed)data.stores=(data.stores??[]).filter(s=>allowed.includes(s.store));
     }
     else if(params.name==='browser_capabilities')data=capabilities();
+    else if(params.name==='prepare_browser_order'){
+     if(!this.adapter.stores?.includes(args.store))throw Error('STORE_NOT_CONNECTED');
+     if(!this.adapter.orders)throw Error('ORDER_DISABLED');
+     const lines=args.items.map(({url,quantity})=>{
+      if(this.adapter.resolveProduct(args.store,url)!==url)throw Error('PRODUCT_REFERENCE_EXPIRED');
+      return {url,quantity};
+     });
+     data=await this.adapter.orders.prepare(lines,{signal});
+    }
     else if(params.name==='get_product'||params.name==='get_fashion_product')data=await this.adapter.execute('get_browser_product',{store:args.store??'ozon',url:args.product},options);
     else if(params.name==='compare_products')data=await this.adapter.execute('compare_products',{store:'ozon',urls:args.products},options);
     else if(params.name==='get_reviews'||params.name==='get_store_reviews')data=await this.adapter.execute('get_browser_reviews',{store:args.store??'ozon',url:args.product,...(args.limit!==undefined?{limit:args.limit}:{})},{signal});

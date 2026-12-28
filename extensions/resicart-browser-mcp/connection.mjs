@@ -4,12 +4,14 @@ import {selected,plain,safeCode,fail,VERSION} from './schema.mjs';
 import {validateConfig} from './tunnel.mjs';
 import {ConnectionStore,RECONNECT_ALARM} from './persistence.mjs';
 import {CommandJournal} from './command-journal.mjs';
+import {OrderService} from './order-service.mjs';
 
 // The service worker owns browser capabilities. The offscreen Worker owns the
 // credential and transport; neither shop scripts nor UI pages receive it back.
 export class Connection{
  constructor(api,{Adapter=BrowserAdapter,Protocol=MCP}={}){
   this.api=api;this.Adapter=Adapter;this.Protocol=Protocol;this.browser=null;
+  this.orders=new OrderService(api);
   this.requests=new Map();this.cancelled=new Set();this.session=null;this.starting=false;this.creating=null;this.generation=0;
   this.saved=new ConnectionStore(api);this.journal=new CommandJournal(api);this.savedSlot=null;this.stopping=false;this.restoreCode=null;
  }
@@ -28,6 +30,7 @@ export class Connection{
   if(!this.browser||this.browser.closed||JSON.stringify(ids)!==JSON.stringify(this.browser.stores)){
    if(this.browser?.busy)fail('BROWSER_REQUEST_FAILED');
    this.browser?.close();this.browser=new this.Adapter(this.api,ids);
+   this.browser.orders=this.orders;
   }return this.browser;
  }
  async status(){
@@ -153,6 +156,10 @@ export class Connection{
   if(m.target!=='localcart-control'||!this.trusted(sender,'connect.html'))fail('INVALID_ARGUMENTS');
   if(m.uiVersion!==undefined&&m.uiVersion!==VERSION&&!['status','stop'].includes(m.action))fail('EXTENSION_RELOAD_REQUIRED');
   if(m.action==='status')return this.status();
+  if(['order-view','order-submit','order-limit','order-cancel','order-resolve'].includes(m.action)){
+   if(m.uiVersion!==VERSION||sender.frameId!==0||!sender.tab||sender.tab.url!==sender.url)fail('INVALID_ARGUMENTS');
+   return this.orders.control(m.action,m);
+  }
   if(this.stopping&&m.action!=='stop')fail('STOPPED');
   if(m.action==='reconnect'){await this.restore({user:true,...(m.stores!==undefined?{stores:m.stores}:{})});return this.status();}
   if(m.action==='forget')return this.stop({forget:true});

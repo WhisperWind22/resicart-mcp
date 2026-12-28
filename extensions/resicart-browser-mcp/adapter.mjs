@@ -109,7 +109,7 @@ export class BrowserAdapter extends BrowserTabs{
    stores.push({store:id,tab_open,state,authenticated_verified:false,address_verified:false,failure_stage:this.failures.get(id)??null,
     read_diagnostics:(full||this.failures.has(id)||!['READY','READ','READING','PARTIAL_READ'].includes(state))&&this.readDiagnostics.has(id)?structuredClone(this.readDiagnostics.get(id)):null});
   }
-  return {stores,mode:'browser_read_only',parser_version:VERSION};
+  return {stores,mode:'browser_with_opt_in_actions',parser_version:VERSION};
  }
  stage(id,value){this.stages.set(id,value);}
  failureStage(id){return this.failures.get(id)??null;}

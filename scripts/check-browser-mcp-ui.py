@@ -35,6 +35,9 @@ async def main():
                 viewport={'width': 1240, 'height': 920})
             replies, requests, queue, unexpected = [], [], [], []
             challenge = {'lamoda': False}
+            cart_events = []
+            product_path = '/goods/fixture-salt-125/'
+            member = '<header><a class="HeaderSubMenuPersonalAuth__Link">Profile</a><span class="js-clipboard-copy-usermenu" data-copy-text="ABC1234"></span></header>'
             disconnect_poll = None
             disconnected = asyncio.Event()
             # tabs.create can start navigation before Playwright attaches to the page.
@@ -80,6 +83,39 @@ async def main():
                         unexpected.append(url)
                         await cdp.send('Fetch.failRequest', {'requestId': event['requestId'], 'errorReason': 'BlockedByClient'})
                     return
+                if url.startswith('https://vkusvill.ru/'):
+                    path = url.removeprefix('https://vkusvill.ru')
+                    if path in ('/fixture-add', '/fixture-submit'):
+                        cart_events.append(path)
+                        return await respond()
+                    if path == '/favicon.ico':
+                        return await respond()
+                    if path == '/search?q=salt':
+                        return await respond(f'''<div class="ProductCard"><a class="ProductCard__link" href="{product_path}">Fixture salt</a><span>50 ₽</span></div>''', html=True)
+                    if path == product_path:
+                        return await respond(member + '''<header><span class="_cart-empty">Empty</span></header>
+                            <script type="application/ld+json">{"@type":"Product","sku":125,"offers":{"url":"https://vkusvill.ru/goods/fixture-salt-125/","seller":{"@type":"Organization","name":"ВкусВилл"}}}</script>
+                            <div class="VV23_CartButtonContainer"><button class="js-delivery__basket--add"
+                            data-product-id="125" data-id="125" data-step="1" data-koef="1" data-max="10"
+                            onclick="fetch('/fixture-add').then(()=>{document.querySelector('._cart-empty').remove();this.nextElementSibling.hidden=false})">В корзину</button>
+                            <span hidden class="CartButton__quantityInputFake">1</span></div>''', html=True)
+                    if path == '/cart/' and not cart_events:
+                        return await respond(member + '<header><span class="_cart-empty">Empty</span></header><p class="VV22_Empty_Basket__Title">Empty</p>', html=True)
+                    if path == '/cart/':
+                        return await respond(member + '''<div class="js-delivery__basket--row" data-product-id="125">
+                            <span class="HProductCard__Title">Fixture salt</span>
+                            <span class="CartButton__quantityInputLineVal"><span class="CartButton__quantityInputFake">1</span> шт</span>
+                            <span class="js-delivery__basket--row__price-sale-value">50</span>
+                            <span class="js-delivery__product__totalprice">50₽</span></div>
+                            <p class="VV23_Order_Delivery_Address__Address">Fixture Private House</p>
+                            <p class="Delivery__Order__OrderBody-BlockTitle _test-b">Через 30 минут за 149 ₽</p>
+                            <p class="VV_PaymentChoiceCurrent__BtnText">Карта •••• 1234</p>
+                            <div class="Delivery__Order__OrderFooterLine"><span class="Delivery__Order__OrderFooterTitle">Вес заказа</span>1 кг</div>
+                            <div class="Delivery__Order__OrderFooterLine"><span class="Delivery__Order__OrderFooterTitle">Доставка</span>149₽</div>
+                            <div class="Delivery__Order__OrderFooterLine"><span class="Delivery__Order__OrderFooterTitle">Упаковка</span>8₽</div>
+                            <div class="Delivery__Order__OrderFooterLine"><span class="Delivery__Order__OrderFooterTitle">Общая сумма заказа</span>207₽</div>
+                            <div class="Delivery__Order__OrderFooterBtnPay"><button class="VV23_Order_Submit_Button js-order-btn-submit"
+                            onclick="fetch('/fixture-submit')">Заказать за 207 ₽</button></div>''', html=True)
                 market_card = '/card/fixture-kettle/1000000001'
                 market_product_url = 'https://market.yandex.ru' + market_card
                 market_offer_url = market_product_url + '?do-waremd5=fixture_0123456789-xYZ'
@@ -174,6 +210,7 @@ async def main():
             assert milk['url'] == 'https://magnit.ru/product/123-milk'
             assert milk['prices'][0]['amount'] == 79.99
             await new_store.uncheck()
+            await page.get_by_role('checkbox', name='ВкусВилл', exact=True).check()
             key='fixture-personal-runtime-key-not-real'
             await page.locator('#tunnel-id').fill('tunnel_'+'a'*32)
             await page.locator('#runtime-key').fill(key)
@@ -264,6 +301,23 @@ async def main():
             assert market_pdp['items'][0]['price_text']=='2 100 ₽'
             assert market_pdp['items'][0]['url']==market_item['url']
             assert any(url.endswith('?do-waremd5=fixture_0123456789-xYZ') for url, _ in requests)
+            await page.bring_to_front()
+            await page.fill('#order-cap', '250')
+            await page.click('#order-enable', timeout=5000)
+            await expect(page.locator('#order-revoke')).to_be_enabled(timeout=6000)
+            queue.append(command(13,'tools/call',{'name':'search_browser_products','arguments':{'store':'vkusvill','query':'salt'}}))
+            await wait_replies(13)
+            salt = replies[-1]['resp_json']['result']['structuredContent']['items'][0]
+            queue.append(command(14,'tools/call',{'name':'prepare_browser_order','arguments':{'store':'vkusvill','items':[{'url':salt['url'],'quantity':1}]}}))
+            await wait_replies(14)
+            assert replies[-1]['resp_json']['result']['structuredContent']=={'state':'review_required','store':'vkusvill'}, replies[-1]
+            await expect(page.locator('#order-details')).to_contain_text('Fixture Private House', timeout=6000)
+            assert 'Fixture Private House' not in json.dumps([replies,await page.evaluate('chrome.storage.local.get(null)')])
+            assert cart_events == ['/fixture-add']
+            await page.fill('#order-amount', '50')
+            await expect(page.locator('#order-submit')).to_be_disabled()
+            await page.fill('#order-amount', '207')
+            await expect(page.locator('#order-submit')).to_be_enabled()
             screenshot = os.environ.get('LOCALCART_SCREENSHOTS')
             for width in [1240,420]:
                 await page.set_viewport_size({'width':width,'height':920})
@@ -271,6 +325,10 @@ async def main():
                 if screenshot:
                     out=Path(screenshot);out.mkdir(parents=True,exist_ok=True)
                     await page.screenshot(path=str(out/f'browser-mcp-extension-{width}.png'),full_page=True)
+            await page.click('#order-submit', timeout=5000)
+            await expect(page.locator('#order-unknown')).to_be_visible(timeout=5000)
+            assert cart_events == ['/fixture-add', '/fixture-submit']
+            await expect(page.locator('#order-submit')).to_be_hidden()
             # Hold an empty poll across disconnect to exercise cancellation.
             disconnect_poll = asyncio.get_running_loop().create_future()
             pending_poll = await asyncio.wait_for(disconnect_poll, timeout=5)

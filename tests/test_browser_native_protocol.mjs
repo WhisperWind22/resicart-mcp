@@ -13,7 +13,7 @@ test('address and format selection are disclosed as actions, ordinary searches r
  const m=new MCP({status:async()=>({}),execute:async()=>({})});
  const r=await m.handle(rpc('initialize',{protocolVersion:'2025-11-25'}));
  assert.equal(r.result.protocolVersion,'2025-11-25');
- assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name).sort(),['apply_ozon_filter','search_grocery_products','set_browser_delivery_address','set_lavka_format']);
+ assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name).sort(),['apply_ozon_filter','prepare_browser_order','search_grocery_products','set_browser_delivery_address','set_lavka_format']);
  assert.equal(tools.find(t=>t.name==='apply_ozon_filter').annotations.idempotentHint,false);
  assert.equal(tools.find(t=>t.name==='search_browser_products').annotations.readOnlyHint,true);
  assert.equal(tools.find(t=>t.name==='set_browser_delivery_address').annotations.idempotentHint,false);

@@ -3,7 +3,11 @@
 <body><main>
 <header><p class="eyebrow">LOCALCART · BROWSER MCP <span id="parser-version"></span> · EXPERIMENTAL</p><h1>Магазины прямо из Chrome</h1><p class="lead">Без отдельного сервера и переноса cookies. Используется ваш вход в этом профиле Chrome.</p></header>
 <section class="notice"><strong>Каталоги и доставка.</strong> Поиск, расширенные карточки, сравнение, фотографии и загруженные отзывы. Продолжение поиска использует сохранённые карточки; Ozon может подгрузить следующую порцию. На Ozon можно применить однозначные фильтры. Видимая подпись доставки сама по себе не подтверждает дом. Адрес доставки Ozon и Лавки можно менять по запросу из чата. Наличие и доставка по адресу не подтверждаются.</section>
-<div class="layout"><section class="card"><h2>1. Разрешите магазины</h2><p>Расширение работает только со своими вкладками выбранных магазинов. Другие вкладки не читаются. Для фотографий запрашивается отдельный доступ к публичным CDN магазинов.</p><label for="store-filter">Найти магазин</label><input type="search" id="store-filter" placeholder="Название или код магазина" autocomplete="off"><p class="small" id="store-summary" aria-live="polite"></p><div id="stores"></div><p class="small">Поиск по списку не меняет разрешений. Новые каталоги и аптеки выключены по умолчанию. Запросы отправляются выбранным сайтам. Не включайте личные медицинские данные.</p><p class="small">Лавка: расширение пробует её видимый поисковый input. При неоднозначном поле или неподтверждённом обновлении выдачи вернётся ошибка. Чтение уже открытого каталога доступно отдельно.</p></section>
+<div class="layout"><section class="card"><h2>1. Разрешите магазины</h2><p>Расширение работает только со своими вкладками выбранных магазинов. Другие вкладки не читаются. Для фотографий запрашивается отдельный доступ к публичным CDN магазинов.</p>
+<button type="button" id="enable-all-stores" aria-describedby="all-stores-help" disabled>Выбрать все 26 магазинов и запросить доступ</button>
+<p class="small" id="all-stores-help">Запрашиваются только домены магазинов. Активное или сохранённое подключение не меняется.</p>
+<p class="small" id="all-stores-status" role="status"></p>
+<label for="store-filter">Найти магазин</label><input type="search" id="store-filter" placeholder="Название или код магазина" autocomplete="off"><p class="small" id="store-summary" aria-live="polite"></p><div id="stores"></div><p class="small">Поиск по списку не меняет разрешений. Новые каталоги и аптеки выключены по умолчанию. Запросы отправляются выбранным сайтам. Не включайте личные медицинские данные.</p><p class="small">Лавка: расширение пробует её видимый поисковый input. При неоднозначном поле или неподтверждённом обновлении выдачи вернётся ошибка. Чтение уже открытого каталога доступно отдельно.</p></section>
 <section class="card"><h2>2. Подключите свой туннель</h2>
 <label for="tunnel-id">Tunnel ID</label><input id="tunnel-id" type="text" placeholder="tunnel_…" maxlength="80" spellcheck="false" autocomplete="off">
 <label for="runtime-key">Личный runtime key: только Tunnels Read + Use</label><input id="runtime-key" type="password" maxlength="512" autocomplete="off" spellcheck="false">
@@ -24,6 +28,36 @@
 <p id="saved-status" class="small">Сохранённого подключения нет.</p>
 <p id="status" class="status" role="status" aria-live="polite">Не подключено</p><p id="code" class="small code"></p>
 </section></div>
+<section class="card" id="order-panel" aria-labelledby="order-title">
+<h2 id="order-title">Заказ во ВкусВилле</h2>
+<p id="order-warning"><strong>Нужна пустая корзина.</strong> Войдите во ВкусВилл в обычном профиле Chrome. Выделите корзину только для этой операции: это реальная корзина вашего аккаунта, а не отдельная копия. Не меняйте её параллельно. Подготовка добавляет товары, но не оформляет заказ. Отмена подтверждения или отзыв разрешения не очищают корзину.</p>
+<p>Выберите ВкусВилл в списке магазинов и нажмите «Открыть», чтобы выдать доступ и войти. Для заказа из чата ВкусВилл также должен быть включён в подключение MCP.</p>
+<p>Разрешение действует локально в текущем сеансе. После включения чат может запросить подготовку по свежим ссылкам на товары ВкусВилла. Оформление возможно только после отдельного подтверждения здесь.</p>
+<p id="order-state" class="status" role="status">Проверяю состояние заказа…</p>
+<p id="order-error" role="alert" hidden></p>
+<label for="order-cap">Лимит за один заказ, ₽ (до 10 000 ₽, включая доставку и упаковку)</label>
+<input id="order-cap" type="text" inputmode="decimal" maxlength="17" autocomplete="off" aria-describedby="order-cap-help" disabled>
+<p class="small" id="order-cap-help">Введите сумму больше нуля: например, 1500 или 1500,50.</p>
+<div class="actions"><button type="button" id="order-enable" disabled>Разрешить подготовку заказа</button><button type="button" id="order-revoke" disabled>Отозвать разрешение</button></div>
+<div id="order-details" hidden>
+<h3>Расчёт заказа</h3>
+<div class="order-table" tabindex="0" role="region" aria-label="Товары в заказе"><table>
+<thead><tr><th scope="col">Товар</th><th scope="col">SKU</th><th scope="col">Количество</th><th scope="col">За единицу</th><th scope="col">Стоимость</th></tr></thead>
+<tbody id="order-lines"></tbody>
+</table></div>
+<dl id="order-quote"></dl>
+</div>
+<div id="order-review" hidden>
+<p id="order-amount-help">Сверьте товары, адрес, время и оплату. Введите сумму из строки «Итого», без пробелов и знака ₽ (например, 1234,50). Нажатие может оформить реальный заказ с указанной оплатой.</p>
+<label for="order-amount" id="order-amount-label">Точная итоговая сумма, ₽</label><input id="order-amount" type="text" inputmode="decimal" maxlength="17" autocomplete="off" aria-describedby="order-amount-help" disabled>
+<div class="actions"><button type="button" class="primary" id="order-submit" disabled>Подтверждаю сумму — оформить заказ</button><button type="button" id="order-cancel" disabled>Отменить подтверждение</button></div>
+</div>
+<div id="order-unknown" hidden>
+<p>Результат подготовки или оформления не подтверждён. Не повторяйте операцию. Откройте историю заказов и корзину ВкусВилла в том же аккаунте и вручную проверьте результат. Кнопка ниже только снимает блокировку в ResiCart, а не оформляет и не отменяет заказ.</p>
+<label class="check"><input type="checkbox" id="order-checked" autocomplete="off" disabled>Я проверил(а) историю заказов и корзину ВкусВилла и знаю, был ли оформлен заказ.</label>
+<button type="button" id="order-resolve" disabled>Завершить ручную сверку</button>
+</div>
+</section>
 <section class="card"><h2>Проверка без облака</h2><p>Откройте магазин кнопкой выше, войдите и выберите доставку. Эта проверка не требует ключа и ничего не покупает.</p><div class="test-row"><select id="test-store" aria-label="Магазин для проверки"></select><select id="test-mode" aria-label="Режим проверки"><option value="search">Поиск</option><option value="catalog">Открытый каталог</option><option value="delivery">Подпись доставки</option></select><input id="test-query" value="футболка" maxlength="200" aria-label="Запрос"><button id="test">Проверить чтение</button></div><pre id="test-result" aria-live="polite">Результат появится здесь. Секреты не выводятся.</pre></section>
 <section class="card"><h2>Диагностика подключения</h2><p>Скопируйте версию расширения, способ сохранения и коды состояния для разбора проблемы. В сводку не входят ключи, адрес доставки и содержимое страниц.</p><button id="copy-diagnostics">Скопировать диагностику</button><p id="diagnostic-status" class="small" role="status" aria-live="polite"></p><textarea id="diagnostic-output" aria-label="Диагностическая сводка для копирования" readonly hidden rows="10" spellcheck="false"></textarea></section>
 <details class="card"><summary>Подключение ChatGPT и ограничения</summary>
