@@ -47,6 +47,18 @@ def test_search_returns_confirmation_without_retry_or_empty_catalogue(tools, mon
     assert result['requires_confirmation'] and 'items' not in result
 
 
+@pytest.mark.parametrize('ids,expected', [(['other'], None), (['sku', 'sku'], None), (['sku'], False)])
+def test_addressed_sku_never_substitutes_a_neighbour_or_duplicate(tools, monkeypatch, ids, expected):
+    def search(query, **options):
+        assert options['available_only'] is False and options['delivery_address'] == 'Тестовый проспект, 10'
+        return {'live_verified': True, 'fetched_at': 'date', 'search_scope': 'first_page',
+                'items': [{'id': value, 'availability': {'for_delivery': value == 'other'}} for value in ids]}
+    monkeypatch.setattr(lavka_results, 'search', search)
+    result = tools['check_addressed_sku']('lavka', 'молоко', 'sku', 'Тестовый проспект, 10')
+    assert result['for_delivery'] is expected
+    assert result['stock_verified'] is (expected is not None)
+
+
 def test_ozon_rejects_lavka_specific_parameter_before_network(tools, monkeypatch):
     from mcp.server.mcpserver.exceptions import ToolError
     with pytest.raises(ToolError, match='UNSUPPORTED_STORE_PARAMETERS'):
