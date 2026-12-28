@@ -29,7 +29,17 @@ function deliveryFields(store,row){
    !['courier','pickup','postal','unknown'].includes(option.fulfillment_mode)||option.source!=='visible_dom')return unknown;
   options.push({method_text:option.method_text,fulfillment_mode:option.fulfillment_mode,when_text:option.when_text??null,cost_text:option.cost_text??null,selected:null,source:'visible_dom'});
  }
- return {...unknown,status:'observed',scope:'current_product_page',product_sku:value.product_sku,to_text:value.to_text??null,ships_from_text:value.ships_from_text??null,address_note_text:value.address_note_text??null,summary_text:value.summary_text??null,stock_note_text:value.stock_note_text??null,options};
+ return {...unknown,status:'observed',scope:'current_product_page',product_sku:value.product_sku,to_text:value.to_text??null,ships_from_text:value.ships_from_text??null,address_note_text:value.address_note_text??null,summary_text:value.summary_text??null,stock_note_text:value.stock_note_text??null,options,
+  ...(caption(value.minimum_order_text)?{minimum_order_text:value.minimum_order_text}:{})};
+}
+function variantFields(row){
+ const v=row.selected_variant;
+ if(!plain(v)||!text(v.id,80)||!/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(v.id)||
+    !['visible_dom','ozon_web_aspects'].includes(v.source)||!text(v.label,170)||
+    ![v.size,v.color].every(s=>s===null||text(s,80))||!(v.size||v.color))return {};
+ return {selected_variant:{id:v.id,label:v.label,size:v.size,color:v.color,source:v.source},
+  price_variant_id:row.price_source==='visible_dom'&&text(row.price_text,180)&&row.price_variant_id===v.id?v.id:null,
+  image_variant_id:Array.isArray(row.image_urls)&&row.image_urls.length&&row.image_variant_id===v.id?v.id:null};
 }
 export function productFields(store,row){
  const source=['visible_dom','json_ld'].includes(row.price_source)?row.price_source:null;
@@ -37,7 +47,7 @@ export function productFields(store,row){
  const characteristics=Array.isArray(row.characteristics)?row.characteristics.slice(0,40).filter(x=>plain(x)&&text(x.name,100)&&text(x.value,400)).map(x=>({name:x.name,value:x.value})):[];
  const rating=plain(row.rating)&&typeof row.rating.value==='number'&&Number.isFinite(row.rating.value)&&row.rating.value>=0&&row.rating.value<=5?
   {value:row.rating.value,count:Number.isSafeInteger(row.rating.count)&&row.rating.count>=0&&row.rating.count<=1e9?row.rating.count:null,scope:'unknown',source:row.rating.source==='json_ld'?'json_ld':'page_observation'}:null;
- return {sku:productIdentity(store,row.url),brand:str(row.brand,100),price_source:source,price_candidates,
+ return {sku:productIdentity(store,row.url),brand:str(row.brand,100),price_source:source,price_candidates,...variantFields(row),
   prices:normalizeObservedPrices(store==='ozon_fresh'?'ozon':store,price_candidates),
   delivery:deliveryFields(store,row),image_urls:imageList(store,row.image_urls),description:str(row.description,12000),
   ...(text(row.description,12000)&&['visible_dom','json_ld'].includes(row.description_source)?{description_source:row.description_source,description_truncated:row.description_truncated===true}:{}),characteristics,rating,
@@ -51,7 +61,9 @@ function deliveryTerms(store,value){
  for(const row of value.options)if(!plain(row)||!caption(row.method_text)||!caption(row.when_text)||!caption(row.cost_text))return null;
  for(const row of value.tariffs)if(!plain(row)||!caption(row.order_total_text)||!caption(row.delivery_cost_text))return null;
  return {status:'observed',scope:'storefront_order',source:'visible_dom',title_text:value.title_text,
-  options:value.options.map(row=>({method_text:row.method_text,when_text:row.when_text,cost_text:row.cost_text})),
+  ...(caption(value.minimum_order_text)?{minimum_order_text:value.minimum_order_text}:{}),
+  options:value.options.map(row=>({method_text:row.method_text,when_text:row.when_text,cost_text:row.cost_text,
+   ...(['courier','pickup','postal'].includes(row.fulfillment_mode)?{fulfillment_mode:row.fulfillment_mode}:{})})),
   tariffs:value.tariffs.map(row=>({order_total_text:row.order_total_text,delivery_cost_text:row.delivery_cost_text})),
   available:null,complete:false,address_verified:false,stock_verified:false,selection_verified:false};
 }

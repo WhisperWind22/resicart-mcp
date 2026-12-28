@@ -1,0 +1,69 @@
+import {STORES} from './schema.mjs';
+import {gallery} from './product-gallery.mjs';
+const string={type:'string',minLength:1,maxLength:200};
+const store={type:'string',enum:Object.keys(STORES)};
+const limit={type:'integer',minimum:1,maximum:30,default:10};
+const product={type:'string',minLength:1,maxLength:2000};
+const products={type:'array',minItems:1,maxItems:10,items:product};
+const imageLimit={type:'integer',minimum:1,maximum:4,default:4};
+const imageOffset={type:'integer',minimum:0,maximum:29,default:0,description:'Zero-based position in the observed product gallery, e.g. 4 for the fifth shot.'};
+export const fashionStore={type:'string',enum:['wildberries','lamoda','aliexpress']};
+const addressStore={type:'string',enum:['ozon','lavka']};
+const lavkaFormat={type:'string',enum:['nearby','large'],description:'nearby = Лавка у дома (малая), large = Большая Лавка.'};
+const formatAction={readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:true};
+export const imageTools=new Set(['view_browser_review_images','view_browser_product_image','view_browser_product_images','view_product_images','view_grocery_product_images']);
+export const productTools=new Set(['search_marketplaces','apply_ozon_filter','search_browser_products','search_ozon_fresh_products','read_browser_catalog','get_browser_product',
+ 'search_products','search_fashion_products','get_product','get_fashion_product','compare_browser_products','compare_products','search_grocery_products']);
+const galleryMeta={ui:{resourceUri:gallery.uri},'openai/outputTemplate':gallery.uri};
+export const statusTools=new Set(['browser_store_status','get_delivery_contexts','get_fashion_status','get_grocery_status']);
+const detail={type:'string',enum:['brief','full'],default:'brief'};
+export const catalogLimit={...limit,default:5};
+const tool=(name,description,properties,required=[])=>{
+ if(productTools.has(name)||statusTools.has(name)){
+  properties={...properties,detail};
+  if(properties.limit)properties.limit=catalogLimit;
+ }
+ return {name,description,
+ ...(productTools.has(name)||imageTools.has(name)?{_meta:galleryMeta}:{}),
+ inputSchema:{type:'object',properties,required,additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}};
+};
+export const tools=Object.freeze([
+ tool('localcart_echo','Connectivity check; no shop access.',{text:string},['text']),
+ tool('browser_store_status','Local connection, not login. Diagnostics on failure or detail=full.',{}),
+ tool('search_browser_products','Search loaded cards. For Samokat use search_marketplaces. Keep cursor query and limit fixed. One observed tail scroll on supported marketplaces. CAPTCHA/login needs user action.',{store,query:string,limit,cursor:string},['store','query']),
+ tool('search_ozon_fresh_products','Verified Fresh offers only. Buffered cursor; no marketplace fallback.',{query:string,limit,cursor:string},['query']),
+ tool('read_browser_catalog','Read loaded cards without a new search.',{store,limit},['store']),
+ tool('get_browser_product','Recent product URL. Check quote against expected_address. Use detail=full for complete observed fields and longer descriptions.',{store,url:product,expected_address:string},['store','url']),
+ tool('view_browser_product_image','One public preview from a product URL with an image returned within 10 minutes.',{store,url:product},['store','url']),
+ tool('search_products','Ozon browser search. Fixed-limit cursor, buffer then one verified scroll. No server filters.',{query:string,limit,cursor:string},['query']),
+ tool('search_fashion_products','WB, Lamoda or AliExpress browser search. Bounded continuation; variant when observed.',{store:fashionStore,query:string,limit,cursor:string},['store','query']),
+ tool('browser_capabilities','Feature matrix, not live status.',{}),
+ tool('get_product','Ozon card by recent URL/SKU. Use detail=full for longer descriptions.',{product},['product']),
+ tool('get_fashion_product','Fashion card by recent URL/SKU. Variant when observed. Use detail=full for longer descriptions.',{store:fashionStore,product},['store','product']),
+ tool('compare_browser_products','Compare recent references in one store. Per-item errors.',{store,urls:products},['store','urls']),
+ tool('compare_products','Compare Ozon/Fresh references. Preserve Fresh URLs; numeric SKUs prefer Ozon. Per-item errors.',{products},['products']),
+ tool('get_browser_reviews','Partial public reviews. Ozon/Fresh support fixed-limit cursor and bounded scroll. AliExpress opens reviews; others read loaded rows. Variant unknown.',{store,url:product,limit,cursor:string},['store','url']),
+ tool('view_browser_review_images','Photos by review_ref from get_browser_reviews in the same document within 10 minutes. Variant unknown.',{store,review_ref:string,limit:imageLimit},['store','review_ref']),
+ tool('get_reviews','Partial Ozon reviews by recent URL/SKU with bounded scrolling.',{product,limit},['product']),
+ tool('get_store_reviews','Loaded reviews by recent URL/SKU. Ozon/Fresh may scroll. No sorting or variant guarantee.',{store,product,limit},['store','product']),
+ tool('view_browser_product_images','Inspect photos by recent URL/SKU. Ozon/WB/Lamoda open the card; elsewhere call get_browser_product first. Pass next_offset until null.',{store,url:product,limit:imageLimit,offset:imageOffset},['store','url']),
+ tool('view_product_images','Ozon photos by recent URL/SKU. Continue with next_offset until null.',{product,limit:imageLimit,offset:imageOffset},['product']),
+ tool('view_grocery_product_images','Loaded Lavka photos by recent reference.',{store:{type:'string',enum:['lavka']},product,limit:imageLimit},['store','product']),
+ {...tool('set_lavka_format','Switch Yandex Lavka only on explicit request, without searching. Confirm the native header selection. Does not change address or cart. Read current format via get_browser_delivery_context(store=lavka).',{lavka_format:lavkaFormat},['lavka_format']),annotations:formatAction},
+ {...tool('search_grocery_products','Search Lavka. Default current keeps the selection. Only if requested, switch to nearby or large before searching. To compare both, call twice and retain the results separately. The last format stays selected. Check format_verified; no stock or address guarantee. Cursor continues only that snapshot.',{store:{type:'string',enum:['lavka']},query:string,limit,cursor:string,lavka_format:{...lavkaFormat,enum:['current',...lavkaFormat.enum],default:'current'}},['store','query']),annotations:formatAction},
+ tool('get_browser_delivery_context','Read the current delivery building without changing it. For Ozon/Fresh may open the native address picker to verify the selected courier row. Optional expected_address compares city/street/house and corpus. Lavka compares the displayed building; item stock remains unknown.',{store,expected_address:string},['store']),
+ tool('find_lavka_address','Search Yandex Lavka for a NEW delivery building, including typos. Enter city, street and house only. Does not confirm or save. Show the returned addresses and warn that applying a choice may save it. Wait for explicit user confirmation even for a single result. Then use set_browser_delivery_address with the exact address and choice_id within five minutes.',{address:string},['address']),
+ {...tool('set_browser_delivery_address','Change delivery only on explicit request. Ozon uses courier search. Lavka: use saved_name for a saved building or exact address and choice_id from find_lavka_address after confirmation for a NEW building (may save). Never guess a correction. Verify with get_browser_delivery_context(expected_address). For unknown repeat identical arguments only to check. No apartment or recipient details.',{store:addressStore,address:string,choice_id:{type:'string',minLength:36,maxLength:36},saved_name:{...string,maxLength:60}},['store','address']),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true}},
+ tool('get_browser_delivery_operation','Read the last local address operation status and ID for the specified store.',{store:addressStore},['store']),
+ tool('get_ozon_delivery_selection','Inspect whether a native Ozon courier address is selected. Optional expected_address checks an exact building. Never changes the address.',{expected_address:string}),
+ tool('get_search_filters','Discover visible Ozon filters; only options with option_ref may be toggled.',{query:string},['query']),
+ {...tool('apply_ozon_filter','Toggle one checkbox or select one radio from the latest get_search_filters. Reuse only fresh returned refs. Do not repeat an uncertain change.',{search_ref:string,option_ref:string,limit},['search_ref','option_ref']),annotations:{...formatAction,idempotentHint:false}},
+ tool('search_marketplaces','Compare up to 30 loaded cards per selected store. Sort locally; popularity uses review count. Samokat searches only the open catalog by name. Prices are observations, not checkout quotes.',{
+  stores:{type:'array',minItems:1,maxItems:8,items:store},query:string,limit,
+  sort:{type:'string',enum:['relevance','price','rating','popularity']},payment:{type:'string',enum:['ordinary','store_card','wallet','subscription']},
+  max_price:{type:'integer',minimum:1,maximum:100000000},min_rating:{type:'number',minimum:0,maximum:5}
+ },['stores','query']),
+ tool('get_fashion_status','Local fashion connections, not merchant login.',{}),
+ tool('get_grocery_status','Local Lavka/Fresh connections, not merchant login.',{}),
+ tool('get_delivery_contexts','Local connections only. Use get_browser_delivery_context for address checks.',{})
+]);

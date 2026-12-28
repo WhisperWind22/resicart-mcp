@@ -49,7 +49,7 @@ class UITests(ChromiumTestCase):
         self.page.evaluate("() => fixtureImport('connect.mjs')")
         self.assertCountEqual(
             self.page.locator('#stores .store label').all_text_contents(),
-            ['Ozon', 'Ozon Fresh', 'Wildberries', 'Lamoda', 'Яндекс Лавка', 'Яндекс Маркет', 'AliExpress RU'],
+            ['Самокат', 'Ozon', 'Ozon Fresh', 'Wildberries', 'Lamoda', 'Яндекс Лавка', 'Яндекс Маркет', 'AliExpress RU'],
         )
         self.page.evaluate('fixture.calls=[]')
 
@@ -92,6 +92,19 @@ class UITests(ChromiumTestCase):
         call = self.page.evaluate("fixture.calls.find(m=>m.action==='test')")
         self.assertEqual(call['method'], 'read_browser_catalog')
         self.assertEqual(call['args'], {'store': 'lavka', 'limit': 3})
+
+    def test_samokat_requires_consent_and_uses_the_open_catalog(self):
+        consent = self.page.get_by_role('checkbox', name='Самокат', exact=True)
+        self.assertFalse(consent.is_checked())
+        self.page.select_option('#test-store', 'samokat')
+        self.assertEqual(self.page.input_value('#test-mode'), 'catalog')
+        self.assertTrue(self.page.locator('#test-query').is_disabled())
+        consent.check()
+        self.page.click('#test')
+        self.page.wait_for_function("fixture.calls.some(m=>m.action==='test')")
+        call = self.page.evaluate("fixture.calls.find(m=>m.action==='test')")
+        self.assertEqual(call['method'], 'read_browser_catalog')
+        self.assertEqual(call['args'], {'store': 'samokat', 'limit': 3})
 
     def test_delivery_mode_is_read_only_and_unknown(self):
         self.page.select_option('#test-store', 'ozon')

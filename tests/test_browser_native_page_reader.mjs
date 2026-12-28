@@ -8,8 +8,8 @@ function withPage(url,store,productURL,image,fn,{cardName='Fixture milk',imageAl
  const visible={getClientRects:()=>[{width:100,height:100}]};
  const img={src:image,currentSrc:image,alt:imageAlt,getAttribute:key=>key==='data-src-pb'?fallbackImage:null};
  const name=cardName?{innerText:cardName}:null,price={innerText:'100 ₽'};
- const card={innerText:'Fixture milk 100 ₽',querySelectorAll:()=>siblingLinks,querySelector:s=>s==='img'?img:s.includes('itemprop="name"')?name:s.includes('itemprop="price"')?price:null};
- const anchor={...visible,href:productURL,title:anchorTitle,innerText:anchorText,closest:()=>card};
+ const card={innerText:'Fixture milk 100 ₽',querySelectorAll:s=>s==='a[href]'?siblingLinks:[],querySelector:s=>s==='img'?img:s.includes('itemprop="name"')?name:s.includes('itemprop="price"')?price:null};
+ const anchor={...visible,href:productURL,title:anchorTitle,innerText:anchorText,closest:s=>s.startsWith('.product-card,')?card:null};
  globalThis.location={href:url};globalThis.getComputedStyle=()=>({visibility:'visible',display:'block'});
  const main={...visible,querySelectorAll:s=>s==='[data-testid="product-card"] a[href]'?[anchor]:[]};
  globalThis.document={title:'Products',body:{innerText:'Products'},querySelectorAll:s=>s==='main'?[main]:s==='a[href]'?[anchor]:[]};

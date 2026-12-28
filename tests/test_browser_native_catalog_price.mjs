@@ -35,7 +35,7 @@ test('catalog price carries its visible source and card conditions through MCP v
  assert.deepEqual(row.price_candidates,[{text:row.price_text,source:'visible_dom'}]);
  assert.deepEqual(row.prices.map(x=>({amount:x.amount,kind:x.kind,condition_text:x.condition_text})),[
   {amount:1000,kind:'store_card',condition_text:'с картой'},
-  {amount:1200,kind:'unknown',condition_text:'без карты'}
+  {amount:1200,kind:'regular',condition_text:'без карты'}
  ]);
  assert.equal(row.price_verified,false);assert.equal(row.stock_verified,false);
 });

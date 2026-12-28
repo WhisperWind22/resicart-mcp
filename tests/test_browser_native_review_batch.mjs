@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readPage} from '../extensions/resicart-browser-mcp/page-reader.mjs';
 import {BrowserAdapter} from '../extensions/resicart-browser-mcp/adapter.mjs';
+import {collectReviews} from '../extensions/resicart-browser-mcp/browser-reviews.mjs';
 import {ReviewState} from '../extensions/resicart-browser-mcp/review-state.mjs';
 import {supplementalResult} from '../extensions/resicart-browser-mcp/observations.mjs';
 
@@ -91,7 +92,7 @@ test('virtualized 150-row DOM replacement preserves a 151-review aggregate throu
   return [{frameId:0,documentId:'virtual-doc',result:payload(replacement)}];
  }}};
  const adapter=new BrowserAdapter(api,['ozon'],{clock:()=>0,sleep:async()=>{}});adapter.tabs.set('ozon',1);
- const batch=await adapter.collectReviews('ozon',{frame:{frameId:0,documentId:'virtual-doc',result:payload(initial)},tab,limit:30,seen:new Set(initial.slice(0,149).map(x=>x.review_id)),deadline:10000});
+ const batch=await collectReviews(adapter,'ozon',{frame:{frameId:0,documentId:'virtual-doc',result:payload(initial)},tab,limit:30,seen:new Set(initial.slice(0,149).map(x=>x.review_id)),deadline:10000});
  assert.equal(scrolls,1);assert.equal(batch.result.reviews.length,151);assert.deepEqual(batch.result.reviews.map(x=>x.review_id),Array.from({length:151},(_,i)=>'virtual-'+(149+i)));
  assert.throws(()=>supplementalResult('ozon',batch.result,product,'reviews',150),/REVIEWS_NOT_OBSERVED/);
  const aggregate=supplementalResult('ozon',batch.result,product,'reviews',500,500);assert.equal(aggregate.reviews.length,151);

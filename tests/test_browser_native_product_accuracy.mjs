@@ -77,7 +77,7 @@ test('PDP excludes old descendant prices without discarding current payment cond
  assert.equal(r.items[0].price_text,'999 ₽ с картой 1 199 ₽ без карты');
  assert.deepEqual(r.items[0].price_candidates,[{text:'999 ₽ с картой 1 199 ₽ без карты',source:'visible_dom'}]);
  const validated=validatePageResult('ozon',r,product,1);
- assert.deepEqual(validated.items[0].prices?.map(x=>[x.amount,x.kind]),[[999,'store_card'],[1199,'unknown']]);
+ assert.deepEqual(validated.items[0].prices?.map(x=>[x.amount,x.kind]),[[999,'store_card'],[1199,'regular']]);
  assert.equal(validated.items[0].price_verified,false);assert.equal(validated.items[0].variant_verified,false);
  assert.equal(validated.items[0].stock_verified,false);assert.equal(validated.address_verified,false);
 });

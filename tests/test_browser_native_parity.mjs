@@ -388,7 +388,8 @@ test('capabilities never claim complete server parity or live shop verification'
  assert.equal(r.result.structuredContent.ordinary_catalog_requires_address,false);
  assert.match(r.result.structuredContent.implemented.ozon_fresh,/native supermarket/);
  assert.match(r.result.structuredContent.implemented.address_selection,/Ozon.*Lavka/);
- for(const name of ['address_validation','filter_application','review_pagination'])assert.ok(r.result.structuredContent.unsupported.includes(name));
+ assert.match(r.result.structuredContent.implemented.filter_application,/Ozon/);
+ for(const name of ['address_validation','native_search_sort','review_pagination'])assert.ok(r.result.structuredContent.unsupported.includes(name));
 });
 test('Lavka accepts slash canonicalization of the same bare search route only',()=>{
  assert.equal(samePageURL('lavka','https://lavka.yandex.ru/search','https://lavka.yandex.ru/search/'),true);

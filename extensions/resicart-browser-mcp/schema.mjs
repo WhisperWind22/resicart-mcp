@@ -1,5 +1,5 @@
 /** Fixed operations only. This module never receives a tunnel credential. */
-export const VERSION='0.4.41';
+export const VERSION='0.4.42';
 export const STORES=Object.freeze({
  ozon_fresh:{title:'Ozon Fresh',hosts:['www.ozon.ru','ozon.ru'],root:'https://www.ozon.ru/category/supermarket-25000/?miniapp=supermarket',search:'/category/supermarket-25000/?miniapp=supermarket',query:'text',product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},
  ozon:{title:'Ozon',hosts:['www.ozon.ru','ozon.ru'],root:'https://www.ozon.ru/',search:'/search/',query:'text',product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},
@@ -7,11 +7,13 @@ export const STORES=Object.freeze({
  lamoda:{title:'Lamoda',hosts:['www.lamoda.ru','lamoda.ru'],root:'https://www.lamoda.ru/',search:'/catalogsearch/result/',query:'q',product:/^\/p\/[a-zA-Z0-9_-]+\/[^?#]*$/},
  lavka:{title:'Яндекс Лавка',hosts:['lavka.yandex.ru'],root:'https://lavka.yandex.ru/',search:null,product:/^\/(?:(?:supermarket\/)?good|product|products|item|goods)\/[a-zA-Z0-9_-]+\/?$/},
  yandex_market:{title:'Яндекс Маркет',hosts:['market.yandex.ru'],root:'https://market.yandex.ru/',search:'/search',query:'text',product:/^\/(?:card\/|product--)[a-z0-9-]+\/[1-9][0-9]{0,19}\/?$/},
- aliexpress:{title:'AliExpress RU',hosts:['aliexpress.ru','www.aliexpress.ru'],root:'https://aliexpress.ru/',search:'/wholesale',query:'SearchText',product:/^\/item\/(?:[01]_)?[1-9][0-9]{8,19}\.html$/}
+ aliexpress:{title:'AliExpress RU',hosts:['aliexpress.ru','www.aliexpress.ru'],root:'https://aliexpress.ru/',search:'/wholesale',query:'SearchText',product:/^\/item\/(?:[01]_)?[1-9][0-9]{8,19}\.html$/},
+ samokat:{title:'Самокат',hosts:['samokat.ru'],root:'https://samokat.ru/',search:null,product:/^\/product\/[a-z0-9][a-z0-9_-]{0,199}\/?$/}
 });
 export const CODES=new Set(['STORE_NOT_CONNECTED','STORE_PERMISSION_REQUIRED','INVALID_ARGUMENTS','SEARCH_UI_REQUIRED','CATALOG_NOT_READY','CHALLENGE_REQUIRED','LOGIN_REQUIRED','PAGE_CHANGED','TAB_CLOSED','BROWSER_TIMEOUT','BROWSER_REQUEST_FAILED','WRONG_PAGE','TUNNEL_AUTH_REQUIRED','TUNNEL_NETWORK_ERROR','TUNNEL_PROTOCOL_ERROR','TUNNEL_RATE_LIMITED','TUNNEL_REPLY_UNCONFIRMED','TUNNEL_DUPLICATE_CONFLICT','STOPPED','IMAGE_NOT_AVAILABLE','IMAGE_TYPE_UNSUPPORTED','IMAGE_TOO_LARGE','IMAGE_PERMISSION_REQUIRED','PRODUCT_REFERENCE_EXPIRED','REVIEWS_NOT_OBSERVED','FILTERS_NOT_OBSERVED','DELIVERY_NOT_OBSERVED','SEARCH_QUERY_UNVERIFIED']);
 export function fail(code){throw new Error(code);}
 CODES.add('TUNNEL_CONFLICT');
+CODES.add('FILTER_CHANGE_UNCONFIRMED');
 CODES.add('ADDRESS_CHOICE_EXPIRED');
 CODES.add('LAVKA_FORMAT_UNVERIFIED');CODES.add('LAVKA_FORMAT_BLOCKED');
 for(const code of ['ADDRESS_OPERATION_BUSY','ADDRESS_JOURNAL_INVALID','ADDRESS_UI_BLOCKED','ADDRESS_UI_UNAVAILABLE','ADDRESS_AMBIGUOUS','ADDRESS_NOT_FOUND'])CODES.add(code);
@@ -39,7 +41,7 @@ export function productURL(id,value){
 export function productIdentity(id,value){
  const u=new URL(productURL(id,value));
  const patterns={ozon_fresh:/([0-9]+)\/?$/,ozon:/([0-9]+)\/?$/,wildberries:/\/catalog\/([0-9]+)\/detail\.aspx$/,lamoda:/^\/p\/([^/]+)\//,aliexpress:/\/item\/([0-9]+)\.html$/};
- if(id==='lavka')return u.pathname.replace(/\/$/,''); // Keep nearby/large routes distinct.
+ if(id==='lavka'||id==='samokat')return u.pathname.replace(/\/$/,'');
  if(id==='yandex_market'){
   const number=u.pathname.match(/([0-9]+)\/?$/)[1];
   return u.pathname.startsWith('/card/')?number:'model-'+number;
@@ -159,6 +161,7 @@ export function samePageURL(id,expected,actual){
   a.searchParams.get('q')===b.searchParams.get('q');
 }
 export function challengeURL(id,value){
+ if(id==='samokat')return storeURL(id,value)&&/^\/xpvnsulc\/?$/.test(new URL(value).pathname);
  if(id!=='lamoda'&&id!=='yandex_market'||!storeURL(id,value))return false;
  const path=new URL(value).pathname;
  return id==='lamoda'?/^\/xpvnsulc\/?$/.test(path):/^\/(?:showcaptcha|checkcaptcha)\/?$/.test(path);
@@ -171,6 +174,7 @@ export function selected(ids){
 
 export function catalogURL(id,value){
  if(!storeURL(id,value))return false;const u=new URL(value),p=u.pathname;
+ if(id==='samokat')return /^\/(?:search\/?|category\/[a-z0-9_-]+\/?)?$/.test(p);
  if(id==='yandex_market')return p==='/'||/^\/category\/[a-z0-9-]+\/?$/.test(p)||
   /^\/search\/?$/.test(p)&&u.searchParams.getAll('text').length===1&&text(u.searchParams.get('text'));
  if(id==='ozon_fresh'){

@@ -20,6 +20,41 @@ class DOMTests(ChromiumTestCase):
             page.set_content('<html><body>' + html + '</body></html>')
             return page.evaluate(self.reader, dict(store=store, kind=kind, limit=10, expectedURL=URLS[store]))
 
+    def test_ozon_options_recheck_the_catalog_before_toggling(self):
+        url = 'https://www.ozon.ru/search/?text=cable'
+        source = (EXT / 'ozon-controls.mjs').read_text(encoding='utf-8')
+        control = source[source.index('export function ozonControls'):source.index('async function inspect')]
+        evaluate = '(args)=>{const location={href:args.expectedURL};' + control.removeprefix('export ') + ';return ozonControls(args)}'
+        with self.fixture_context() as context:
+            page = context.new_page()
+            page.set_content('''<aside data-testid="filters"><fieldset><legend>Марка</legend>
+                <label><input type="checkbox" value="1">А</label>
+                <label><input type="checkbox" disabled>Недоступно</label>
+                <label hidden><input type="checkbox">Скрыто</label></fieldset></aside>
+                <div id="contentScrollPaginator"><a href="https://www.ozon.ru/product/cable-123/">Кабель</a></div>''')
+            snapshot = page.evaluate(evaluate, {'expectedURL': url})
+            self.assertEqual([row['label'] for row in snapshot['rows']], ['А'])
+            action = dict(expectedURL=url, expected=snapshot, action={'index': 0})
+            self.assertTrue(page.evaluate(evaluate, action)['attempted'])
+            self.assertTrue(page.locator('input').first.is_checked())
+            self.assertEqual(page.evaluate(evaluate, action)['error'], 'SEARCH_REFERENCE_EXPIRED')
+            self.assertTrue(page.locator('input').first.is_checked())
+
+    def test_market_scroll_is_limited_to_the_observed_link(self):
+        url = 'https://www.wildberries.ru/catalog/0/search.aspx?search=milk'
+        product = 'https://www.wildberries.ru/catalog/111/detail.aspx'
+        source = (EXT / 'search-navigation.mjs').read_text(encoding='utf-8')
+        script = source[source.index('export function scrollMarketSearch'):source.index('export function scrollOzonSearch')]
+        evaluate = '(args)=>{const location={href:args.expectedURL};' + script.removeprefix('export ') + ';return scrollMarketSearch(args)}'
+        with self.fixture_context() as context:
+            page = context.new_page()
+            page.set_content(f'<main style="padding-top:2500px"><a href="{product}">Молоко</a></main>')
+            args = dict(store='wildberries', expectedURL=url, tailURL=product)
+            self.assertFalse(page.evaluate(evaluate, dict(args, tailURL=product.replace('111', '222')))['attempted'])
+            self.assertEqual(page.evaluate('scrollY'), 0)
+            self.assertTrue(page.evaluate(evaluate, args)['attempted'])
+            self.assertGreater(page.evaluate('scrollY'), 0)
+
     def test_lavka_sidebar_is_never_a_search_result_or_freshness_signal(self):
         with self.fixture_context() as context:
             page=context.new_page()

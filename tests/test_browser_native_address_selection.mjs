@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BrowserAdapter} from '../extensions/resicart-browser-mcp/adapter.mjs';
+import {inspectDeliveryAddress} from '../extensions/resicart-browser-mcp/browser-delivery.mjs';
 import {MCP} from '../extensions/resicart-browser-mcp/protocol.mjs';
 import {addressUI,canonicalDeliveryBuilding,matchDeliveryBuilding} from '../extensions/resicart-browser-mcp/address-selection.mjs';
 
@@ -100,7 +101,7 @@ test('Lavka rechecks a named header against the requested building without selec
  for(const [entry,expected] of [[{state:'saved',building:address},'match'],[{state:'saved',building:'Проспект Примеров, 10'},'mismatch'],['ambiguous','unverified']]){
   const f=setup(),a=f.adapter();a.tabs.set('lavka',9);
   Object.assign(f.controls,{open:'dismissed',open_after_terms:'dispatched',read_named:entry,observe:'named'});
-  const check=await a.inspectDeliveryAddress('lavka',{before:{id:9,url},frame:{documentId:'fixture-doc'},label:'Дом',expected:address,deadline:10000});
+  const check=await inspectDeliveryAddress(a,'lavka',{before:{id:9,url},frame:{documentId:'fixture-doc'},label:'Дом',expected:address,deadline:10000});
   assert.equal(check.status,expected);assert.ok(!f.steps.includes('commit'));
  }
 });

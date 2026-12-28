@@ -59,7 +59,7 @@ for(const [id,s]of Object.entries(STORES)){
 // UI reads non-secret preferences only; saved credentials stay in the controller.
 try{const s=await chrome.storage.local.get('browserMcpPreferences');const p=s.browserMcpPreferences;
  if(p){for(const id of selected(p.stores))checks.get(id).checked=true;if(typeof p.tunnelId==='string'&&p.tunnelId.length<80)$('tunnel-id').value=p.tunnelId;}
- else{for(const c of checks.values())c.checked=true;}
+ else{for(const [id,c] of checks)c.checked=id!=='samokat';}
 }catch{checks.get('ozon').checked=true;}
 $('connect').onclick=async()=>{
  if(connecting||stopping||connected||localBusy)return;connecting=true;lockUI(true);let config;const attempt=++generation;
@@ -132,7 +132,14 @@ $('test').onclick=async()=>{
  }catch(e){const code=safeCode(e);$('test-result').textContent=(labelsRU[code]??code)+'\n'+code;}
  finally{localBusy=false;$('test').disabled=connecting||connected;}
 };
-$('test-mode').onchange=()=>{$('test-query').disabled=$('test-mode').value!=='search';};
+function syncTestMode(){
+ const catalogOnly=$('test-store').value==='samokat';
+ for(const option of $('test-mode').options)option.disabled=catalogOnly&&option.value!=='catalog';
+ if(catalogOnly)$('test-mode').value='catalog';
+ $('test-query').disabled=$('test-mode').value!=='search';
+}
+$('test-store').onchange=syncTestMode;
+$('test-mode').onchange=syncTestMode;
 $('copy-diagnostics').onclick=async()=>{
  if(diagnosticBusy||connecting||stopping)return;diagnosticBusy=true;$('copy-diagnostics').disabled=true;
  const attempt=generation;$('diagnostic-output').value='';$('diagnostic-output').hidden=true;$('diagnostic-status').textContent='Получаю текущий статус…';

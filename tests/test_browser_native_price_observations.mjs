@@ -24,7 +24,7 @@ test('Ozon card conditions and a different JSON-LD amount remain distinct observ
  assert.deepEqual(result.price_candidates,candidates);
  assert.deepEqual(result.prices,[
   {amount:1000.5,currency:'RUB',kind:'store_card',condition_text:'С картой',unit:null,source:'visible_dom'},
-  {amount:1200,currency:'RUB',kind:'unknown',condition_text:'без карты',unit:null,source:'visible_dom'},
+  {amount:1200,currency:'RUB',kind:'regular',condition_text:'без карты',unit:null,source:'visible_dom'},
   {amount:850,currency:'RUB',kind:'unknown',condition_text:null,unit:null,source:'json_ld'}
  ]);
 });
@@ -49,6 +49,26 @@ test('explicit units, promo and installment conditions do not imply a full price
   {amount:24,currency:'RUB',kind:'unit',condition_text:'/ шт',unit:'шт',source:'visible_dom'},
   {amount:999,currency:'RUB',kind:'promo',condition_text:'по промокоду',unit:null,source:'visible_dom'},
   {amount:299,currency:'RUB',kind:'installment',condition_text:'в рассрочку',unit:null,source:'visible_dom'}
+ ]);
+});
+
+test('branded payment labels and compact unit prices retain their conditions',()=>{
+ const prices=observedProduct('ozon',[
+  visible('1 009,95 ₽ с Ozon Картой 1 100 ₽ без Ozon карты'),
+  visible('389 ₽/кг'),visible('62 ₽ за 100 г'),visible('299 ₽/мес в рассрочку'),
+  visible('299 ₽/мес')
+ ]).prices;
+ assert.deepEqual(prices.map(p=>[p.amount,p.kind,p.unit]),[
+  [1009.95,'store_card',null],[1100,'regular',null],
+  [389,'unit','кг'],[62,'unit','100 г'],[299,'installment',null],[null,'unknown',null]
+ ]);
+});
+
+test('subscription amounts require an explicit complete payment condition',()=>{
+ const hints=['159 ₽ по подписке','159 ₽ с подпиской','от 159 ₽ по подписке','159 ₽ не по подписке','159 ₽ с подпиской только в первый месяц'];
+ const prices=observedProduct('ozon',hints.map(visible)).prices;
+ assert.deepEqual(prices.map(p=>[p.amount,p.kind]),[
+  [159,'subscription'],[159,'subscription'],[null,'unknown'],[null,'unknown'],[null,'unknown']
  ]);
 });
 
