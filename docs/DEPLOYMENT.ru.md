@@ -208,7 +208,7 @@ await tab.close();
 
 ```bash
 o2ctl mcp mount resicart-ozon-browser -- "$PWD/.venv/bin/python" \
-  "$PWD/scripts/localcart-ozon-browser.py" --relay-port PORT
+  "$PWD/scripts/localcart-market-browser.py" --relay-port PORT
 ```
 
 Вызовите `search_browser_products` с `{"query":"ночник маяк","limit":5,"max_price":4000}`,
@@ -230,28 +230,27 @@ Chrome и сессия магазина для подключения не ко�
 Профильные офлайн-проверки из корня checkout:
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_ozon_browser_launcher.py
-node --test tests/test_ozon_browser_relay.mjs tests/test_browser_native_catalog_price.mjs
+.venv/bin/python -m pytest -q tests/test_market_browser_launcher.py
+node --test tests/test_market_browser_relay.mjs tests/test_browser_native_catalog_price.mjs
 ```
 
 ### Другие магазины через Chrome Relay
 
-Отдельно от Ozon можно включить `aliexpress` (AliExpress RU), `wildberries`,
-`lamoda` и `yandex_market`. Укажите нужные магазины явно; без `--stores`
-контракт Ozon остаётся прежним, в том числе аргументы его инструментов.
+В `--stores` перечислите нужные магазины. Включать все необязательно. Без флага сохраняются два прежних инструмента Ozon без аргумента `store`.
 
 ```bash
+.venv/bin/python scripts/localcart-market-browser.py --relay-port PORT --check
 o2ctl mcp mount resicart-market-browser -- "$PWD/.venv/bin/python" \
-  "$PWD/scripts/localcart-ozon-browser.py" --relay-port PORT \
-  --stores aliexpress wildberries lamoda yandex_market
+  "$PWD/scripts/localcart-market-browser.py" --relay-port PORT \
+  --stores ozon aliexpress wildberries lamoda yandex_market
 ```
 
-В этом режиме у `search_browser_products` и `get_browser_product` обязателен
-`store`. Пример поиска: `{"store":"wildberries","query":"значок Хорнет","max_price":4000}`.
-Результат — частичное наблюдение обычной витрины выбранного профиля. Если цена
-не распознана, результат с `max_price` её исключит. Режим не требует HTTP-параметра
-`dest` и ничего не импортирует из профиля Chrome; адресные настройки и вход
-проверяются отдельно в официальном интерфейсе магазина.
+`--check` и `browser_relay_status` проверяют соединение, не доступность каталога. Если порт меняется, вместо `--relay-port` укажите `--relay-port-file` с абсолютным путём к личному файлу вне Git (одна десятичная строка, владелец — текущий пользователь, 0600, без ссылок). Заменяйте его атомарно после выбора нового Relay. При смене подключения повторите поиск.
+
+- `search_browser_products` без `store` ищет во всех включённых магазинах. Пример: `{"query":"наушники","min_rating":4.7,"max_price":5000,"sort":"price_asc","limit":5}`. Другие варианты сортировки: `relevance`, `rating_desc`, `popularity_desc` (число отзывов). `payment`: `ordinary`, `store_card`, `wallet`, `promo`, `subscription`. Цены сравниваются внутри одного класса. `load_more:true` запрашивает одну прокрутку на магазин и может кратко активировать созданную вкладку Ozon.
+- `continue_browser_search` принимает `cursor` из `next_cursor`. Это порции собранного снимка, не новые страницы сайта. Новый поиск заменяет курсор. Ссылки на показанные товары действуют до десяти минут.
+- `get_browser_product`, `get_browser_reviews`, `view_browser_product_images` принимают `store` и `url` из выдачи. Отзывы неполные; фото выдаются порциями до четырёх. `compare_browser_products` принимает `products` из 2–5 таких пар. Совпадение заявленных GTIN или бренда и артикула производителя не гарантирует одинаковый вариант.
+- Адрес, наличие и вход в аккаунт не проверяются. Для отключения используйте `o2ctl mcp unmount resicart-market-browser`.
 
 ### Автозапуск macOS после входа
 

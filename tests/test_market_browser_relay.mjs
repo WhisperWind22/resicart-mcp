@@ -1,0 +1,281 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readOwnedTab, runRequest} from '../scripts/market-browser-relay.mjs';
+import {identityEvidence, withinBudget} from '../scripts/market-browser-observations.mjs';
+import {searchURL} from '../extensions/resicart-browser-mcp/schema.mjs';
+
+const target = 'https://www.ozon.ru/search/?text=beacon';
+const product = 'https://www.ozon.ru/product/beacon-123/';
+const frame = {id: 'root', loaderId: 'document-1', url: target};
+const row = {url: product, name: 'Beacon', price_text: '3 990 ₽ без карты', price_source: 'visible_dom',
+  price_candidates: [{text: '3 990 ₽ без карты', source: 'visible_dom'}], delivery: {to_text: 'Private fixture'}};
+const result = {page_url: target, items: [row]};
+
+function fixture({frames = [frame, frame], value = result} = {}) {
+  const calls = [];
+  return {
+    calls,
+    async request(method, params, sessionId) {
+      calls.push({method, params, sessionId});
+      switch (method) {
+        case 'Target.createTarget': return {targetId: 'owned'};
+        case 'Target.attachToTarget': return {sessionId: 'owned-session'};
+        case 'Target.activateTarget': return {};
+        case 'Page.navigate': return {loaderId: frames[0].loaderId};
+        case 'Page.getFrameTree': return {frameTree: {frame: frames.shift()}};
+        case 'Page.createIsolatedWorld': return {executionContextId: 7};
+        case 'Runtime.evaluate': return {result: {value: typeof value === 'function' ? value(params, sessionId) : value}};
+        case 'Target.closeTarget': return {success: true};
+        default: assert.fail(method);
+      }
+    },
+  };
+}
+
+test('uses an isolated world in one owned background tab and returns only public observations', async () => {
+  const cdp = fixture({frames: [frame, frame]});
+  const data = await readOwnedTab(cdp, target, 'catalog', 10);
+  assert.deepEqual(cdp.calls[0].params, {url: 'about:blank', background: true});
+  assert.equal(cdp.calls.find(x => x.method === 'Target.attachToTarget').params.targetId, 'owned');
+  assert.ok(cdp.calls.filter(x => x.method.startsWith('Page.') || x.method.startsWith('Runtime.'))
+    .every(x => x.sessionId === 'owned-session'));
+  assert.equal(cdp.calls.find(x => x.method === 'Runtime.evaluate').params.contextId, 7);
+  assert.deepEqual(cdp.calls.at(-1).params, {targetId: 'owned'});
+  assert.equal(data.items[0].url, product);
+  assert.equal(data.items[0].prices[0].amount, 3990);
+  assert.equal(data.complete, false);
+  assert.equal(data.address_verified, false);
+  assert.equal('delivery' in data.items[0], false);
+});
+
+test('does not inspect an off-origin redirect or different query', async () => {
+  for (const url of ['https://other.example/search/?text=beacon', 'https://www.ozon.ru/search/?text=unrelated',
+    'https://www.ozon.ru/search/?text=beacon&text=beacon']) {
+    const cdp = fixture({frames: [{...frame, url}]});
+    await assert.rejects(readOwnedTab(cdp, target, 'catalog', 10), /PAGE_CHANGED/);
+    assert.ok(!cdp.calls.some(x => x.method === 'Runtime.evaluate'));
+    assert.equal(cdp.calls.at(-1).method, 'Target.closeTarget');
+  }
+});
+
+test('reads only the new document after a recognized category prediction', async () => {
+  const predicted = {...frame, loaderId: 'canonical',
+    url: 'https://www.ozon.ru/category/home-123/?category_was_predicted=true&deny_category_prediction=true&text=beacon'};
+  let readCount = 0;
+  const cdp = fixture({frames: [frame, predicted, predicted, predicted],
+    value: () => ++readCount === 1 ? {...result, items: [{...row, name: 'stale'}]} : {...result, page_url: predicted.url},
+  });
+  const data = await readOwnedTab(cdp, target, 'catalog', 10);
+  assert.equal(data.items[0].name, 'Beacon');
+  assert.equal(cdp.calls.filter(x => x.method === 'Page.navigate').length, 1);
+});
+
+test('does not return results from a replaced document at the same URL', async () => {
+  const cdp = fixture({frames: [frame, {...frame, loaderId: 'document-2'}]});
+  await assert.rejects(readOwnedTab(cdp, target, 'catalog', 10), /PAGE_CHANGED/);
+  assert.equal(cdp.calls.at(-1).method, 'Target.closeTarget');
+});
+
+test('a challenge or sign-in stops after a single browser read', async () => {
+  for (const error of ['CHALLENGE_REQUIRED', 'LOGIN_REQUIRED']) {
+    const cdp = fixture({frames: [frame, frame], value: {error}});
+    await assert.rejects(readOwnedTab(cdp, target, 'catalog', 10), new RegExp(error));
+    assert.equal(cdp.calls.filter(x => x.method === 'Page.navigate').length, 1);
+    assert.equal(cdp.calls.filter(x => x.method === 'Runtime.evaluate').length, 1);
+    assert.equal(cdp.calls.at(-1).method, 'Target.closeTarget');
+  }
+});
+
+test('a product response must identify the requested Ozon SKU', async () => {
+  const productFrame = {...frame, url: product};
+  const cdp = fixture({frames: [productFrame, productFrame], value: {
+    page_url: product, items: [{...row, url: 'https://www.ozon.ru/product/other-456/'}],
+  }});
+  await assert.rejects(readOwnedTab(cdp, product, 'product', 1), /PAGE_CHANGED/);
+});
+
+for (const [store, url] of Object.entries({
+  aliexpress: 'https://aliexpress.ru/item/1005001234567890.html',
+  wildberries: 'https://www.wildberries.ru/catalog/123/detail.aspx',
+  lamoda: 'https://www.lamoda.ru/p/mp002x/fixture/',
+  yandex_market: 'https://market.yandex.ru/card/fixture/123',
+})) {
+  test(`reads only ${store} products from the configured search page`, async () => {
+    const search = searchURL(store, 'beacon');
+    const page = {...frame, url: search};
+    const cdp = fixture({frames: [page, page], value: {
+      page_url: search, items: [{...row, url}, row],
+    }});
+    const data = await readOwnedTab(cdp, search, 'catalog', 10, {store});
+    assert.equal(data.store, store);
+    assert.deepEqual(data.items.map(item => item.url), [url]);
+    assert.equal(cdp.calls.find(x => x.method === 'Page.navigate').params.url, search);
+  });
+}
+
+test('a Lamoda native security redirect stops before any DOM evaluation', async () => {
+  const search = searchURL('lamoda', 'beacon');
+  const cdp = fixture({frames: [{...frame, url: 'https://www.lamoda.ru/xpvnsulc/'}]});
+  await assert.rejects(readOwnedTab(cdp, search, 'catalog', 10, {store: 'lamoda'}), /CHALLENGE_REQUIRED/);
+  assert.ok(!cdp.calls.some(x => x.method === 'Runtime.evaluate'));
+  assert.equal(cdp.calls.at(-1).method, 'Target.closeTarget');
+});
+
+test('the price cap is inclusive but does not treat conditional, non-ruble or unseen prices as matches', () => {
+  const price = {source: 'visible_dom', currency: 'RUB', kind: 'unknown', amount: 4000};
+  const admits = change => withinBudget({prices: [{...price, ...change}]}, 4000);
+  assert.equal(admits({}), true);
+  for (const change of [{amount: 4000.01}, {amount: null}, {amount: 0}, {kind: 'store_card'},
+    {kind: 'installment'}, {condition_text: 'неподтверждённое условие'}, {source: 'json_ld'}, {currency: 'USD'}]) assert.equal(admits(change), false);
+  assert.equal(withinBudget({prices: [price, {...price, amount: 3900}]}, 4000), false);
+  const explicit = {source: 'visible_dom', currency: 'RUB', kind: 'regular', amount: 4000};
+  for (const condition_text of ['без карты', 'без Ozon карты'])
+    assert.equal(withinBudget({prices: [{...explicit, condition_text}]}, 4000), true);
+});
+
+test('AliExpress reuses only an explicitly observed listing-bound variant route', async () => {
+  const url = 'https://aliexpress.ru/item/1005001234567890.html';
+  const navigation = `${url}?sku_id=12345`;
+  const page = {...frame, url: navigation};
+  const cdp = fixture({frames: [page, page], value: {page_url: navigation, items: [{...row, url}]}});
+  const data = await runRequest(cdp, {operation: 'product', unified: true, store: 'aliexpress', url, navigation_url: navigation});
+  assert.equal(data.items[0].url, url);
+  assert.equal(cdp.calls.find(call => call.method === 'Page.navigate').params.url, navigation);
+  await assert.rejects(runRequest(cdp, {operation: 'product', store: 'aliexpress', url,
+    navigation_url: `${navigation}&sku_id=2`}), /INVALID_ARGUMENTS/);
+});
+
+function manyStoreFixture(pages) {
+  const tabs = new Map();
+  let serial = 0;
+  return {
+    calls: [],
+    async request(method, params, sessionId) {
+      this.calls.push({method, params, sessionId});
+      if (method === 'Target.createTarget') return {targetId: `owned-${++serial}`};
+      if (method === 'Target.attachToTarget') return {sessionId: params.targetId};
+      if (method === 'Page.navigate') {
+        tabs.set(sessionId, pages[params.url]);
+        return {loaderId: 'document-1'};
+      }
+      if (method === 'Page.getFrameTree') return {frameTree: {frame: {...frame, url: tabs.get(sessionId).page_url}}};
+      if (method === 'Page.createIsolatedWorld') return {executionContextId: 7};
+      if (method === 'Runtime.evaluate') return {result: {value: tabs.get(sessionId)}};
+      if (method === 'Target.closeTarget') return {success: tabs.delete(params.targetId)};
+      assert.fail(method);
+    },
+  };
+}
+
+test('cross-store snapshot filters, deduplicates same SKUs without merging stores, and reports partial failure', async () => {
+  const wb = 'https://www.wildberries.ru/catalog/123/detail.aspx';
+  const ali = 'https://aliexpress.ru/item/1005001234567890.html';
+  const unknown = 'https://www.wildberries.ru/catalog/124/detail.aspx';
+  const ozSearch = searchURL('ozon', 'beacon'), wbSearch = searchURL('wildberries', 'beacon');
+  const aliSearch = searchURL('aliexpress', 'beacon'), lmSearch = searchURL('lamoda', 'beacon');
+  const wbPrice = {text: '2 990 ₽', source: 'visible_dom'};
+  const measured = (url, value, n) => ({url, rating: {value}, review_count: n});
+  const pages = {
+    [ozSearch]: {page_url: ozSearch, items: [row, {...row, url: 'https://ozon.ru/product/same-123/'}],
+      ratings: [measured(product, 4.8, 10)]},
+    [wbSearch]: {page_url: wbSearch,
+      items: [{...row, url: wb, price_candidates: [wbPrice]}, {...row, url: unknown, price_candidates: []}],
+      ratings: [measured(wb, 4.2, 200), measured(unknown, 5, 500)]},
+    [lmSearch]: {page_url: lmSearch, error: 'CHALLENGE_REQUIRED'},
+    [aliSearch]: {page_url: aliSearch, items: [{...row, url: ali, price_candidates: [wbPrice], navigation_url: `${ali}?sku_id=123`}],
+      ratings: [measured(ali, 4.9, null)]},
+  };
+  const cdp = manyStoreFixture(pages);
+  const data = await runRequest(cdp, {operation: 'search_many', query: 'beacon',
+    stores: ['ozon', 'wildberries', 'lamoda', 'aliexpress'], sort: 'popularity_desc', max_price: 4000, min_rating: 4,
+    load_more: false});
+  assert.deepEqual(data.items.map(item => [item.store, item.url]), [['wildberries', wb], ['ozon', product], ['aliexpress', ali]]);
+  assert.equal(data._navigation[ali], `${ali}?sku_id=123`);
+  assert.equal(data.stores.find(item => item.store === 'lamoda').error, 'CHALLENGE_REQUIRED');
+  assert.equal(data.complete, false);
+  assert.equal(cdp.calls.filter(call => call.method === 'Page.navigate').length, 4);
+  assert.equal(cdp.calls.filter(call => call.method === 'Target.closeTarget').length, 4);
+});
+
+test('bounded loading only captures new validated items on the original document', async () => {
+  const wb = 'https://www.wildberries.ru/catalog/123/detail.aspx';
+  const next = 'https://www.wildberries.ru/catalog/124/detail.aspx';
+  const url = searchURL('wildberries', 'beacon');
+  const bound = {...frame, url};
+  let reads = 0;
+  const cdp = fixture({frames: Array(6).fill(bound), value: () => {
+    reads++;
+    if (reads === 2) return {attempted: true};
+    return {page_url: url, items: [{...row, url: wb}, ...(reads >= 3 ? [{...row, url: next}] : [])], tail_url: wb};
+  }});
+  const data = await readOwnedTab(cdp, url, 'catalog', 60, {store: 'wildberries', unified: true, loadMore: true});
+  assert.equal(data.loading, 'new_items_observed');
+  assert.deepEqual(data.items.map(item => item.url), [wb, next]);
+  assert.equal(cdp.calls.filter(call => call.method === 'Page.navigate').length, 1);
+});
+
+test('reviews have to belong to the observed product and strip reviewer identifiers and media', async () => {
+  const url = 'https://aliexpress.ru/item/1005001234567890.html';
+  const route = url.slice(0, -'.html'.length) + '/reviews';
+  const page = {...frame, url: `${route}?sku_id=123`};
+  const value = {page_url: page.url, product_url: url, reviews: [{review_id: 'id-for-dedup', text: 'Public review',
+    rating: 5, author: 'Private fixture value', image_urls: ['https://ae01.alicdn.com/fixture.jpg']}]};
+  const cdp = fixture({frames: [page, page], value});
+  const data = await runRequest(cdp, {operation: 'reviews', store: 'aliexpress', url, limit: 1});
+  assert.deepEqual(data.reviews, [{text: 'Public review', rating: 5, date_text: null, variant_text: null,
+    scope: 'unknown', purchase_verified: false}]);
+  const other = fixture({frames: [page, page], value: {...value, product_url: 'https://aliexpress.ru/item/1005001234567891.html'}});
+  await assert.rejects(runRequest(other, {operation: 'reviews', store: 'aliexpress', url, limit: 1}), /PAGE_CHANGED/);
+});
+
+test('portable GTIN evidence requires a valid check digit and normalizes leading zeros', () => {
+  const evidence = identityEvidence({gtins: ['4006381333931', '04006381333931', '4006381333932', '00000000', 4006381333931],
+    brand: 'Fixture', mpn: 'AX-7'});
+  assert.deepEqual(evidence.gtins, ['04006381333931']);
+  assert.equal(evidence.mpn, 'AX-7');
+});
+
+test('search budgets and ascending price compare only the selected payment class', async () => {
+  const url = searchURL('ozon', 'beacon');
+  const other = 'https://www.ozon.ru/product/other-456/';
+  const candidate = text => ({text, source: 'visible_dom'});
+  const cdp = manyStoreFixture({[url]: {page_url: url, items: [
+    {...row, price_candidates: [candidate('800 ₽ по подписке'), candidate('900 ₽ с Ozon картой'), candidate('1200 ₽ без Ozon карты')]},
+    {...row, url: other, price_candidates: [candidate('700 ₽')]},
+  ]}});
+  const search = {operation: 'search_many', query: 'beacon', stores: ['ozon'], sort: 'price_asc', max_price: 1000, load_more: false};
+  const ordinary = await runRequest(cdp, search);
+  assert.deepEqual(ordinary.items.map(item => [item.url, item.comparison_price_rub]), [[other, 700]]);
+  const subscription = await runRequest(cdp, {...search, payment: 'subscription'});
+  assert.deepEqual(subscription.items.map(item => [item.url, item.comparison_price_rub]), [[product, 800]]);
+});
+
+test('explicit Ozon loading activates only the owned tab and reads new items on the same document', async () => {
+  let reads = 0;
+  const next = 'https://www.ozon.ru/product/next-124/';
+  const cdp = fixture({frames: Array(9).fill(frame), value: () => {
+    reads++;
+    if (reads === 3) return {attempted: true, outcome: 'dispatched', page_url: target};
+    return {...result, search_navigation: {tail_sku: '123', document_visibility: reads === 1 ? 'hidden' : 'visible'},
+      items: reads < 4 ? [row] : [row, {...row, url: next}]};
+  }});
+  const data = await readOwnedTab(cdp, target, 'catalog', 60, {unified: true, loadMore: true});
+  assert.deepEqual(data.items.map(item => item.url), [product, next]);
+  assert.deepEqual(cdp.calls.filter(call => call.method === 'Target.activateTarget').map(call => call.params), [{targetId: 'owned'}]);
+});
+
+test('photos fetch only deduplicated allowlisted bytes from the exact product gallery', async t => {
+  const photo = 'https://ir.ozone.ru/fixture.jpg';
+  const page = {...frame, url: product};
+  const cdp = fixture({frames: [page, page], value: {page_url: product,
+    items: [{...row, image_urls: [photo, photo, 'https://elsewhere.example/not-allowed.jpg']}] }});
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    new Response(Uint8Array.of(255, 216, 255, 217), {headers: {'content-type': 'image/jpeg'}}));
+  const data = await runRequest(cdp, {operation: 'photos', unified: true, store: 'ozon', url: product, limit: 4});
+  assert.deepEqual(data.images, [{type: 'image', data: '/9j/2Q==', mimeType: 'image/jpeg'}]);
+  assert.equal(fetch.mock.callCount(), 1);
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(url, photo);
+  assert.equal(options.credentials, 'omit');
+  assert.equal(options.redirect, 'error');
+});
