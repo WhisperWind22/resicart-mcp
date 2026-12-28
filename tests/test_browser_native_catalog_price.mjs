@@ -94,6 +94,16 @@ test('current Ozon tile version yields its active price with a drawn old price e
  assert.equal(row.prices[0].amount,213);
 });
 
+test('Ozon c36_0_2 preserves observed payment text and drops duplicate old prices and badges',()=>{
+ const opts={recognized:false,hashedRoots:1,priceClass:'.c36_0_2-a'};
+ for(const [oldClass,oldPrice] of [['.c36_0_2-b','2 412 ₽ 2 412 ₽'],['.c36_0_2-b7','−44%']]){
+  const row=catalogPrice('1 337 ₽ с картой',{...opts,oldPrice,oldClass});
+  assert.equal(row.price_text,'1 337 ₽ с картой');
+  assert.equal(row.prices[0].kind,'store_card');
+  assert.equal(row.prices[0].amount,1337);
+ }
+});
+
 test('Ozon c36 tiles preserve active price and ignore duplicated old amounts and discount badges',()=>{
  const opts={recognized:false,hashedRoots:1,priceClass:'.c36_0_0-a'};
  for(const [oldClass,oldPrice] of [['.c36_0_0-b','6 000 ₽ 6 000 ₽'],['.c36_0_0-b7','−85%']]){

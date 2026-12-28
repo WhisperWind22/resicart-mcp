@@ -849,10 +849,10 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
     const products=links.map(link=>canonical(link.href)).filter(Boolean);
     if(links.length<=30&&products.length&&products.every(value=>identity(value)===identity(url))){
      // The native block draws the old price twice, once without a CSS strike.
-     const nodes=card.querySelectorAll('.c35_6_4-a,.c35_6_5-a,.c36_0_0-a');
+     const nodes=card.querySelectorAll('.c35_6_4-a,.c35_6_5-a,.c36_0_0-a,.c36_0_2-a');
      if(nodes.length<=30){
       const roots=[...nodes].filter(visible);
-      if(roots.length===1)priceText=readPriceText(roots[0],180,'.c35_6_4-b,.c35_6_5-b,.c35_6_5-b7,.c36_0_0-b,.c36_0_0-b7');
+      if(roots.length===1)priceText=readPriceText(roots[0],180,'.c35_6_4-b,.c35_6_5-b,.c35_6_5-b7,.c36_0_0-b,.c36_0_0-b7,.c36_0_2-b,.c36_0_2-b7');
      }
     }
    }
