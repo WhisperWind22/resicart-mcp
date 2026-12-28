@@ -1,5 +1,5 @@
 /** Chrome isolated world. No fetch/cookies/storage. Text is untrusted. */
-export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuery,requestedFormat,diagnostics=false,revealReviews=false,revealDetails=false,searchCollection=false,reviewCollection=false,advanceReviews=false,expectedReviewTail}){
+export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuery,requestedFormat,diagnostics=false,revealReviews=false,revealDetails=false,searchCollection=false,reviewCollection=false,advanceReviews=false,expectedReviewTail,publicProductOnly=false}){
  const fresh=store==='ozon_fresh';if(fresh)store='ozon';
  const clean=(v,n=300)=>typeof v==='string'?v.toWellFormed().replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').trim().slice(0,n):'';
  const defs={
@@ -156,7 +156,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   return {nearby,large,selected:nearby.checked?'nearby':'large'};
  };
  const switcher=store==='lavka'?lavkaSwitcher():null;
- const finish=payload=>location.href===expectedURL?{page_url:location.href,...payload,delivery_context:{label:deliveryLabel(),document_ready:['loading','interactive','complete'].includes(document.readyState)?document.readyState:'unknown'},...(store==='lavka'?{lavka_format:switcher?.selected??null}:{}),...(fresh?{fresh_channel_verified:true}:{}),complete:false,address_verified:false}:{error:'PAGE_CHANGED'};
+ const finish=payload=>location.href===expectedURL?{page_url:location.href,...payload,...(!publicProductOnly?{delivery_context:{label:deliveryLabel(),document_ready:['loading','interactive','complete'].includes(document.readyState)?document.readyState:'unknown'}}:{}),...(store==='lavka'?{lavka_format:switcher?.selected??null}:{}),...(fresh?{fresh_channel_verified:true}:{}),complete:false,address_verified:false}:{error:'PAGE_CHANGED'};
  if(kind==='lavka_format'){
   if(store!=='lavka'||current.href!=='https://lavka.yandex.ru/')return {error:'WRONG_PAGE'};
   if(document.readyState!=='complete'||!switcher)return {error:'LAVKA_FORMAT_UNVERIFIED',attempted:false};
@@ -762,7 +762,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   rows.push({url,name,sku:identity(url),brand:clean(brandNode?.innerText||structured?.brand?.name||(typeof structured?.brand==='string'?structured.brand:''),100)||null,
    price_text:visiblePrice||ldPrice||null,price_source:visiblePrice?'visible_dom':ldPrice?'json_ld':null,price_candidates:candidates,
    image_url:image_urls[0]??(fashion||store==='yandex_market'?null:photo(document.querySelector('meta[property="og:image"]')?.content)),image_urls,
-   description:description.slice(0,12000).toWellFormed()||null,description_source:domDescription?'visible_dom':structuredDescription?'json_ld':null,description_truncated:description.length>12000,characteristics,rating,delivery:productDelivery(url),available:null,price_verified:false});
+   description:description.slice(0,12000).toWellFormed()||null,description_source:domDescription?'visible_dom':structuredDescription?'json_ld':null,description_truncated:description.length>12000,characteristics,rating,...(!publicProductOnly?{delivery:productDelivery(url)}:{}),available:null,price_verified:false});
  }else{
   const catalogName=value=>meaningful(value)&&!/^(?:Вау-цены|Чёрная пятница)$/i.test(clean(value));
   // The mini-cart also has /good/ links and can mount before search results.

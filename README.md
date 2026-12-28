@@ -17,6 +17,8 @@ ResiCart использует обычный профиль Chrome и выбра
 
 Chrome должен работать, но вкладку настройки ResiCart можно закрыть. [Сохранение подключения](START-BROWSER-MCP-PERSISTENCE.ru.md) использует `chrome.storage.local`, без шифрования расширением и без Chrome Sync. При выключенном сохранении ключ остаётся в памяти. Минимальная версия Chrome — 120.
 
+Для локального Orca/omp с уже работающим Chrome Relay есть [отдельный Ozon Browser MCP](docs/DEPLOYMENT.ru.md#ozon-через-chrome-relay-для-orcaomp): только поиск и чтение карточек, без туннеля и без автоматического переключения с Python HTTP MCP.
+
 ## Что реализовано
 
 | Возможность | Browser MCP 0.4.31 | Python HTTP MCP |
