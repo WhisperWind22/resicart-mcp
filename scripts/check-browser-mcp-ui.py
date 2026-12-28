@@ -83,7 +83,7 @@ async def main():
                 market_card = '/card/fixture-kettle/1000000001'
                 market_product_url = 'https://market.yandex.ru' + market_card
                 market_offer_url = market_product_url + '?do-waremd5=fixture_0123456789-xYZ'
-                if url == 'https://market.yandex.ru/favicon.ico':
+                if url in ('https://market.yandex.ru/favicon.ico', 'https://magnit.ru/favicon.ico'):
                     await respond()
                     return
                 market_search_url = 'https://market.yandex.ru/search?text=kettle'
@@ -111,6 +111,11 @@ async def main():
                     await respond('''<main data-auto="product-page"><h1 data-auto="productCardTitle">Fixture kettle</h1>
                         <div data-auto="main"><div data-zone-name="productSnippet"><div data-zone-name="price">
                         <span data-auto="snippet-price-current">2 100 ₽</span></div></div></div></main>''', html=True)
+                    return
+                if url == 'https://magnit.ru/search?term=milk':
+                    await respond('''<article class="unit-catalog-product-preview">
+                        <a href="/product/123-milk?tracking=fixture" class="unit-catalog-product-preview-title">Fixture milk</a>
+                        <span class="unit-catalog-product-preview-prices__regular">79,99 ₽</span></article>''', html=True)
                     return
                 store = next((s for s,h in [('ozon','www.ozon.ru'),('wildberries','www.wildberries.ru'),('lamoda','www.lamoda.ru'),('lavka','lavka.yandex.ru')] if url.startswith('https://'+h+'/')), None)
                 if store:
@@ -159,6 +164,16 @@ async def main():
                 return alarm.scheduledTime - Date.now();
             }""")
             assert 0 < idle_ms <= 60000, idle_ms
+            new_store = page.get_by_role('checkbox', name='Магнит', exact=True)
+            await new_store.check()
+            await page.select_option('#test-store', 'magnit')
+            await page.locator('#test-query').fill('milk')
+            await page.locator('#test').click()
+            await expect(page.locator('#test-result')).to_contain_text('Fixture milk', timeout=10000)
+            milk = json.loads(await page.locator('#test-result').inner_text())['items'][0]
+            assert milk['url'] == 'https://magnit.ru/product/123-milk'
+            assert milk['prices'][0]['amount'] == 79.99
+            await new_store.uncheck()
             key='fixture-personal-runtime-key-not-real'
             await page.locator('#tunnel-id').fill('tunnel_'+'a'*32)
             await page.locator('#runtime-key').fill(key)

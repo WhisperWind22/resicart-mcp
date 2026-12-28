@@ -23,8 +23,9 @@ export function capabilities(){
    ozon_fresh:'native supermarket search and per-offer SKU/schema proof; public PDP/photos; search buffer-only cursor; reviews in bounded batches; no verified stock/address',
    lavka_search:'current by default; set_lavka_format or search_grocery_products can select nearby or large. Native radio readback, query echo and format-specific product links; no generic submit'},
   stores:Object.keys(STORES),
+  public_catalogs:Object.entries(STORES).filter(([,s])=>s.catalog).map(([store,s])=>({store,title:s.title,search:s.search?'site':'open_catalog',scope:'visible cards and product pages only'})),
   unsupported:['native_search_sort','search_pagination','review_sort','review_pagination',
-   'address_validation','other_grocery_stores','account_history','cart','checkout','payment'],
+   'address_validation','account_history','cart','checkout','payment'],
   ordinary_catalog_requires_address:false,
   warning:'Schema exposure and passing fixture tests do not prove compatibility with current merchant DOM. Unknown, not observed and blocked results remain explicit.'};
 }

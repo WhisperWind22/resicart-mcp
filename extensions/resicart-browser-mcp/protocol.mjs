@@ -1,4 +1,4 @@
-import {VERSION,plain,text,safeCode} from './schema.mjs';
+import {VERSION,plain,text,safeCode,groceryStores} from './schema.mjs';
 import {capabilities} from './capabilities.mjs';
 import {gallery,galleryHTML} from './product-gallery.mjs';
 import {tools,productTools,imageTools,statusTools,fashionStore,catalogLimit} from './tool-definitions.mjs';
@@ -74,7 +74,7 @@ export class MCP{
     if(params.name==='localcart_echo')data={text:args.text,transport:'chrome-extension',version:VERSION};
     else if(statusTools.has(params.name)){
      data={...await this.adapter.status({full}),transport:'chrome-extension'};
-     const allowed=params.name==='get_fashion_status'?fashionStore.enum:params.name==='get_grocery_status'?['lavka','ozon_fresh','samokat']:null;
+     const allowed=params.name==='get_fashion_status'?fashionStore.enum:params.name==='get_grocery_status'?groceryStores:null;
      if(allowed)data.stores=(data.stores??[]).filter(s=>allowed.includes(s.store));
     }
     else if(params.name==='browser_capabilities')data=capabilities();

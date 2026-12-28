@@ -5,6 +5,7 @@ import {ReviewState} from './review-state.mjs';
 import {DeliveryContext} from './delivery-context.mjs';
 import {SearchState} from './search-state.mjs';
 import {readPage} from './page-reader.mjs';
+import {pageScript} from './catalog-reader.mjs';
 import {productName,imageList,supplementalResult} from './observations.mjs';
 import {setLavkaQuery} from './lavka-search.mjs';
 import {addressQuery,addressUI,canonicalDeliveryBuilding,matchDeliveryBuilding} from './address-selection.mjs';
@@ -259,6 +260,7 @@ export class BrowserAdapter extends BrowserTabs{
  async execute(name,args,{signal,onPreviews,operationDeadline=Infinity}={}){
   abort(signal);if(!plain(args))fail('INVALID_ARGUMENTS');
   await this.permitted(args.store);abort(signal);
+  if(STORES[args.store].catalog&&!['search_browser_products','read_browser_catalog','get_browser_product','compare_browser_products'].includes(name))fail('INVALID_ARGUMENTS');
   if(args.store==='ozon_fresh'&&!['search_browser_products','read_browser_catalog','get_browser_product','view_browser_product_image','view_browser_product_images','compare_browser_products','get_browser_delivery_context','get_browser_reviews','view_browser_review_images'].includes(name))fail('FRESH_OPERATION_UNSUPPORTED');
   if(this.busy)fail('BROWSER_REQUEST_FAILED');
   if(name!=='get_browser_delivery_operation'&&['CHALLENGE_REQUIRED','LOGIN_REQUIRED'].includes(this.states.get(args.store)))fail(this.states.get(args.store));
@@ -603,7 +605,7 @@ export class BrowserAdapter extends BrowserTabs{
     if(['catalog','filters'].includes(readKind)&&!catalogURL(id,before.url))fail('WRONG_PAGE');
     if(kind==='delivery'&&!catalogURL(id,before.url)&&!sameProductURL(id,before.url,before.url))fail('WRONG_PAGE');
     let evaluated;
-    try{evaluated=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',func:readPage,args:[{store:id,kind:readKind,limit:redirectedSearch?1:name==='search_browser_products'&&scrollStores.has(id)?500:kind==='reviews'||name==='search_browser_products'?30:limit,expectedURL:before.url,...(name==='search_browser_products'&&scrollStores.has(id)&&!redirectedSearch?{searchCollection:true}:{}),...(lavkaUI?{expectedQuery:args.query}:{}),...(['product','reviews'].includes(readKind)?{diagnostics:true}:{}),...(kind==='reviews'?{...(ozonReviews?{reviewCollection:true}:{})}:{})}]});}
+    try{evaluated=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',...pageScript({store:id,kind:readKind,limit:redirectedSearch?1:name==='search_browser_products'&&scrollStores.has(id)?500:kind==='reviews'||name==='search_browser_products'?30:limit,expectedURL:before.url,...(name==='search_browser_products'&&scrollStores.has(id)&&!redirectedSearch?{searchCollection:true}:{}),...(lavkaUI?{expectedQuery:args.query}:{}),...(['product','reviews'].includes(readKind)?{diagnostics:true}:{}),...(kind==='reviews'?{...(ozonReviews?{reviewCollection:true}:{})}:{})})});}
     catch{fail('BROWSER_REQUEST_FAILED');}
     abort(signal);if(this.closed)fail('STOPPED');
     const r=evaluated?.find(x=>x.frameId===0)?.result;
@@ -698,8 +700,9 @@ export class BrowserAdapter extends BrowserTabs{
      diagnostic.product_details_revealed=productDetailsRevealed;
      if(productDetailsRevealed){settleUntil=null;continue;}
     }
+    const aliPriceMissing=id==='aliexpress'&&currentProduct!==null&&!currentProduct.price_text;
     const nativeSettling=allowedRead&&(navigated||productTabActivated||productDetailsRevealed)&&nativeReady&&
-     (headerMissing||deliveryMissing||descriptionMissing||characteristicsMissing||detailsPending),now=this.clock();
+     (headerMissing||deliveryMissing||descriptionMissing||characteristicsMissing||detailsPending||aliPriceMissing),now=this.clock();
     if(nativeSettling&&settleUntil===null)settleUntil=Math.min(deadline,now+2500);
     if(nativeSettling&&now>=deadline)fail('BROWSER_TIMEOUT');
     const waitForNavigation=nativeSettling&&now<settleUntil;

@@ -133,6 +133,16 @@ test('the price cap is inclusive but does not treat conditional, non-ruble or un
     assert.equal(withinBudget({prices: [{...explicit, condition_text}]}, 4000), true);
 });
 
+test('AliExpress waits for the price widget after the title without another navigation', async () => {
+  const url = 'https://aliexpress.ru/item/1005001234567890.html';
+  const page = {...frame, url};
+  const rows = [{name: row.name, url}, {...row, url}];
+  const cdp = fixture({frames: Array(4).fill(page), value: () => ({page_url: url, items: [rows.shift()]})});
+  const data = await runRequest(cdp, {operation: 'product', unified: true, store: 'aliexpress', url});
+  assert.equal(data.items[0].price_text, row.price_text);
+  assert.equal(cdp.calls.filter(c => c.method === 'Page.navigate').length, 1);
+});
+
 test('AliExpress reuses only an explicitly observed listing-bound variant route', async () => {
   const url = 'https://aliexpress.ru/item/1005001234567890.html';
   const navigation = `${url}?sku_id=12345`;

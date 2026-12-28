@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Optional offline Chromium DOM regressions. All pages are synthetic; no shop requests."""
 import unittest
-from browser_test_support import ChromiumTestCase, extension_root, page_reader_script
+from browser_test_support import ChromiumTestCase, MODULE_LOADER, extension_root, module_sources, page_reader_script
 
 EXT = extension_root()
 URLS = {
@@ -19,6 +19,31 @@ class DOMTests(ChromiumTestCase):
             page = context.new_page()
             page.set_content('<html><body>' + html + '</body></html>')
             return page.evaluate(self.reader, dict(store=store, kind=kind, limit=10, expectedURL=URLS[store]))
+
+    def test_public_product_requires_evidence_and_excludes_recommendations(self):
+        url = 'https://5ka.ru/product/fixture-milk--123/'
+        with self.fixture_context() as context:
+            page = context.new_page()
+            page.route(url, lambda route: route.fulfill(content_type='text/html', body='<main></main>'))
+            page.goto(url)
+            page.evaluate(MODULE_LOADER, module_sources(EXT))
+
+            def observe(html):
+                return page.evaluate("""async html=>{
+                  document.querySelector('main').innerHTML=html;
+                  const {pageScript}=await fixtureImport('catalog-reader.mjs');
+                  const {func,args}=pageScript({store:'pyaterochka',expectedURL:location.href,kind:'product',limit:1});
+                  return func(...JSON.parse(JSON.stringify(args)));
+                }""", html)
+
+            self.assertEqual(observe('<h1>Войдите в аккаунт</h1>')['error'], 'LOGIN_REQUIRED')
+            self.assertEqual(observe('<h1>Товар не найден</h1>')['error'], 'WRONG_PAGE')
+            self.assertEqual(observe('<h1>Личный профиль</h1>')['error'], 'CATALOG_NOT_READY')
+            product = '''<article itemtype="https://schema.org/Product"><h1 itemprop="name">Молоко</h1>
+              <div itemprop="offers"><s itemprop="price">130 ₽</s><span itemprop="price">99 ₽</span></div>
+              <aside itemtype="https://schema.org/Product"><div itemprop="offers"><b itemprop="price">15 ₽</b></div></aside></article>'''
+            self.assertEqual(observe(product)['items'][0]['price_text'], '99 ₽')
+            self.assertIsNone(observe(product.replace('99 ₽', ''))['items'][0]['price_text'])
 
     def test_ozon_options_recheck_the_catalog_before_toggling(self):
         url = 'https://www.ozon.ru/search/?text=cable'

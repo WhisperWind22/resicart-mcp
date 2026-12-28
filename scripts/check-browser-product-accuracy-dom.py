@@ -209,6 +209,12 @@ class ProductAccuracyDOMTests(ChromiumTestCase):
         </div>'''
         card = self.observe('<div>' * 40 + wrapped + '</div>' * 40, 'catalog', 'aliexpress')['items'][0]
         self.assertEqual((card['name'], card['price_text']), ('Fixture cable', '133 ₽'))
+        for shipping in ('up to 14 days, from 250 ₽', 'до 14 дней, от 250 ₽'):
+            extra = f'<div data-type="LayoutArea"><span data-type="PartWrap-Text">{shipping}</span></div>'
+            with_shipping = wrapped.replace('</div>', '</div>' + extra, 1)
+            self.assertEqual(self.observe(with_shipping, 'catalog', 'aliexpress')['items'][0]['price_text'], '133 ₽')
+            only_shipping = with_shipping.replace('133 ₽', '')
+            self.assertIsNone(self.observe(only_shipping, 'catalog', 'aliexpress')['items'][0]['price_text'])
         native = '''<h1>Fixture cable</h1><div data-testid="HazeProductPrice">
           <div class="HazeProductPrice_SnowPrice__blockMain__fixture">133 ₽</div>
         </div>'''

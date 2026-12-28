@@ -774,7 +774,9 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   });
   if(names.length!==1)return false;
   const texts=snippet.querySelectorAll('[data-type="PartWrap-Text"]');
-  const prices=texts.length<=64?[...texts].filter(node=>visible(node)&&/₽|руб\.?|\bRUB\b/i.test(readPriceText(node,180,null,64))):[];
+  // Delivery captions also contain rubles (e.g. “up to 14 days, from 250 ₽”).
+  // Match the amount slot, then keep its entire area to retain conditions.
+  const prices=texts.length<=64?[...texts].filter(node=>visible(node)&&/^\d[\d ]*(?:[.,]\d{1,2})? *(?:₽|руб\.?|RUB)(?: |$)/iu.test(readPriceText(node,180,null,64))):[];
   const area=prices.length===1?prices[0].closest('[data-type="LayoutArea"]'):null;
   const price=area&&snippet.contains(area)?readPriceText(area,180,null,64):'';
   const target=new URL(anchor.href),variant=snippet.getAttribute('data-sku-id');

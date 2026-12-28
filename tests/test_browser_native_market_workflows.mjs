@@ -4,6 +4,7 @@ import {MCP} from '../extensions/resicart-browser-mcp/protocol.mjs';
 import {BrowserAdapter} from '../extensions/resicart-browser-mcp/adapter.mjs';
 import {comparisonPrice} from '../extensions/resicart-browser-mcp/market-search.mjs';
 import {productFields} from '../extensions/resicart-browser-mcp/observations.mjs';
+import {searchURL,samePageURL} from '../extensions/resicart-browser-mcp/schema.mjs';
 
 const call=(adapter,name,args)=>new MCP(adapter).handle({id:1,jsonrpc:'2.0',method:'tools/call',params:{name,arguments:args}});
 const price=(amount,kind='unknown')=>({amount,currency:'RUB',kind,source:'visible_dom'});
@@ -25,6 +26,38 @@ test('search compares only a single observed payment basis and keeps cross-store
  assert.equal(comparisonPrice({prices:[price(100),price(110)]}),null);
  assert.equal(comparisonPrice({prices:[price(100,'subscription')]}),null);
  assert.equal(comparisonPrice({prices:[price(100,'subscription')]},'subscription'),100);
+});
+
+test('public search retains regional product references and rejects other regions',()=>{
+ const adapter=new BrowserAdapter({extension:{inIncognitoContext:false}},['petrovich'],{clock:()=>0});
+ const first='https://petrovich.ru/product/123/',second='https://moscow.petrovich.ru/product/123/';
+ adapter.refs.set('petrovich|'+first,10000);
+ adapter.refs.set('petrovich|'+second,20000);
+ assert.equal(adapter.resolveProduct('petrovich',first),first);
+ assert.equal(adapter.resolveProduct('petrovich',second),second);
+ assert.equal(samePageURL('petrovich',first,second),false);
+});
+
+test('search keeps exact text on known category and regional redirects',()=>{
+ const dns=searchURL('dns','телефон'),region=searchURL('eapteka','маска');
+ const category=dns+'&category=abcdef0123456789';
+ assert.ok(samePageURL('dns',dns,category));
+ for(const url of [category+'&q=other',category+'&sort=price',category+'0',category.replace('q=','q=x')])assert.equal(samePageURL('dns',dns,url),false);
+ assert.ok(samePageURL('eapteka',region,region.replace('/search/','/spb/search/')));
+ assert.equal(samePageURL('eapteka',region,region.replace('/search/','/account/search/')),false);
+});
+
+test('common grocery query keeps both stores on the first page, even with percent or an unsupported path',async()=>{
+ const adapter={clock:()=>0,permitted:async()=>{},execute:async(name,{store,query})=>{
+  const url=searchURL(store,query);
+  if(store==='lenta')assert.equal(decodeURIComponent(new URL(url).pathname),'/search/молоко 3,2%/');
+  return {items:[item('1',100,5,5),item('2',120,4,1)]};
+ }};
+ const search=async query=>(await call(adapter,'search_marketplaces',{query,stores:['magnit','lenta'],limit:2})).result.structuredContent;
+ assert.deepEqual((await search('молоко 3,2%')).items.map(x=>x.store),['magnit','lenta']);
+ const partial=await search('чай/кофе');
+ assert.deepEqual(partial.items.map(x=>x.store),['magnit','magnit']);
+ assert.deepEqual(partial.errors,[{store:'lenta',error:'SEARCH_UI_REQUIRED'}]);
 });
 
 test('permission refusal on a later store prevents even the first request',async()=>{

@@ -159,6 +159,7 @@ export async function readOwnedTab(cdp, target, kind, limit, {store = 'ozon', se
     let seenPage = false;
     let current;
     let nativeReviews = false;
+    let priceDeadline;
     async function collect(before, {canonicalRedirect = false} = {}) {
       const expectedURL = frameURL(before);
       const args = {store, kind, limit, expectedURL, searchCollection: kind === 'catalog', publicProductOnly: true, unified};
@@ -224,7 +225,13 @@ export async function readOwnedTab(cdp, target, kind, limit, {store = 'ozon', se
       }
       seenPage = true;
       current = await collect(before, {canonicalRedirect: true});
-      if (current) break;
+      if (current) {
+        if (store !== 'aliexpress' || kind !== 'product' || current.validated.items[0].price_text) break;
+        // AliExpress mounts the price after the title, even at readyState=complete.
+        // Wait in this same tab; a missing price must not discard an otherwise valid card.
+        priceDeadline ??= Math.min(deadline, performance.now() + 2500);
+        if (performance.now() + 250 >= priceDeadline) break;
+      }
       if (nativeReviews && store === 'ozon' && kind === 'reviews' && !ozonReviewProduct(target)) {
         // The public reviews route was observed for this exact PDP. No click,
         // retry on challenge or unrelated URL is permitted.

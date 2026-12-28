@@ -44,12 +44,26 @@ function showStatus(r){connected=r.active;remembered=r.remembered??null;lockUI(c
  $('forget-system-copy').hidden=$('system-copy-status').hidden=!remembered?.system_cleanup_pending;
  if(remembered?.retry_at>Date.now())$('saved-status').textContent+=' Повторное подключение запланировано с задержкой.';
  if(connected){for(const [id,c] of checks)c.checked=r.stores.includes(id);$('consent').checked=true;}
+ if(connected)filterStores();
  if(r.code==='CONNECTING'){$('status').textContent='Подключаюсь к OpenAI…';$('code').textContent='';}else say(r.code);
  for(const s of r.stores_status?.stores??[])state({store:s.store,code:s.state});
 }
 async function refresh(){if(connecting||stopping)return;const attempt=generation;try{const status=await control('status');if(attempt===generation)showStatus(status);}catch(e){if(attempt===generation)say(safeCode(e));}}
+const storeRows=new Map();
+function filterStores(){
+ const term=$('store-filter').value.trim().toLowerCase().replaceAll('ё','е');
+ let visible=0,enabled=0;
+ for(const [id,row] of storeRows){
+  row.hidden=!`${STORES[id].title} ${id}`.toLowerCase().replaceAll('ё','е').includes(term);
+  if(!row.hidden)visible++;
+  if(checks.get(id).checked)enabled++;
+ }
+ $('store-summary').textContent=`Показано: ${visible} из ${checks.size}. Выбрано: ${enabled}.`;
+}
+$('store-filter').oninput=filterStores;
 for(const [id,s]of Object.entries(STORES)){
  const row=document.createElement('div');row.className='store';const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';checks.set(id,box);label.append(box,document.createTextNode(s.title));row.append(label);
+ storeRows.set(id,row);box.onchange=filterStores;
  const actions=document.createElement('div');actions.className='store-actions';const open=document.createElement('button');open.textContent='Открыть';
  open.onclick=async()=>{try{const ids=chosen();if(!ids.includes(id))throw Error('STORE_NOT_CONNECTED');if(!await chrome.permissions.request(grants([id])))throw Error('STORE_PERMISSION_REQUIRED');await control('open',{stores:ids,store:id});}catch(e){say(safeCode(e));}};
  const resume=document.createElement('button');resume.textContent='Проверка пройдена';resume.onclick=async()=>{try{await control('resume',{stores:chosen(),store:id});}catch(e){say(safeCode(e));}};
@@ -59,7 +73,7 @@ for(const [id,s]of Object.entries(STORES)){
 // UI reads non-secret preferences only; saved credentials stay in the controller.
 try{const s=await chrome.storage.local.get('browserMcpPreferences');const p=s.browserMcpPreferences;
  if(p){for(const id of selected(p.stores))checks.get(id).checked=true;if(typeof p.tunnelId==='string'&&p.tunnelId.length<80)$('tunnel-id').value=p.tunnelId;}
- else{for(const [id,c] of checks)c.checked=id!=='samokat';}
+ else{for(const [id,c] of checks)c.checked=id!=='samokat'&&!STORES[id].catalog;}
 }catch{checks.get('ozon').checked=true;}
 $('connect').onclick=async()=>{
  if(connecting||stopping||connected||localBusy)return;connecting=true;lockUI(true);let config;const attempt=++generation;
@@ -133,11 +147,14 @@ $('test').onclick=async()=>{
  finally{localBusy=false;$('test').disabled=connecting||connected;}
 };
 function syncTestMode(){
- const catalogOnly=$('test-store').value==='samokat';
- for(const option of $('test-mode').options)option.disabled=catalogOnly&&option.value!=='catalog';
+ const entry=STORES[$('test-store').value];
+ const catalogOnly=entry&&!entry.search&&entry!==STORES.lavka;
+ for(const option of $('test-mode').options)option.disabled=catalogOnly?option.value!=='catalog':!!entry?.catalog&&option.value==='delivery';
  if(catalogOnly)$('test-mode').value='catalog';
+ else if(entry?.catalog&&$('test-mode').value==='delivery')$('test-mode').value='search';
  $('test-query').disabled=$('test-mode').value!=='search';
 }
+filterStores();
 $('test-store').onchange=syncTestMode;
 $('test-mode').onchange=syncTestMode;
 $('copy-diagnostics').onclick=async()=>{

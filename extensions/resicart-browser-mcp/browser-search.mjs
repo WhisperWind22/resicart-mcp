@@ -1,6 +1,6 @@
 import {text,plain,fail,CODES,productIdentity} from './schema.mjs';
 import {scrollOzonSearch,scrollMarketSearch,scrollStores} from './search-navigation.mjs';
-import {readPage} from './page-reader.mjs';
+import {pageScript} from './catalog-reader.mjs';
 import {imageList} from './observations.mjs';
 import {abort,lavkaFormat,lavkaSearchFormat,validatePageResult} from './browser-observations.mjs';
 
@@ -31,7 +31,7 @@ async function collectSearch(adapter,id,snapshot,signal,deadline){
   const before=await adapter.tab(id);
   if(before.id!==snapshot.tabID||before.url!==snapshot.documentURL||before.pendingUrl)fail('SEARCH_CURSOR_EXPIRED');
   const max=scrollStores.has(id)?500:30;
-  let evaluated;try{evaluated=await adapter.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',func:readPage,args:[{store:id,kind:'catalog',limit:max,expectedURL:before.url,...(scrollStores.has(id)?{searchCollection:true}:{}),...(id==='lavka'?{expectedQuery:snapshot.query}:{})}]});}catch{fail('BROWSER_REQUEST_FAILED');}
+  let evaluated;try{evaluated=await adapter.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',...pageScript({store:id,kind:'catalog',limit:max,expectedURL:before.url,...(scrollStores.has(id)?{searchCollection:true}:{}),...(id==='lavka'?{expectedQuery:snapshot.query}:{})})});}catch{fail('BROWSER_REQUEST_FAILED');}
   abort(signal);if(adapter.closed)fail('STOPPED');await adapter.permitted(id);if(adapter.clock()>=deadline)fail('BROWSER_TIMEOUT');
   const frame=evaluated?.find(x=>x.frameId===0),after=await adapter.tab(id);
   if(!plain(frame?.result))fail('BROWSER_REQUEST_FAILED');

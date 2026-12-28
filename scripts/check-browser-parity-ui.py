@@ -49,7 +49,10 @@ class UITests(ChromiumTestCase):
         self.page.evaluate("() => fixtureImport('connect.mjs')")
         self.assertCountEqual(
             self.page.locator('#stores .store label').all_text_contents(),
-            ['Самокат', 'Ozon', 'Ozon Fresh', 'Wildberries', 'Lamoda', 'Яндекс Лавка', 'Яндекс Маркет', 'AliExpress RU'],
+            ['Самокат', 'Ozon', 'Ozon Fresh', 'Wildberries', 'Lamoda', 'Яндекс Лавка', 'Яндекс Маркет', 'AliExpress RU',
+             'ВкусВилл', 'Перекрёсток', 'Пятёрочка', 'Магнит', 'Купер', 'Лента', 'Ашан', 'METRO',
+             'DNS', 'Ситилинк', 'М.Видео', 'Эльдорадо', 'Лемана ПРО', 'Петрович', 'ВсеИнструменты.ру',
+             'ЕАПТЕКА', 'Apteka.ru', 'Здравсити'],
         )
         self.page.evaluate('fixture.calls=[]')
 
@@ -92,6 +95,25 @@ class UITests(ChromiumTestCase):
         call = self.page.evaluate("fixture.calls.find(m=>m.action==='test')")
         self.assertEqual(call['method'], 'read_browser_catalog')
         self.assertEqual(call['args'], {'store': 'lavka', 'limit': 3})
+
+    def test_filtering_never_grants_or_discards_store_consent(self):
+        self.assertEqual(self.page.locator('#stores input:checked').count(), 7)
+        self.page.fill('#store-filter', 'перекресток')
+        self.assertEqual(self.page.locator('.store:visible label').all_text_contents(), ['Перекрёсток'])
+        self.page.get_by_role('checkbox', name='Перекрёсток').check()
+        self.page.fill('#store-filter', 'zdravcity')
+        self.assertFalse(self.page.get_by_role('checkbox', name='Здравсити').is_checked())
+        self.page.select_option('#test-store', 'zdravcity')
+        self.page.click('#test')
+        self.assertIn('STORE_NOT_CONNECTED', self.page.inner_text('#test-result'))
+        self.page.select_option('#test-store', 'perekrestok')
+        self.page.fill('#test-query', 'молоко')
+        self.page.click('#test')
+        self.page.wait_for_function("fixture.calls.some(m=>m.action==='test')")
+        call = self.page.evaluate("fixture.calls.find(m=>m.action==='test')")
+        self.assertEqual(call['args'], {'store': 'perekrestok', 'limit': 3, 'query': 'молоко'})
+        self.assertNotIn('zdravcity', call['stores'])
+        self.assertIn('ozon', call['stores'])
 
     def test_samokat_requires_consent_and_uses_the_open_catalog(self):
         consent = self.page.get_by_role('checkbox', name='Самокат', exact=True)

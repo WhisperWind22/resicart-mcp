@@ -30,7 +30,7 @@ const tool=(name,description,properties,required=[])=>{
 export const tools=Object.freeze([
  tool('localcart_echo','Connectivity check; no shop access.',{text:string},['text']),
  tool('browser_store_status','Local connection, not login. Diagnostics on failure or detail=full.',{}),
- tool('search_browser_products','Search loaded cards. For Samokat use search_marketplaces. Keep cursor query and limit fixed. One observed tail scroll on supported marketplaces. CAPTCHA/login needs user action.',{store,query:string,limit,cursor:string},['store','query']),
+ tool('search_browser_products','Search selected stores. For open-catalog-only stores use search_marketplaces. Public catalogs provide titles, links and visible prices, not stock. Keep cursor query and limit fixed. One observed tail scroll on supported marketplaces. CAPTCHA/login needs user action.',{store,query:string,limit,cursor:string},['store','query']),
  tool('search_ozon_fresh_products','Verified Fresh offers only. Buffered cursor; no marketplace fallback.',{query:string,limit,cursor:string},['query']),
  tool('read_browser_catalog','Read loaded cards without a new search.',{store,limit},['store']),
  tool('get_browser_product','Recent product URL. Check quote against expected_address. Use detail=full for complete observed fields and longer descriptions.',{store,url:product,expected_address:string},['store','url']),
@@ -64,6 +64,6 @@ export const tools=Object.freeze([
   max_price:{type:'integer',minimum:1,maximum:100000000},min_rating:{type:'number',minimum:0,maximum:5}
  },['stores','query']),
  tool('get_fashion_status','Local fashion connections, not merchant login.',{}),
- tool('get_grocery_status','Local Lavka/Fresh connections, not merchant login.',{}),
+ tool('get_grocery_status','Local grocery connections, not merchant login.',{}),
  tool('get_delivery_contexts','Local connections only. Use get_browser_delivery_context for address checks.',{})
 ]);
