@@ -257,6 +257,16 @@ class HTTP:
                 try:response.close()
                 except Exception:pass
 
+    def prepare_lavka_catalog(self, operation, *, verify_buyer=False):
+        html = self._fetch('GET', '/', text=True, operation=operation)
+        if verify_buyer:
+            from .lavka_history import bootstrap_buyer
+            bootstrap_buyer(html, self.config)
+        match = re.search(r'"csrfToken"\s*:\s*"([A-Za-z0-9_.:+=/-]{1,512})"', html)
+        if not match:
+            raise AccountError('AUTH_BOOTSTRAP_UNVERIFIED')
+        self.csrf = match[1]
+
     def request(self,operation,*,params=None,body=None,identifier=None):
         if self.store=='lamoda' and body is not None:raise AccountError('REQUEST_BODY_DENIED')
         method,path,query=route(self.store,operation,params=params,identifier=identifier)
@@ -276,10 +286,7 @@ class HTTP:
                 raise AccountError('LAVKA_HISTORY_IDENTITY_MISMATCH')
             return self._fetch(method,path,query,body,history=True,read_only=True,operation=operation)
         if self.store=='lavka' and self.csrf is None:
-            html=self._fetch('GET','/',text=True,operation=operation)
-            match=re.search(r'"csrfToken"\s*:\s*"([A-Za-z0-9_.:+=/-]{1,512})"',html)
-            if not match:raise AccountError('AUTH_BOOTSTRAP_UNVERIFIED')
-            self.csrf=match[1]
+            self.prepare_lavka_catalog(operation)
         if self.store=='lavka':
             return self._fetch(method,path,query,body,read_only=operation in {
                 'search','cart','product','history','order','geo','service'},operation=operation)
