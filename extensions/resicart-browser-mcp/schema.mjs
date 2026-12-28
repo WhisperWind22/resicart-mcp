@@ -1,5 +1,5 @@
 /** Fixed operations only. This module never receives a tunnel credential. */
-export const VERSION='0.4.42';
+export const VERSION='0.4.43';
 export const STORES=Object.freeze({
  ozon_fresh:{title:'Ozon Fresh',hosts:['www.ozon.ru','ozon.ru'],root:'https://www.ozon.ru/category/supermarket-25000/?miniapp=supermarket',search:'/category/supermarket-25000/?miniapp=supermarket',query:'text',product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},
  ozon:{title:'Ozon',hosts:['www.ozon.ru','ozon.ru'],root:'https://www.ozon.ru/',search:'/search/',query:'text',product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},
@@ -130,7 +130,9 @@ export function samePageURL(id,expected,actual){
    text(a.searchParams.get('text'))&&b.searchParams.getAll('text').length===1&&b.searchParams.get('text')===a.searchParams.get('text')&&
    (a.origin===b.origin||a.origin==='https://www.ozon.ru'&&b.origin==='https://ozon.ru'))return true;
   const standard=b.searchParams.size===4&&b.searchParams.getAll('from_global').length===1&&b.searchParams.get('from_global')==='true';
-  const compact=b.searchParams.size===3;
+  // The compact predicted category can carry one numeric Ozon attempt marker.
+  const compact=b.searchParams.size===3||
+   b.searchParams.size===4&&/^[0-9]$/.test(b.searchParams.get('abt_att')??'');
   // Observed brand prediction keeps the exact text while adding one brand path.
   const brand=b.searchParams.size===4&&b.searchParams.getAll('brand_was_predicted').length===1&&b.searchParams.get('brand_was_predicted')==='true'&&
    /^\/category\/[a-z0-9][a-z0-9-]*-[0-9]+\/[a-z0-9][a-z0-9-]*-[0-9]+\/$/.test(b.pathname);

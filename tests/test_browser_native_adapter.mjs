@@ -190,6 +190,19 @@ test('Ozon accepts observed compact category redirect from www to canonical host
  const r=await new BrowserAdapter(f.api,['ozon']).execute('search_browser_products',{store:'ozon',query:'shirt'});assert.equal(r.items.length,1);
 });
 
+test('Ozon reads the canonical predicted category with a single numeric abt_att and unchanged query',async()=>{
+ const query='футболка',expected=searchURL('ozon',query);
+ const canonical='https://ozon.ru/category/shirts-123/?abt_att=1&category_was_predicted=true&deny_category_prediction=true&text='+encodeURIComponent(query);
+ const f=fixture(),create=f.api.tabs.create;
+ f.api.tabs.create=async options=>Object.assign(await create(options),{url:canonical});
+ const data=await new BrowserAdapter(f.api,['ozon']).execute('search_browser_products',{store:'ozon',query});
+ assert.equal(data.items[0].name,'Fixture shirt');
+ for(const bad of [canonical+'&abt_att=1',canonical+'&sort=price',canonical+'&text=other',canonical.replace('abt_att=1','abt_att='),
+  canonical.replace('abt_att=1','abt_att=x'),canonical.replace('abt_att=1','abt_att=12'),canonical.replace('category_was_predicted=true','category_was_predicted=false'),
+  canonical.replace('ozon.ru','example.org'),canonical.replace('/category/shirts-123/','/search/'),canonical.replace(encodeURIComponent(query),'other')]){
+  assert.equal(samePageURL('ozon',expected,bad),false,bad);
+ }
+});
 test('AliExpress accepts the observed first-page metadata redirect without changing search',async()=>{
  const expected=searchURL('aliexpress','футболка');
  const actual=expected+'&g=y&page=1&searchInfo=fixture-search-metadata';

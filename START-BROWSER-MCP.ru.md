@@ -1,4 +1,4 @@
-# ResiCart Browser MCP 0.4.42 — без отдельного сервера
+# ResiCart Browser MCP 0.4.43 — без отдельного сервера
 
 Экспериментальный **дополнительный** режим: MCP и клиент Secure MCP Tunnel
 работают в фоне Chrome-расширения. Для обычного режима не требуется Python,
@@ -23,7 +23,7 @@ Node.js, Docker, Native Messaging, роутерный прокси или вто
 
 ## Установка
 
-1. Обновите `main` или распакуйте собранный `resicart-browser-mcp-0.4.42.zip`. Откройте `chrome://extensions` в обычном профиле Chrome.
+1. Обновите `main` или распакуйте собранный `resicart-browser-mcp-0.4.43.zip`. Откройте `chrome://extensions` в обычном профиле Chrome.
 2. Включите режим разработчика, выберите «Загрузить распакованное расширение»
    и папку **`extensions/resicart-browser-mcp`**. В ZIP должна выбираться папка,
    непосредственно содержащая `manifest.json`.
