@@ -45,6 +45,23 @@ for(const [store,url] of [['ozon','https://www.ozon.ru/product/fixture-123/'],['
   assert.deepEqual(received,[items]);
  });
 }
+test('cart disclosure is scoped and cannot be granted through tools; variant lookup needs a recent product',async()=>{
+ const store='ozon',url='https://www.ozon.ru/product/fixture-123/';
+ const a=new BrowserAdapter({extension:{inIncognitoContext:false}},[store],{clock:()=>5});
+ a.orders=new Map([[store,{readCart:async()=>{throw Error('CART_SHARE_REQUIRED');},
+  variants:async(link,{variant_id})=>({url:link,selected_id:variant_id,variants:[{id:'456',url:'https://www.ozon.ru/product/fixture-456/'}]})}]]);
+ const m=new MCP(a),call=(name,extra)=>m.handle(rpc('tools/call',{name,arguments:{store,...extra}}));
+ for(const name of ['cart-preview','cart-share','cart-discard'])assert.equal((await call(name)).error.code,-32602);
+ for(const input of [{nonce:'123'},{store:'lavka'},{max_total_minor:-10},{approved:true}])
+  assert.equal((await call('read_browser_cart',input)).error.code,-32602);
+ assert.equal((await call('read_browser_cart')).result.structuredContent.error,'CART_SHARE_REQUIRED');
+ const variants=()=>call('list_browser_order_variants',{url,variant_id:'123'});
+ assert.equal((await variants()).result.structuredContent.error,'PRODUCT_REFERENCE_EXPIRED');
+ a.refs.set(store+'|'+url,10);
+ assert.equal((await variants()).result.structuredContent.selected_id,'123');
+ assert.equal(a.resolveProduct(store,'456'),'https://www.ozon.ru/product/fixture-456/');
+});
+
 test('the cart proposal tool cannot supply its own confirmation or delete a group',async()=>{
  const m=new MCP({stores:['ozon'],orders:new Map([['ozon',{
   proposeEdit:async(sku,quantity)=>{assert.equal(sku,'54321');assert.equal(quantity,0);return {state:'confirmation_required',store:'ozon'};}
@@ -202,6 +219,22 @@ test('expired command not executed or posted',async()=>{
  let calls=0;const t=new Tunnel(config,{handle:async()=>calls++},{fetcher:async()=>{calls++;}});
  await t.process({...command(),response_timeout:'0s'},performance.now());assert.equal(calls,0);
 });
+test('successive MCP clients cannot replay a cached cart read across initialize or termination',async()=>{
+ const clients=[],results=[];
+ const t=new Tunnel(config,{handle:async(message,{client})=>{
+  if(message.method!=='tools/call')return {};
+  clients.push(client);return {allowed:clients.length===1};
+ }},{fetcher:async(_,options)=>{results.push(JSON.parse(options.body));return new Response('');}});
+ const read=command(rpc('tools/call',{name:'read_browser_cart',arguments:{store:'ozon'}}));
+ await t.process(read,performance.now());
+ for(const boundary of [{...command(),command_type:'session_termination'},command(rpc('initialize'))]){
+  await t.process({...boundary,request_id:'boundary'+clients.length},performance.now());
+  await t.process(read,performance.now());
+  assert.equal(results.at(-1).resp_json.allowed,false);
+ }
+ assert.equal(new Set(clients).size,3);t.stop();
+});
+
 test('duplicate command not executed twice',async()=>{
  let calls=0,posts=0;const t=new Tunnel(config,{handle:async()=>{calls++;return {jsonrpc:'2.0',id:1,result:{}};}},{fetcher:async()=>{posts++;return new Response('{}');}});
  await t.process(command(),performance.now());await t.process(command(),performance.now());assert.equal(calls,1);assert.equal(posts,2);

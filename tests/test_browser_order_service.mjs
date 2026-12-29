@@ -104,7 +104,9 @@ function fixture({store='vkusvill',shared}={}){
    await f.beforeScript?.(command,tab);
    if(target.documentIds)assert.deepEqual(target.documentIds,[tab.documentId]);else assert.deepEqual(target.frameIds,[0]);
    let result;
-   if(command.op==='inspect'){
+   if(command.op==='variants'){
+    result=f.variants;
+   }else if(command.op==='inspect'){
     assert.equal(tab.url,f.cartAlias??cartURL);
     const observed=snapshot();result=f.onInspect?.(observed,tab)??observed;
    }else{
@@ -152,7 +154,8 @@ function fixture({store='vkusvill',shared}={}){
   }},
  };
  f.storage=api.storage;
- f.service=()=>new OrderService(api,{clock:()=>f.now,store});
+ f.connection='first';
+ f.service=()=>new OrderService(api,{clock:()=>f.now,store,connection:()=>f.connection});
  f.order=f.service();
  f.limit=(limit_minor=100_000,allow_existing)=>f.order.control('order-limit',{
   limit_minor,store,...(allow_existing===undefined?{}:{allow_existing}),
@@ -163,6 +166,114 @@ function fixture({store='vkusvill',shared}={}){
  f.handoff=(nonce,order=f.order)=>order.control('order-handoff',{store,nonce});
  return f;
 }
+
+async function shareCart(f){
+ const preview=await f.order.control('cart-preview');
+ assert.equal(preview.sharing.approved,false);
+ const {nonce}=preview.sharing;
+ return f.order.control('cart-share',{nonce});
+}
+test('sharing needs separate one-time approval, never reveals private state, and cannot enable writes',async()=>{
+ const store='wildberries',f=fixture({store}),{sku}=marketplaces[store];
+ f.counts.set(sku,2);
+ f.external={external:digest('other shop'),external_count:1};
+ f.onInspect=s=>{s.quote.delivery_minor=123;s.quote.address='private';};
+ const before=await f.order.control('cart-preview');
+ await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+ await assert.rejects(f.order.control('cart-share',{nonce:crypto.randomUUID()}),/CART_SHARE_REQUIRED/);
+ await f.order.control('cart-share',{nonce:before.sharing.nonce});
+ assert.deepEqual(await f.order.readCart({max_total_minor:1322}),{
+  store,empty:false,scope:'main_shop',currency:'RUB',goods_minor:1200,delivery_minor:123,total_with_delivery_minor:1323,
+  items:[{sku,title:'Товар 1',quantity:2,unit_minor:500,line_minor:1000}],within_budget:false,
+  checkout_verified:false,stock_verified:false
+ });
+ await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+ await assert.rejects(f.order.prepare([marketLine(store,marketplaces[store].other)]),/ORDER_DISABLED/);
+ assert.equal(f.tabs.size,0);assert.equal(f.clicks().length,0);
+});
+test('read consent expires, is scoped to the connection and can be withdrawn; cart drift consumes it',async()=>{
+ const store='ozon',f=fixture({store}),{sku}=marketplaces[store];
+ f.counts.set(sku,1);
+ await shareCart(f);f.now+=120000;
+ await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+ await shareCart(f);f.connection='second';
+ await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+ await shareCart(f);await f.order.control('cart-discard');
+ await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+ await shareCart(f);f.counts.set(sku,2);
+ await assert.rejects(f.order.readCart(),/ORDER_CART_CHANGED/);
+ f.counts.set(sku,1);
+ await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+ await shareCart(f);
+ const unknown=await f.order.readCart({max_total_minor:999999});
+ assert.equal(unknown.delivery_minor,null);assert.equal(unknown.within_budget,null);
+ f.onInspect=s=>{s.quote.delivery_minor=0;};
+ await shareCart(f);
+ assert.equal((await f.order.readCart({max_total_minor:700})).within_budget,true);
+});
+for(const [store,key,id] of [['wildberries','size','123'],['aliexpress','sku_id','123456789'],['yandex_market','do-waremd5','fixture_0123456789-xYZ'],['ozon',null,marketplaces.ozon.sku]]){
+ test(`${store}: bind a verified option to its exact product, session and lifetime`,async()=>{
+  const f=fixture({store}),{sku,other}=marketplaces[store];
+  f.marketProducts.get(sku).variant=id;
+  const line={...marketLine(store),variant_id:id};
+  f.variants={selected_id:id,variants:[{id,label:'Синий',private:'never expose'}]};
+  await f.limit(5000);
+  await assert.rejects(f.order.prepare([line]),/VARIANT_REFERENCE_EXPIRED/);
+  const result=await f.order.variants(line.url,{variant_id:id});
+  assert.deepEqual(result.variants,[{id,label:'Синий'}]);
+  assert.equal(f.tabs.size,0);
+  await assert.rejects(f.order.prepare([{...marketLine(store,other),variant_id:id}]),/INVALID_ORDER_LINES|VARIANT_REFERENCE_EXPIRED/);
+  f.now+=600000;
+  await assert.rejects(f.order.prepare([line]),/VARIANT_REFERENCE_EXPIRED/);
+  await f.order.variants(line.url);
+  f.connection='other';
+  await assert.rejects(f.order.prepare([line]),/VARIANT_REFERENCE_EXPIRED/);
+  await f.order.variants(line.url);
+  const updates=[];
+  f.onNavigate=tab=>updates.push(tab.url);
+  assert.equal((await f.order.prepare([line])).state,'review_required');
+  assert.equal(updates[0],line.url+(key?`?${key}=${id}`:''));
+  assert.equal(f.calls.find(c=>c.command.op==='add').command.variant_id,id);
+ });
+}
+test('a local discard cancels an in-flight cart disclosure before returning the snapshot',async()=>{
+ const f=fixture({store:'ozon'});
+ await shareCart(f);
+ const begun=deferred(),wait=deferred();
+ f.beforeScript=async()=>{begun.resolve();await wait.promise;};
+ const read=f.order.readCart();
+ await begun.promise;
+ const cancel=f.order.control('cart-discard');
+ wait.resolve();
+ await assert.rejects(read,/STOPPED/);
+ await cancel;
+ await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+});
+test('an Ozon sibling is discoverable only on a matching canonical link, not selectable on the original SKU',async()=>{
+ const store='ozon',f=fixture({store}),{sku,other,product}=marketplaces[store];
+ const sibling={id:other,label:'Белый',url:product(other)};
+ f.variants={selected_id:sku,variants:[{id:sku,label:'Чёрный'},sibling]};
+ assert.deepEqual((await f.order.variants(product(sku))).variants[1],sibling);
+ await assert.rejects(f.order.variants(product(sku),{variant_id:other}),/INVALID_ORDER_LINES/);
+ sibling.url=product(sku);
+ await assert.rejects(f.order.variants(product(sku)),/ORDER_PAGE_UNAVAILABLE/);
+});
+test('unselected sizes without verified IDs are not fabricated',async()=>{
+ const store='wildberries',f=fixture({store});
+ f.variants={variants:[],selected_id:null};
+ assert.deepEqual((await f.order.variants(marketLine(store).url)).variants,[]);
+});
+
+test('URL injection, duplicate variant IDs and a changed selection fail before add',async()=>{
+ const store='wildberries',f=fixture({store}),{url}=marketLine(store);
+ await assert.rejects(f.order.variants(url,{variant_id:'123&size=444'}),/INVALID_ORDER_LINES/);
+ assert.equal(f.tabCalls.length,0);
+ f.variants={selected_id:'123',variants:[{id:'123',label:'M'},{id:'123',label:'S'}]};
+ await assert.rejects(f.order.variants(url),/ORDER_PAGE_UNAVAILABLE/);
+ f.variants.variants.pop();
+ await assert.rejects(f.order.variants(url,{variant_id:'444'}),/VARIANT_REFERENCE_EXPIRED/);
+ assert.ok(f.calls.every(c=>c.command.op==='variants'));
+});
 
 test('Ozon accepts only the exact cart slash redirect and closes the owned tab',async()=>{
  for(const suffix of ['','?test=1','#detail','/other']){

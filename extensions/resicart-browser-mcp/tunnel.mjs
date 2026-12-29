@@ -54,6 +54,7 @@ function pause(ms,signal){return new Promise((resolve,reject)=>{
 });}
 export class Tunnel{
  #config;#abort=new AbortController();#cache=new Map();
+ #client=crypto.randomUUID();
  #diagnostics={schema_version:1,polls_started:0,polls_ok:0,polls_empty:0,commands_received:0,
   dispatcher_started:0,dispatcher_completed:0,dispatcher_failed:0,responses_attempted:0,responses_confirmed:0,responses_gone:0,
   last_stage:'idle',last_failure_stage:'none',last_error:null,last_response:'none',last_command:'none'};
@@ -87,13 +88,19 @@ export class Tunnel{
   if(cached&&cached.fingerprint!==fingerprint){this.state('TUNNEL_DUPLICATE_CONFLICT');return;}
   if(cached)body=cached.body;
   else{
+   if(c.command_type==='session_termination'||method==='initialize'){
+    // The same tunnel can serve successive clients. Never replay a prior
+    // client's approved cart or accept its one-shot grant in a new session.
+    this.#cache.clear();
+    this.#client=crypto.randomUUID();
+   }
    let r=null;
    const timeout=Math.min(deadline-this.clock(),60000);
    const signal=AbortSignal.any([this.#abort.signal,AbortSignal.timeout(Math.max(1,Math.ceil(timeout)))]);
    try{
     if(c.command_type==='jsonrpc'){
      this.count('dispatcher_started');this.#diagnostics.last_stage='dispatch';
-     let cancel;try{r=await Promise.race([this.mcp.handle(c.jsonrpc,{signal,timeout:Math.min(60000,deadline-this.clock()),requestId:c.request_id}),new Promise((_,reject)=>{cancel=()=>reject(new Error('STOPPED'));signal.addEventListener('abort',cancel,{once:true});})]);}
+     let cancel;try{r=await Promise.race([this.mcp.handle(c.jsonrpc,{signal,timeout:Math.min(60000,deadline-this.clock()),requestId:c.request_id,client:this.#client}),new Promise((_,reject)=>{cancel=()=>reject(new Error('STOPPED'));signal.addEventListener('abort',cancel,{once:true});})]);}
      finally{signal.removeEventListener('abort',cancel);}
      this.count('dispatcher_completed');
     }

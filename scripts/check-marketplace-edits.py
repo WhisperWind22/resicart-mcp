@@ -14,7 +14,8 @@ REFUSED = {'clicked': False, 'error': 'ORDER_PAGE_UNAVAILABLE'}
 LIMIT = {'clicked': False, 'error': 'ORDER_LIMIT_EXCEEDED'}
 SOURCE = (extension_root() / 'marketplace-order-page.mjs').read_text(encoding='utf-8')
 EVALUATE = '(args)=>{' + SOURCE.replace('export async function', 'async function', 1) + '''
-return marketplaceOrderPage({notAfter:Date.now()+3000,...args});
+ const {fixtureTimeoutMs=3000,...command}=args;
+ return marketplaceOrderPage({notAfter:Date.now()+fixtureTimeoutMs,...command});
 }'''
 TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.57 1h2.86q.39 0 .7.02"/></svg>'
 
@@ -29,6 +30,7 @@ def wb_row(sku, quantity):
       <a class="goodInfoTitle--fixture" href="/catalog/{sku}/detail.aspx?size={variant}">
         <span class="goodInfoName--fixture">Тестовая позиция {sku}</span>
       </a>
+      <span class="goodInfoSize--fixture">Размер 50</span>
       <div class="mo-input-count">
         {control('minus', '−', 'class="mo-input-count__action_start"')}
         <input type="text" value="{quantity}">
@@ -103,6 +105,50 @@ def cart(store, items, delivery='', displayed_shipping=0):
     </main>'''
 
 
+WB_PRODUCT = '/catalog/123/detail.aspx'
+MARKET_PRODUCT = '/card/testovaya-pozitsiya/123'
+MARKET_OFFER = 'fixture_0123456789-xYZ'
+
+
+def wb_product(selected=None, *, sizes=True):
+    query = f'?size={selected}' if selected else ''
+    buttons = ''
+    if sizes:
+        buttons = '<div class="sizesWrap--fixture">'
+        for variant, label in (('222', '48'), ('223', '50')):
+            active = ' sizeActive--fixture' if variant == selected else ''
+            buttons += (f'<button type="button" class="sizesListButton--fixture{active}" data-action="size">'
+                        f'<span class="sizesListSize--fixture">{label}</span></button>')
+        buttons += '</div>'
+    color = ('<div class="product-colors-container"><a data-action="color" '
+             'href="/catalog/456/detail.aspx">Красный</a></div>') if sizes else ''
+    return f'''<main><article class="product-page" data-testid="123">
+      <a data-testid="product-header-reviews" href="/catalog/123/feedbacks{query}">Отзывы</a>
+      <a data-testid="product-header-questions" href="/catalog/123/questions{query}">Вопросы</a>
+      <span data-testid="cardId">123</span><div class="productHeaderWrap--fixture"><h2>Тестовый товар</h2></div>
+      <div class="sizesAndColors--fixture" style="min-height:8px">{color}{buttons}</div>
+      <span data-testid="product-price-final">83 ₽</span>
+      {control('add', 'В корзину', 'data-testid="add-to-basket-button" aria-label="Добавить в корзину"')}
+    </article></main>'''
+
+
+def market_product(offer=MARKET_OFFER):
+    data = html.escape(json.dumps({'wareId': offer, 'price': 101, 'isAvailable': True}), quote=True)
+    return f'''<link rel="canonical" href="{MARKET_PRODUCT}"><main data-auto="product-page">
+      <h1 data-auto="productCardTitle">Тестовый товар</h1>
+      <div data-zone-name="productSnippet" data-zone-data="{data}">
+        <span data-auto="snippet-price-current">100 ₽</span>
+        <div data-auto="default-offer-actions">
+          {control('checkout', 'Купить сейчас')}
+          {control('add', 'В корзину', 'data-auto="cartButton"')}
+        </div>
+        <div data-auto="sticky-offer"><div data-auto="default-offer-actions">
+          {control('sticky-add', 'В корзину', 'data-auto="cartButton"')}
+        </div></div>
+      </div>
+    </main>'''
+
+
 FIXTURE_SCRIPT = '''
 const wb = location.hostname === 'www.wildberries.ru';
 const profile = document.querySelector('[data-testid=profile]');
@@ -147,9 +193,17 @@ class MarketplaceEditsTest(ChromiumTestCase):
         self.page = self.context.new_page()
 
     def load(self, store, items=(('123', 1), ('456', 1)), delivery='', displayed_shipping=0):
+        self.load_page(store, PATHS[store], cart(store, items, delivery, displayed_shipping))
+
+    def load_product(self, store, body, *, query='', signed_in=False):
+        path = WB_PRODUCT if store == WB else MARKET_PRODUCT
+        header = cart(store, (('123', 1),)).split('<main>', 1)[0] if signed_in else ''
+        self.load_page(store, path + query, header + body)
+        return {'sku': '123', 'url': ORIGINS[store] + path}
+
+    def load_page(self, store, path, content):
         self.store = store
-        address = ORIGINS[store] + PATHS[store]
-        content = cart(store, items, delivery, displayed_shipping)
+        address = ORIGINS[store] + path
         body = f'''<!doctype html><meta charset="utf-8"><style>
         img, svg {{ width:18px; height:18px; }} input:not([type=checkbox]) {{ width:3em; }}
         article {{ margin:10px; }} header {{ display:flex; gap:1em; }}
@@ -165,6 +219,87 @@ class MarketplaceEditsTest(ChromiumTestCase):
         result = self.execute()
         self.assertEqual({line['sku']: line['quantity'] for line in result['lines']}, expected)
         return {'account': result['account'], 'fingerprint': result['fingerprint'], 'sku': '123'}
+
+    def test_wb_variants_read_exact_size_without_touching_color_or_size_controls(self):
+        item = self.load_product(WB, wb_product())
+        self.assertEqual(self.execute('variants', **item), {'variants': [], 'selected_id': None})
+        self.assertEqual(self.page.evaluate('window.actions'), [])
+
+        item = self.load_product(WB, wb_product('223'), query='?size=223')
+        self.assertEqual(self.execute('variants', **item, variant_id='223'), {
+            'variants': [{'id': '223', 'label': '50'}], 'selected_id': '223',
+        })
+        for changes in ({'variant_id': '222'}, {'sku': '456'}, {'notAfter': 0},
+                        {'url': item['url'] + '?size=223'}):
+            self.assertEqual(self.execute('variants', **(item | changes)), REFUSED)
+        self.page.locator('.sizeActive--fixture').evaluate('(n) => n.classList.remove("sizeActive--fixture")')
+        self.assertEqual(self.execute('variants', **item, variant_id='223', fixtureTimeoutMs=150), REFUSED)
+        self.assertEqual(self.page.evaluate('window.actions'), [])
+
+        only = '9999999999999999'
+        item = self.load_product(WB, wb_product(only, sizes=False))
+        self.assertEqual(self.execute('variants', **item), {
+            'variants': [{'id': only, 'label': 'Единственный вариант'}], 'selected_id': only,
+        })
+
+    def test_wb_add_requires_explicit_size_and_fresh_selection(self):
+        self.load(WB, (('123', 1),))
+        account = self.execute()['account']
+        args = {'account': account, 'previousQuantity': 1, 'external_count': 1,
+                'quantity': 1, 'remaining_minor': 8300, 'fixtureTimeoutMs': 150}
+        item = self.load_product(WB, wb_product('222'), query='?size=223', signed_in=True)
+        self.assertEqual(self.execute('add', **item, **args, variant_id='223'), REFUSED)
+        self.assertEqual(self.page.evaluate('window.actions'), [])
+
+        item = self.load_product(WB, wb_product('223'), query='?size=223', signed_in=True)
+        for changes in ({}, {'variant_id': '222'}, {'variant_id': '223', 'account': 'wrong'},
+                        {'variant_id': '223', 'notAfter': 0}):
+            self.assertEqual(self.execute('add', **item, **(args | changes)), REFUSED)
+        self.assertEqual(self.execute('add', **item, **(args | {'remaining_minor': 8299}),
+                                      variant_id='223'), LIMIT)
+        size = self.page.locator('.sizeActive--fixture')
+        size.evaluate('(n) => {n.disabled=true}')
+        self.assertEqual(self.execute('add', **item, **args, variant_id='223'), REFUSED)
+        self.assertEqual(self.page.evaluate('window.actions'), [])
+        size.evaluate('(n) => {n.disabled=false}')
+        result = self.execute('add', **item, **(args | {'fixtureTimeoutMs': 3000}), variant_id='223')
+        self.assertEqual(result, {'clicked': True, 'variant': '223', 'title': 'Тестовый товар', 'unit_minor': 8300})
+        self.assertEqual(self.page.evaluate('window.actions'), [[None, 'add']])
+
+    def test_market_uses_only_current_exact_offer_and_refuses_a_stale_offer(self):
+        query = '?do-waremd5=' + MARKET_OFFER
+        item = self.load_product(MARKET, market_product(), query=query)
+        self.assertEqual(self.execute('variants', **item, variant_id=MARKET_OFFER), {
+            'variants': [{'id': MARKET_OFFER, 'label': 'Текущее предложение'}], 'selected_id': MARKET_OFFER,
+        })
+        self.assertEqual(self.page.evaluate('window.actions'), [])
+
+        self.load(MARKET, (('123', 1),))
+        account = self.execute()['account']
+        args = {'account': account, 'quantity': 1, 'remaining_minor': 10100, 'variant_id': MARKET_OFFER}
+        for body, search in ((market_product('Z' * 22), query),
+                             (market_product(), query + '&do-waremd5=' + MARKET_OFFER)):
+            item = self.load_product(MARKET, body, query=search, signed_in=True)
+            self.assertEqual(self.execute('variants', **item, fixtureTimeoutMs=150), REFUSED)
+            self.assertEqual(self.execute('add', **item, **args, fixtureTimeoutMs=150), REFUSED)
+            self.assertEqual(self.page.evaluate('window.actions'), [])
+
+        item = self.load_product(MARKET, market_product(), query=query, signed_in=True)
+        result = self.execute('add', **item, **args)
+        self.assertEqual(result, {'clicked': True, 'variant': MARKET_OFFER, 'title': 'Тестовый товар', 'unit_minor': 10100})
+        self.assertEqual(self.page.evaluate('window.actions'), [[None, 'add']])
+
+    def test_cart_rejects_a_mismatching_or_duplicate_variant_in_product_link(self):
+        for store, selector, query in (
+            (WB, 'a.goodInfoTitle--fixture', '?size=222'),
+            (MARKET, 'a[data-auto=galleryLink]', '?do-waremd5=offer_123&do-waremd5=other'),
+        ):
+            with self.subTest(store=store):
+                self.load(store, (('123', 1),))
+                expected = '223' if store == WB else 'offer_123'
+                self.assertEqual(self.execute()['lines'][0]['variant'], expected)
+                self.page.locator(selector).evaluate('(n, search) => {n.search=search}', query)
+                self.assertEqual(self.execute(), REFUSED)
 
     def test_wb_row_controls_do_not_touch_another_row_or_seller(self):
         self.load(WB)

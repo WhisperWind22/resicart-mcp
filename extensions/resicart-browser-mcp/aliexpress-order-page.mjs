@@ -1,21 +1,25 @@
 // Serialized by chrome.scripting. No selection, checkout, or navigation actions.
 export async function aliexpressOrderPage(command){
- const {op,sku,url,notAfter,remaining_minor,previousLines,previousQuantity}=command;
+ const {op,sku,url,notAfter,remaining_minor,previousLines,previousQuantity,variant_id}=command;
  const origin='https://aliexpress.ru',cart=origin+'/cart',href=location.href;
  const refused={clicked:false,error:'ORDER_PAGE_UNAVAILABLE'};
- const add=op==='add',inspect=op==='inspect',increment=op==='increment',remove=op==='remove',id=/^[1-9]\d{0,19}$/;
- const budgeted=add||increment;
+ const add=op==='add',inspect=op==='inspect',increment=op==='increment',remove=op==='remove',variants=op==='variants';
+ const budgeted=add||increment,pdp=add||variants,id=/^[1-9]\d{0,19}$/;
  const item=path=>/^\/item\/([1-9]\d{0,19})\.html$/.exec(path)?.[1];
  const offer=query=>/^\?sku_id=([1-9]\d{0,19})$/.exec(query)?.[1];
+ const initialOffer=offer(location.search);
+ const onProduct=()=>item(location.pathname)===sku&&url===origin+location.pathname&&
+  location.href===url+location.search&&(!location.search||Boolean(offer(location.search)));
  const deadline=Math.min(notAfter??Infinity,Date.now()+2400);
  if(command.store!=='aliexpress'||window!==window.top||location.origin!==origin||document.readyState!=='complete'||
-    !['inspect','add','increment','decrement','remove'].includes(op)||
+    !['inspect','add','increment','decrement','remove','variants'].includes(op)||
     !inspect&&(typeof sku!=='string'||!id.test(sku)||!Number.isSafeInteger(notAfter)||Date.now()>=notAfter||
      budgeted&&(!Number.isSafeInteger(remaining_minor)||remaining_minor<0))||
-    (add?item(location.pathname)!==sku||url!==origin+location.pathname||href!==url+location.search||!offer(location.search)||
-     command.quantity!==1||!Number.isInteger(previousQuantity)||previousQuantity>=10||
+    (pdp?!onProduct()||variant_id!==undefined&&(typeof variant_id!=='string'||!id.test(variant_id)||
+     variant_id!==initialOffer):href!==cart)||
+    add&&(!initialOffer||command.quantity!==1||!Number.isInteger(previousQuantity)||previousQuantity>=10||
      !Number.isInteger(previousLines)||previousLines<0||previousLines>=5||previousLines>previousQuantity||
-     (previousLines===0)!==(previousQuantity===0):href!==cart))return refused;
+     (previousLines===0)!==(previousQuantity===0)))return refused;
  const all=(selector,root=document)=>Array.from(root.querySelectorAll(selector));
  const one=(selector,root=document)=>{const nodes=root.querySelectorAll(selector);return nodes.length===1?nodes[0]:null;};
  const cls=name=>`[class*="${name}__"]`;
@@ -39,7 +43,8 @@ export async function aliexpressOrderPage(command){
  }
  const modalSelector=cls('red-ali-kit_Modal__overlay')+cls('red-ali-kit_Modal__opened');
  const dialogs=`[role=dialog],[aria-modal=true],dialog[open],${modalSelector}`;
- const stable=(modal=null)=>!watch.taken&&location.href===href&&
+ // Only an unpinned read may follow the PDP's own hydration from the bare URL to an exact offer.
+ const stable=(modal=null)=>!watch.taken&&(location.href===href||variants&&!initialOffer&&onProduct())&&
   !all('iframe[src*="captcha" i],input[type=password]').some(shown)&&
   !all(dialogs).some(n=>shown(n)&&!modal?.contains(n));
  const readIdentity=()=>{
@@ -128,41 +133,95 @@ export async function aliexpressOrderPage(command){
   if(allFree)quote.delivery_minor=0;
   return {state:{empty:false,lines,quote},target:increment&&quantitySum===10?null:target};
  }
+ const skuClass=name=>cls('SnowSku_SkuPropertyItem__'+name);
+ const groupSelector=skuClass('skuProp'),optionSelector='[data-testid=skuProp]';
+ const sticky=cls('HazeProductButtons_HazeProductButtons__stickyOfferPlaced');
+ const productActions=()=>visible(cls('HazeProductButtons_HazeProductButtons__wrap')+
+  cls('HazeProductButtons_HazeProductButtons__pc')+`:not(${sticky})`);
+ const addLabel=/^(?:Add to cart|В корзину)$/iu;
+ const publicLabel=s=>valid(s)&&s.length<=120&&!/[<>\p{Sc}]/u.test(s);
+ const unavailable=n=>n.matches(':disabled,[data-disabled=true],'+skuClass('optionDisabled'))||n.closest('[aria-disabled=true]');
+ function readSelection(){
+  const selected_id=offer(location.search);
+  if(!selected_id||one('link[rel=canonical]')?.href!==url||
+     all('[class*="SnowSku_Skeleton__"],[aria-busy=true]'+cls('SnowSku_SnowSku__propertyListContainer')).some(shown))return null;
+  const groups=all(groupSelector).filter(shown),options=all(optionSelector).filter(shown);
+  if(!groups.length){
+   // No native options, including hidden/collapsed controls. Require the loaded
+   // purchase region to distinguish this from a not-yet-mounted SKU selector.
+   if(document.querySelector(`${groupSelector},${optionSelector}`)||!productActions())return null;
+   return {result:{variants:[{id:selected_id,label:'Единственный вариант'}],selected_id},multi:false,available:true};
+  }
+  const root=visible(cls('SnowSku_SnowSku__propertyListContainer'));
+  if(!root||groups.some(group=>group.parentElement!==root)||!options.length||
+     options.some(n=>n.tagName!=='BUTTON'||!n.matches(skuClass('option'))||!groups.includes(n.closest(groupSelector))))return null;
+  const seen=new Map(),labels=[];
+  let multi=false,available=true;
+  for(const group of groups){
+   const choices=options.filter(n=>n.closest(groupSelector)===group);
+   const active=choices.filter(n=>n.matches(skuClass('optionActive')));
+   if(active.length!==1||active[0].hasAttribute('data-sku-id')&&active[0].getAttribute('data-sku-id')!==selected_id)return null;
+   const heading=visible(skuClass('propNameWrap'),group);
+   const fields=heading&&all(skuClass('propName'),heading).filter(shown);
+   const value=fields?.length===2?text(fields[1]):'';
+   const activeText=all(skuClass('optionText'),active[0]).filter(shown);
+   if(!publicLabel(value)||!(activeText.length===1&&text(activeText[0])===value||
+      !activeText.length&&active[0].matches(skuClass('optionImage'))))return null;
+   labels.push(value);
+   available=available&&!unavailable(active[0]);
+   multi=multi||group.querySelectorAll(optionSelector).length>1||Boolean(group.querySelector(skuClass('showMore')));
+   // An option ordinal is not a SKU. An inactive choice can identify a complete
+   // offer only in a single dimension and with its own explicit native ID.
+   if(groups.length===1)for(const choice of choices){
+    if(choice===active[0]||unavailable(choice)||!choice.hasAttribute('data-sku-id'))continue;
+    const exact=choice.getAttribute('data-sku-id'),label=text(visible(skuClass('optionText'),choice));
+    if(!id.test(exact)||exact===selected_id||seen.has(exact)||!publicLabel(label)||seen.size===39)return null;
+    seen.set(exact,{id:exact,label});
+   }
+  }
+  const label=labels.join(' / ');
+  if(!publicLabel(label))return null;
+  return {result:{variants:[{id:selected_id,label},...seen.values()],selected_id},multi,available};
+ }
  function readProduct(){
-  const variant=offer(location.search);
-  if(!variant||one('link[rel=canonical]')?.href!==url||badge()!==previousLines||
-     document.querySelector('[data-testid=skuProp],'+cls('SnowSku_SnowSku__propertyListContainer')+' '+cls('SnowSku_SkuPropertyItem__skuProp')))return null;
   const title=text(visible('h1'+cls('HazeProductDescription_HazeProductDescription__name')));
+  if(!valid(title))return null;
+  const selection=readSelection();
+  if(!selection||variants)return selection;
+  if(badge()!==previousLines||selection.multi&&!variant_id||!selection.available)return null;
   const root=visible('[data-testid=HazeProductPrice]');
-  if(!root||!valid(title)||all(cls('HazeProductPrice_SnowPrice__discountTime'),root).some(n=>shown(n)&&text(n)))return null;
+  if(!root||all(cls('HazeProductPrice_SnowPrice__discountTime'),root).some(n=>shown(n)&&text(n)))return null;
   const prices=all([cls('HazeProductPrice_SnowPrice__mainS'),cls('HazeProductPrice_SnowPrice__mainM')].join(','),root).filter(shown);
   const unit_minor=prices.length===1&&money(prices[0]);
-  const sticky=cls('HazeProductButtons_HazeProductButtons__stickyOfferPlaced');
-  const mainActions=visible(cls('HazeProductButtons_HazeProductButtons__wrap')+cls('HazeProductButtons_HazeProductButtons__pc')+`:not(${sticky})`);
+  const mainActions=productActions();
   if(!unit_minor||!mainActions)return null;
   const button=one('button[data-testid=toCartBtn]'+cls('HazeProductButtons_HazePriceButton__toCartButton'),mainActions);
-  const addLabel=/^(?:Add to cart|В корзину)$/iu;
-  if(!button||button.closest(sticky)||!addLabel.test(text(button))||
+  if(!shown(button)||unavailable(button)||button.closest(sticky)||!addLabel.test(text(button))||
      (button.hasAttribute('aria-label')&&!addLabel.test(normalize(button.getAttribute('aria-label')))))return null;
-  return {button,proof:{title,variant,unit_minor}};
+  return {button,selection,proof:{title,variant:selection.result.selected_id,unit_minor}};
  }
+ const read=pdp?readProduct:readCart;
  let identity,observed;
  while(stable()&&Date.now()<deadline){
-  identity=readIdentity();
-  observed=identity&&(add?readProduct():readCart());
+  if(!variants)identity=readIdentity();
+  observed=(variants||identity)&&read();
   if(observed)break;
   await delay(Math.min(100,Math.max(0,deadline-Date.now())));
  }
  if(!observed)return refused;
- const encoded=JSON.stringify(add?observed.proof:observed.state);
- const account=await hash(identity);
- const fingerprint=add?null:await hash(account+encoded);
-  const current=modal=>Date.now()<deadline&&stable(modal)&&readIdentity()===identity;
- const unchanged=next=>next&&JSON.stringify(add?next.proof:next.state)===encoded;
+ const evidence=next=>JSON.stringify(add?[next.proof,next.selection]:variants?next:next.state);
+ const encoded=evidence(observed);
+ const unchanged=next=>next&&evidence(next)===encoded;
+ const current=modal=>Date.now()<deadline&&stable(modal)&&(variants||readIdentity()===identity);
+ // A pinned URL can still be rewritten by hydration if the offer is invalid.
+ // Require the rendered selection and price to survive a separate observation.
+ if(pdp)await delay(Math.min(150,Math.max(0,deadline-Date.now())));
+ const account=variants?null:await hash(identity);
+ const fingerprint=pdp?null:await hash(account+encoded);
  if(!current())return refused;
- const read=add?readProduct:readCart;
  const verified=read();
  if(!unchanged(verified))return refused;
+ if(variants)return verified.result;
  if(inspect)return {...observed.state,account,fingerprint};
  if(command.account!==account||!add&&command.fingerprint!==fingerprint)return refused;
  const button=add?observed.button:observed.target?.button;

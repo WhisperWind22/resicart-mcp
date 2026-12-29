@@ -27,6 +27,7 @@ const TTL=120_000, PREPARE_MS=75_000, PAGE_MS=8_000, CLICK_MS=6_000, POLL_MS=150
 const CAP=1_000_000, MAX_LINES=5, MAX_QUANTITY=10;
 const localErrors=new Set([
  'INVALID_ORDER_LINES','INVALID_ORDER_LIMIT','ORDER_INVALID_NONCE','ORDER_INVALID_ACTION','ORDER_CART_EMPTY',
+ 'CART_SHARE_REQUIRED','VARIANT_REFERENCE_EXPIRED',
  'ORDER_DISABLED','ORDER_BUSY','ORDER_PENDING','ORDER_OUTCOME_UNKNOWN','ORDER_ACCOUNT_CHANGED',
  'ORDER_CART_NOT_EMPTY','ORDER_CART_CHANGED','ORDER_QUOTE_UNAVAILABLE','ORDER_LIMIT_EXCEEDED',
  'ORDER_PAGE_UNAVAILABLE','ORDER_STORAGE_FAILED','ORDER_TIMEOUT','STORE_PERMISSION_REQUIRED','STOPPED',
@@ -68,6 +69,17 @@ function productRedirect(store,requested,settled){
   store==='yandex_market'&&/^\?do-waremd5=[\w-]{22}$/.test(query);
 }
 
+const optionKeys={wildberries:'size',aliexpress:'sku_id',yandex_market:'do-waremd5'};
+function validOption(store,id,sku){
+ if(typeof id!=='string')return false;
+ if(store==='ozon')return id===sku;
+ if(store==='yandex_market')return /^[\w-]{22}$/.test(id);
+ return store==='wildberries'?skuText(id):store==='aliexpress'&&marketSku(id);
+}
+function optionURL(store,url,id){
+ return id&&optionKeys[store]?`${url}?${optionKeys[store]}=${id}`:url;
+}
+
 function requestedLines(lines,store){
  if(!Array.isArray(lines)||!lines.length||lines.length>MAX_LINES)fail('INVALID_ORDER_LINES');
  const product=store==='lavka'?lavkaURL:stores[store].product;
@@ -86,7 +98,8 @@ function requestedLines(lines,store){
   }
   const identity=store==='lavka'&&lavkaSku(sku.toLowerCase())?sku.toLowerCase():sku;
   if(requested.has(identity))fail('INVALID_ORDER_LINES');
-  requested.set(identity,{url,sku,quantity:line.quantity});
+  if(line.variant_id!==undefined&&!validOption(store,line.variant_id,sku))fail('INVALID_ORDER_LINES');
+  requested.set(identity,{url,sku,quantity:line.quantity,variant_id:line.variant_id});
  }
  return requested;
 }
@@ -188,7 +201,9 @@ function planEdit(snapshot,sku,quantity,limit){
 
 export class OrderService{
  #api;#local;#session;#clock;#store;#settings;
- constructor(api,{clock=()=>Date.now(),store='vkusvill'}={}){
+ #connection;#share=null;#options=new Map();
+ constructor(api,{clock=()=>Date.now(),store='vkusvill',connection=()=>null}={}){
+  this.#connection=connection;
   if(typeof store!=='string'||!Object.hasOwn(stores,store))fail('ORDER_INVALID_ACTION');
   this.#api=api;this.#local=api.storage?.local;this.#session=api.storage?.session;this.#clock=clock;
   this.#store=store;this.#settings=stores[store];
@@ -340,13 +355,12 @@ export class OrderService{
   return ()=>this.#api.tabs.onActivated?.removeListener(activation);
  }
 
- async #newTab(ctx,owner){
-  const {cart}=this.#settings;
+ async #newTab(ctx,owner,url=this.#settings.cart){
   owner.detach=this.#watch(owner);
   await this.#bounded(ctx,async()=>{
-   const tab=await this.#api.tabs.create({url:cart,active:false});
+   const tab=await this.#api.tabs.create({url,active:false});
    if(!tabId(tab?.id))fail('ORDER_PAGE_UNAVAILABLE');
-   owner.id=tab.id;owner.url=cart;owner.activated||=tab.active===true;
+   owner.id=tab.id;owner.url=url;owner.activated||=tab.active===true;
    if(owner.finished)await this.#close(owner);
   });
  }
@@ -466,6 +480,106 @@ export class OrderService{
   return ack.value;
  }
 
+ async variants(url,{signal,variant_id}={}){
+  const sku=productId(this.#settings.product,url);
+  if(!sku||variant_id!==undefined&&!validOption(this.#store,variant_id,sku))fail('INVALID_ORDER_LINES');
+  const target=optionURL(this.#store,url,variant_id);
+  return this.#exclusive(async active=>{
+   this.#options.delete(url);
+   const owner={},ctx={owner,active,signal,deadline:this.#clock()+PAGE_MS};
+   try{
+    await this.#permitted(ctx);await this.#newTab(ctx,owner,target);
+    const tab=await this.#ready(ctx,owner.id,target,{redirect:true});
+    owner.url=tab.url;
+    const {value}=await this.#script(ctx,{tabId:owner.id,frameIds:[0]},{
+     op:'variants',url:this.#store==='ozon'?tab.url.split('?')[0]:url,sku,variant_id,notAfter:ctx.deadline});
+    if(!Array.isArray(value.variants)||value.variants.length>40)fail('ORDER_PAGE_UNAVAILABLE');
+    const ids=new Set();
+    const variants=value.variants.map(option=>{
+     const alternative=this.#store==='ozon'&&skuText(option?.id)&&option.id!==sku;
+     if(!plain(option)||!(alternative||validOption(this.#store,option.id,sku))||ids.has(option.id)||
+      !text(option.label,120)||!option.label.trim()||/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(option.label))fail('ORDER_PAGE_UNAVAILABLE');
+     ids.add(option.id);
+     if(alternative){
+      if(productId(this.#settings.product,option.url)!==option.id||option.url.length>1024)fail('ORDER_PAGE_UNAVAILABLE');
+      return {id:option.id,label:option.label,url:option.url};
+     }
+     return {id:option.id,label:option.label};
+    });
+    if(value.selected_id!==null&&!ids.has(value.selected_id))fail('ORDER_PAGE_UNAVAILABLE');
+    if(variant_id&&value.selected_id!==variant_id||this.#store==='ozon'&&value.selected_id!==sku)fail('VARIANT_REFERENCE_EXPIRED');
+    // AliExpress may append the active offer during hydration.
+    const final=await this.#ready(ctx,owner.id,target,{wait:false,redirect:true});
+    if(final.url!==tab.url&&(this.#store!=='aliexpress'||final.url!==optionURL(this.#store,url,value.selected_id)))
+     fail('ORDER_PAGE_UNAVAILABLE');
+    owner.url=final.url;
+    if(this.#options.size>=40)this.#options.delete(this.#options.keys().next().value);
+    this.#options.set(url,{ids,expires:this.#clock()+600_000,session:this.#connection()});
+    return {store:this.#store,url,sku,variants,selected_id:value.selected_id,complete:false,stock_verified:false};
+   }finally{
+    owner.finished=true;
+    try{await this.#close(owner);}finally{owner.detach?.();}
+   }
+  });
+ }
+
+ #checkOption(url,id){
+  if(!id)return;
+  const options=this.#options.get(url);
+  if(!options?.ids.has(id)||options.expires<=this.#clock()||options.session!==this.#connection())fail('VARIANT_REFERENCE_EXPIRED');
+ }
+
+ // No write consent is required for a local preview. A connection may
+ // consume only the identical snapshot explicitly approved in Chrome.
+ async #readCart(active,signal){
+  const owner={},ctx={owner,active,signal,deadline:this.#clock()+PAGE_MS};
+  try{
+   await this.#permitted(ctx);await this.#newTab(ctx,owner);
+   const {snapshot}=await this.#inspect(ctx,owner.id);
+   if(!snapshot.empty&&!snapshot.quote)fail('ORDER_QUOTE_UNAVAILABLE');
+   return snapshot;
+  }finally{
+   owner.finished=true;
+   try{await this.#close(owner);}finally{owner.detach?.();}
+  }
+ }
+
+ #sharing(){
+  if(this.#share&&(this.#share.session!==this.#connection()||this.#clock()>=this.#share.expires))this.#share=null;
+  return this.#share;
+ }
+
+ async #preview(active){
+  active.previewing=true;
+  this.#share=null;
+  const session=this.#connection(),snapshot=await this.#readCart(active);
+  const {empty,lines,quote}=snapshot;
+  const view={store:this.#store,empty,scope:this.#store==='wildberries'?'main_shop':'cart',
+   items:lines.map(({sku,title,quantity,unit_minor,line_minor})=>({sku,title,quantity,unit_minor,line_minor})),
+   currency:'RUB',goods_minor:empty?0:quote.total_minor,delivery_minor:quote?.delivery_minor??null,
+   total_with_delivery_minor:quote?.delivery_minor===undefined?null:quote.total_minor+quote.delivery_minor,
+   checkout_verified:false,stock_verified:false};
+  const key=await baselineKey(snapshot);
+  if(active.revoked||session!==this.#connection())fail('STOPPED');
+  this.#share={session,key,view,nonce:crypto.randomUUID(),expires:this.#clock()+TTL,approved:false};
+  return this.#share;
+ }
+
+ async readCart({signal,max_total_minor}={}){
+  return this.#exclusive(async active=>{
+   active.readingCart=true;
+   const share=this.#sharing();
+   if(!share?.approved||!share.session)fail('CART_SHARE_REQUIRED');
+   this.#share=null;
+   const snapshot=await this.#readCart(active,signal);
+   const key=await baselineKey(snapshot);
+   this.#check({active,signal,deadline:share.expires});
+   if(share.session!==this.#connection()||share.key!==key)fail('ORDER_CART_CHANGED');
+   const view=share.view,total=view.total_with_delivery_minor;
+   return max_total_minor===undefined?view:{...view,within_budget:total===null?null:total<=max_total_minor};
+  });
+ }
+
  async prepare(lines,{signal}={}){
   const {cart,product}=this.#settings,market=!!product,lavka=this.#store==='lavka';
   const requested=requestedLines(lines,this.#store);
@@ -473,6 +587,8 @@ export class OrderService{
    let guard=await this.#stored();
    if(guard.pending)fail(['preparing','submitting','unknown'].includes(guard.pending.phase)?'ORDER_OUTCOME_UNKNOWN':'ORDER_PENDING');
    if(!guard.limit_minor)fail('ORDER_DISABLED');
+   for(const {url,variant_id} of requested.values())this.#checkOption(url,variant_id);
+   this.#share=null;
    const owner={},ctx={active,signal,owner,deadline:this.#clock()+PREPARE_MS};
    let guarded=false,dirty=false,unconfirmed=false;
    const claim=async notAfter=>{guard=await this.#transition(guard,'preparing',notAfter);};
@@ -501,7 +617,7 @@ export class OrderService{
     await this.#saveSession({id,nonce,review:null});
     guard={...guard,pending:{id,phase:'preparing',review:null,notAfter:0}};
     await this.#save(guard);guarded=true;
-    for(const {url,sku:slug,quantity} of requested.values()){
+    for(const {url,sku:slug,quantity,variant_id} of requested.values()){
      let sku=slug;
      if(counts.has(lavka?sku.toLowerCase():sku))fail('ORDER_CART_CHANGED');
      for(let n=0;n<quantity;n++){
@@ -518,11 +634,13 @@ export class OrderService{
        budget={remaining_minor};
       }
       if(n===0){
-       const settled=await this.#navigate(ctx,owner,url);
-       proof=await this.#click(ctx,owner.id,settled,null,{op:'add',account,sku,quantity:1,
+       const settled=await this.#navigate(ctx,owner,optionURL(this.#store,url,variant_id));
+       this.#checkOption(url,variant_id);
+       proof=await this.#click(ctx,owner.id,settled,null,{op:'add',account,sku,quantity:1,...(variant_id?{variant_id}:{}),
         url:this.#store==='ozon'?settled.split('?')[0]:url,previousQuantity,...(market?{previousLines:prior.snapshot.lines.length}:{}),...budget,...externalFields(prior.snapshot)},claim,dispatch);
        if(lavka&&(!text(proof.title,400)||!amount(proof.unit_minor)||!text(proof.amount,160))||
         market&&(!text(proof.title,400)||!positive(proof.unit_minor)||!variantText(proof.variant)))fail('ORDER_PAGE_UNAVAILABLE');
+       if(variant_id&&proof.variant!==variant_id)fail('ORDER_CART_CHANGED');
        if(market&&proof.unit_minor>budget.remaining_minor)fail('ORDER_LIMIT_EXCEEDED');
        await this.#navigate(ctx,owner,cart);
       }else{
@@ -631,6 +749,7 @@ export class OrderService{
  }
 
  async #applyEdit(active,guard,review){
+  this.#share=null;
   const {sku,quantity}=review.edit;
   const owner={id:review.tabId,url:this.#settings.cart};
   const ctx={active,owner,deadline:Math.min(review.expires,this.#clock()+PREPARE_MS)};
@@ -692,6 +811,7 @@ export class OrderService{
  }
 
  async #disable(){
+  this.#share=null;
   const {operations,revocations}=this.#settings;
   if(!this.#local||!this.#session)fail('ORDER_STORAGE_FAILED');
   const inFlight=revocations.get(this.#local);
@@ -785,10 +905,18 @@ export class OrderService{
   if(data.store!==undefined&&data.store!==this.#store||
    Object.hasOwn(data,'allow_existing')&&(action!=='order-limit'||!this.#settings.product||typeof data.allow_existing!=='boolean')||
    !(action===storeAction||['order-view','order-limit','order-cancel','order-resolve'].includes(action)||
-     this.#settings.product&&['order-cart','order-check','order-plan','order-apply'].includes(action)))fail('ORDER_INVALID_ACTION');
+     this.#settings.product&&['order-cart','order-check','order-plan','order-apply','cart-preview','cart-share','cart-discard'].includes(action)))fail('ORDER_INVALID_ACTION');
   if(action==='order-limit'){
    if(!amount(data.limit_minor)||data.limit_minor>CAP)fail('INVALID_ORDER_LIMIT');
    if(data.limit_minor===0)return this.#disable();
+  }
+  if(action==='cart-discard'){
+   this.#share=null;
+   const active=this.#settings.operations.get(this.#local);
+   if(active){
+    if(active.readingCart||active.previewing)active.revoked=true;
+    await active.done.catch(()=>{});
+   }
   }
   if(action==='order-view'){
    const active=this.#settings.operations.get(this.#local);
@@ -797,7 +925,18 @@ export class OrderService{
   return this.#exclusive(async active=>{
    const current=await this.#current(await this.#stored());
    const {guard,view,review}=current;
-   if(action==='order-view')return view;
+   if(action==='cart-discard'){this.#share=null;return view;}
+   if(action==='cart-preview')await this.#preview(active);
+   if(action==='cart-share'){
+    const share=this.#sharing();
+    if(!share?.session||share.approved||data.nonce!==share.nonce)fail('CART_SHARE_REQUIRED');
+    share.approved=true;
+   }
+   if(['order-view','cart-preview','cart-share'].includes(action)){
+    const share=this.#sharing();
+    return share?{...view,sharing:{...share.view,approved:share.approved,expires:share.expires,
+     nonce:share.nonce,connected:!!share.session}}:view;
+   }
    if(action==='order-limit')return this.#enable(active,guard,data.limit_minor,data.allow_existing===true);
    if(action==='order-cart')return this.#openCart(active,guard);
    if(!token(data.nonce)||data.nonce!==view.nonce)fail('ORDER_INVALID_NONCE');

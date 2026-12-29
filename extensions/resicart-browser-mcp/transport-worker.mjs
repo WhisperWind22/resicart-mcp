@@ -8,12 +8,12 @@ function clear(){
  clearInterval(heartbeat);heartbeat=null;tunnel?.stop();tunnel=null;
  for(const p of pending.values())p.cancel();pending.clear();stores=[];tunnelId=null;session=null;
 }
-function handle(message,{signal,timeout,requestId}){return new Promise((resolve,reject)=>{
+function handle(message,{signal,timeout,requestId,client}){return new Promise((resolve,reject)=>{
  if(signal.aborted||!Number.isFinite(timeout)||timeout<=0||timeout>60000){reject(Error('STOPPED'));return;}
  const id=++sequence;
  const cancel=()=>{pending.delete(id);signal.removeEventListener('abort',cancel);send({action:'cancel',id});reject(Error('STOPPED'));};
  pending.set(id,{resolve,reject,cancel,signal});signal.addEventListener('abort',cancel,{once:true});
- send({action:'handle',id,message,timeout,expiresAt:Date.now()+timeout,requestId});
+ send({action:'handle',id,message,timeout,expiresAt:Date.now()+timeout,requestId,client});
 });}
 onmessage=({data:m})=>{
  if(m.type==='result'){

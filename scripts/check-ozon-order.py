@@ -132,6 +132,30 @@ def product(count=1):
         <button data-mutation="sticky-add"><span class="tsBodyControl500Medium">В корзину</span></button></div></div>'''
 
 
+def aspects():
+    def option(sku, path, label, active=False):
+        return {'sku': sku, 'link': f'/product/{path}/?from_sku=123&oos_search=false', 'active': active,
+                'availability': 'inStock', 'data': {'searchableText': label, 'price': '81 ₽'}}
+    return {'aspects': [
+        {'aspectKey': 'Color', 'variants': [
+            option('123', 'eraser-123', 'Синий', True),
+            option('456', 'eraser-white-456', 'Белый'),
+        ]},
+        {'aspectKey': 'size', 'variants': [
+            option('789', 'eraser-small-789', 'Малый'),
+            option('123', 'eraser-123', 'Большой', True),
+        ]},
+    ]}
+
+
+def product_with_aspects(choices):
+    return product() + state('webAspects', choices) + '''
+      <div data-widget="webAspects">Цвет: Синий; размер: Большой
+        <button data-mutation="select-other">Белый</button>
+        <button data-mutation="select-size">Малый</button>
+      </div>'''
+
+
 class OzonOrderPageTest(ChromiumTestCase):
     def setUp(self):
         self.context = self.fixture_context()
@@ -334,6 +358,83 @@ class OzonOrderPageTest(ChromiumTestCase):
             'clicked': True, 'variant': '123', 'title': 'Ластик 123', 'unit_minor': 8100,
         })
         self.assertEqual(self.report_clicks(), ['normal-add'])
+
+    def test_variants_reads_exact_public_skus_without_account_or_cart(self):
+        self.load(PRODUCT, product_with_aspects(aspects()))
+        # No logged-in header or usable add offer is needed to list public options.
+        self.page.locator('header,[id^=state-profileLogo-],[data-widget=webAddToCart]').evaluate_all(
+            'nodes=>nodes.forEach(node=>node.remove())')
+        self.assertEqual(self.run_page('variants', url=PRODUCT, sku='123'), {
+            'selected_id': '123',
+            'variants': [
+                {'id': '123', 'label': 'Синий / Большой', 'url': PRODUCT},
+                {'id': '456', 'label': 'Белый', 'url': f'{ORIGIN}/product/eraser-white-456/'},
+                {'id': '789', 'label': 'Малый', 'url': f'{ORIGIN}/product/eraser-small-789/'},
+            ],
+        })
+        self.assertEqual(self.page.url, PRODUCT)
+        self.assertEqual(self.report_clicks(), [])
+        self.assert_refused('variants', url=PRODUCT, sku='123', notAfter=0)
+        self.assert_refused('variants', url=PRODUCT, sku='456')
+        self.assert_refused('variants', url=PRODUCT + '?offer=456', sku='123')
+        self.load(PRODUCT, product())
+        self.assertEqual(self.run_page('variants', url=PRODUCT, sku='123'), {
+            'selected_id': '123', 'variants': [{'id': '123', 'label': 'Единственный вариант'}],
+        })
+
+    def test_variant_add_never_selects_other_skus_and_keeps_cart_proof(self):
+        self.load(CART, cart())
+        account = self.run_page()['account']
+        self.load(PRODUCT, product_with_aspects(aspects()))
+        args = {'url': PRODUCT, 'sku': '123', 'account': account, 'quantity': 1, 'previousQuantity': 1}
+        self.assert_refused('add', **args)
+        self.assert_refused('add', **args, variant_id='456')
+        self.assert_refused('add', **args, variant_id='123', notAfter=0)
+        self.assertEqual(self.run_page('add', **args, variant_id='123', remaining_minor=8099), LIMIT)
+        self.assertEqual(self.run_page('add', **args, variant_id='123', remaining_minor=8100), {
+            'clicked': True, 'variant': '123', 'title': 'Ластик 123', 'unit_minor': 8100,
+        })
+        self.assertEqual(self.report_clicks(), ['normal-add'])
+        self.load(CART, cart((('123', 1), ('456', 1))))
+        self.assertEqual([(line['sku'], line['variant']) for line in self.run_page()['lines']],
+                         [('123', '123'), ('456', '456')])
+
+    def test_variants_and_add_fail_closed_on_unbound_selection(self):
+        self.load(CART, cart())
+        args = {'url': PRODUCT, 'sku': '123', 'account': self.run_page()['account'],
+                'quantity': 1, 'previousQuantity': 1, 'variant_id': '123'}
+        for wrong in (
+            {'active': False},
+            {'link': '/product/eraser-white-456/'},
+            {'link': '/product/eraser-123/?offer=456'},
+            {'link': 'https://www.ozon.ru.evil.test/product/eraser-123/'},
+            {'data': {'searchableText': '81 ₽'}},
+        ):
+            with self.subTest(wrong=wrong):
+                choices = aspects()
+                choices['aspects'][0]['variants'][0].update(wrong)
+                self.load(PRODUCT, product_with_aspects(choices))
+                self.assert_refused('variants', url=PRODUCT, sku='123')
+                self.assert_refused('add', **args)
+        self.load(PRODUCT, product_with_aspects(aspects()).replace('Артикул: 123', 'Артикул: 456'))
+        self.assert_refused('variants', url=PRODUCT, sku='123')
+        self.assert_refused('add', **args)
+
+    def test_add_rechecks_the_selected_variant_after_scrolling(self):
+        self.load(CART, cart())
+        account = self.run_page()['account']
+        self.load(PRODUCT, product_with_aspects(aspects()))
+        self.page.locator('[data-mutation=normal-add]').evaluate("""button=>{
+          button.scrollIntoView=()=>{
+            const widget=document.querySelector('[id^=state-webAspects-]');
+            const data=JSON.parse(widget.dataset.state);
+            data.aspects[0].variants[0].active=false;
+            data.aspects[0].variants[1].active=true;
+            widget.dataset.state=JSON.stringify(data);
+          };
+        }""")
+        self.assert_refused('add', url=PRODUCT, sku='123', account=account, quantity=1,
+                            previousQuantity=1, variant_id='123')
 
     def test_pdp_refuses_other_redirect_modes_variants_and_stale_offer(self):
         self.load(CART, cart())

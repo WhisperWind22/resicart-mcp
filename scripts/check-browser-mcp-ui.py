@@ -518,13 +518,33 @@ async def main():
                 await page.bring_to_front()
                 await page.select_option('#order-store', shop)
                 await expect(page.locator('#order-existing')).not_to_be_checked()
+                if shop=='yandex_market':
+                    async def tool_call(name,**args):
+                        seq=len(replies)+1
+                        queue.append(command(seq,'tools/call',{'name':name,'arguments':{'store':shop,**args}}))
+                        await wait_replies(seq)
+                        return replies[-1]['resp_json']['result']['structuredContent']
+                    await page.click('#order-preview')
+                    await expect(page.locator('#order-basket')).to_contain_text('Fixture cup')
+                    assert (await tool_call('read_browser_cart'))['error']=='CART_SHARE_REQUIRED'
+                    await page.locator('#order-grant button').click()
+                    await expect(page.locator('#order-privacy')).to_contain_text('Следующий запрос')
+                    if screenshot:
+                        await page.locator('#order-sharing').screenshot(path=str(out/'read-cart.png'))
+                    shared=await tool_call('read_browser_cart',max_total_minor=27900)
+                    assert shared['within_budget'] and shared['total_with_delivery_minor']==27900
+                    assert shared['items'][0]['sku']=='1000000002' and 'variant' not in shared['items'][0]
+                    assert (await tool_call('read_browser_cart'))['error']=='CART_SHARE_REQUIRED'
+                    options=await tool_call('list_browser_order_variants',url=item['url'])
+                    assert options.get('selected_id')=='fixture_0123456789-xYZ',options
                 await page.check('#order-existing')
                 await page.fill('#order-cap', '2500')
                 await page.click('#order-enable',timeout=5000)
                 await expect(page.locator('#order-revoke')).to_be_enabled(timeout=9000)
                 seq = len(replies)+1
                 queue.append(command(seq,'tools/call',{'name':'prepare_browser_order','arguments':{
-                    'store':shop,'items':[{'url':item['url'],'quantity':1}]}}))
+                    'store':shop,'items':[{'url':item['url'],'quantity':1,
+                        **({'variant_id':options['selected_id']} if shop=='yandex_market' else {})}]}}))
                 await wait_replies(seq)
                 assert replies[-1]['resp_json']['result']['structuredContent']=={'state':'review_required','store':shop}, replies[-1]
                 await expect(page.locator('#order-details')).to_contain_text(item['name'],timeout=6000)

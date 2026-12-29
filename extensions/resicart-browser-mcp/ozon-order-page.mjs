@@ -1,7 +1,7 @@
 // Serialized into an isolated world by chrome.scripting. Widget action data is
 // evidence only: never execute it, navigate, or touch checkout or selection.
 export async function ozonOrderPage(command) {
- const {store,op,sku,notAfter,remaining_minor}=command;
+ const {store,op,sku,variant_id,notAfter,remaining_minor}=command;
  const origin='https://www.ozon.ru',cart=`${origin}/cart/`,href=location.href;
  const refused={clicked:false,error:'ORDER_PAGE_UNAVAILABLE'};
  const productId=path=>/^\/product\/(?:[a-zA-Z0-9-]+-)?([1-9]\d{0,15})\/$/.exec(path)?.[1];
@@ -11,13 +11,15 @@ export async function ozonOrderPage(command) {
   if(typeof value!=='string'||value.length>600)return null;
   try{const u=new URL(value,base);return u.origin===origin&&!u.username&&!u.password&&!u.hash?u:null;}catch{return null;}
  };
- const add=op==='add',increment=op==='increment',write=op!=='inspect',pdp=origin+location.pathname;
- const spend=add||increment;
+ const add=op==='add',variants=op==='variants',increment=op==='increment',pdp=origin+location.pathname;
+ const write=!variants&&op!=='inspect',spend=add||increment;
  if(window!==window.top||store!=='ozon'||location.origin!==origin||document.readyState!=='complete'||
-    (add?productId(location.pathname)!==sku||!sku||command.url!==pdp&&command.url!==href||
-      location.hash||location.search&&!/^\?sh=[\w-]{10}$/.test(location.search)||command.quantity!==1:
+    (add||variants?!sku||productId(location.pathname)!==sku||location.hash||
+      location.search&&!/^\?sh=[\w-]{10}$/.test(location.search)||
+      (add?command.quantity!==1||variant_id!==undefined&&variant_id!==sku||command.url!==pdp&&command.url!==href:
+       command.url!==pdp):
      href!==cart&&href!==`${origin}/cart`||!['inspect','increment','decrement','remove'].includes(op))||
-    write&&(!Number.isSafeInteger(notAfter)||Date.now()>=notAfter)||
+    (write||variants)&&(!Number.isSafeInteger(notAfter)||Date.now()>=notAfter)||
     spend&&(!Number.isSafeInteger(remaining_minor)||remaining_minor<0))return refused;
 
  const sel=name=>`[data-widget="${name}"]`;
@@ -49,13 +51,13 @@ export async function ozonOrderPage(command) {
  const widget=name=>only(state(name)??[]);
  const portalModal='.vue-portal-target .b66_0_4-a';
  const blocked=`${portalModal},dialog[open],[role=dialog],[aria-modal=true],iframe[src*="captcha" i],input[type=password],[aria-busy=true]`;
- const watch=globalThis.resicartOzonWatch??={taken:false,started:false};
- if(!watch.started){
+ const watch=variants?globalThis.resicartOzonWatch:(globalThis.resicartOzonWatch??={taken:false,started:false});
+ if(!variants&&!watch.started){
   watch.started=true;
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)watch.taken=true;});
   for(const type of ['pointerdown','keydown','input'])document.addEventListener(type,e=>{if(e.isTrusted)watch.taken=true;},true);
  }
- const stable=modal=>!watch.taken&&location.href===href&&document.readyState==='complete'&&
+ const stable=modal=>!watch?.taken&&location.href===href&&document.readyState==='complete'&&
   !nodes(blocked).some(n=>n!==modal&&visible(n));
  const getHeader=()=>shown('header[data-widget="header"]');
  function context(){
@@ -75,13 +77,77 @@ export async function ozonOrderPage(command) {
   return label?Number(label[1]??0):null;
  }
 
- function product(){
-  if(only(nodes('link[rel="canonical"]'))?.href!==pdp||badge()!==command.previousQuantity||
-     !Number.isInteger(command.previousQuantity)||command.previousQuantity<0||command.previousQuantity>=10||
-     nodes(`${sel('webAspects')},[id^="state-webAspects-"][data-state]`).length)return null;
-  const heading=shown(`${sel('webProductHeading')} h1`),title=text(heading);
+ function productTitle(){
+  if(only(nodes('link[rel="canonical"]'))?.href!==pdp)return null;
+  const title=text(shown(`${sel('webProductHeading')} h1`));
   const details=shown(sel('webDetailSKU')),skuState=widget('webDetailSKU');
-  if(!valid(title)||text(details)!==`Артикул: ${sku}`||skuState?.copyText!==sku)return null;
+  return valid(title)&&text(details)===`Артикул: ${sku}`&&skuState?.copyText===sku?title:null;
+ }
+
+ function optionURL(link,id){
+  const target=url(link);
+  if(!target||productId(target.pathname)!==id)return null;
+  const params=target.searchParams;
+  // Strip only observed referral parameters, never parameters that might select an offer.
+  for(const [key,value] of params){
+   if(params.getAll(key).length!==1||
+      !(key==='from_sku'&&value===sku||key==='oos_search'&&/^(true|false)$/.test(value)))return null;
+  }
+  return origin+target.pathname;
+ }
+ function selection(){
+  const areas=nodes(sel('webAspects')),states=state('webAspects');
+  if(!areas.length&&states?.length===0)return {multiple:false,
+   options:variants?[{id:sku,label:'Единственный вариант'}]:null};
+  const area=only(areas),aspects=only(states??[])?.aspects;
+  if(!visible(area)||!Array.isArray(aspects)||!aspects.length||aspects.length>24)return null;
+  const dimensions=new Set(),options=variants?new Map([[sku,{url:pdp,labels:[]}]]):null;
+  let multiple=false;
+  for(const aspect of aspects){
+   const key=clean(aspect?.aspectKey).toLowerCase(),entries=aspect?.variants;
+   if(!key||dimensions.has(key)||!Array.isArray(entries)||!entries.length||entries.length>100)return null;
+   dimensions.add(key);
+   if(entries.length>1||Number(aspect.aspectModalInfo?.realNumberOfVariants)>1)multiple=true;
+   const ids=new Set();let active=false;
+   for(const item of entries){
+    const id=item?.sku;
+    if(typeof id!=='string'||!/^[1-9]\d{0,15}$/.test(id)||ids.has(id)||
+       item.active!==undefined&&item.active!==true&&item.active!==false||
+       (item.active===true)!==(id===sku))return null;
+    ids.add(id);
+    const target=optionURL(item.link,id),raw=item.data?.searchableText,label=clean(raw);
+    if(!target||!valid(label)||label.length>120||/[<>₽]|\b(?:RUB|RUR)\b/i.test(raw))return null;
+    if(id===sku){
+     if(target!==pdp)return null;
+     active=true;
+    }
+    if(options){
+     const option=options.get(id);
+     if(option){
+      if(option.url!==target)return null;
+      if(!option.labels.includes(label))option.labels.push(label);
+     }else options.set(id,{url:target,labels:[label]});
+    }
+   }
+   if(!active)return null;
+  }
+  if(!options)return {multiple};
+  const result=[];
+  for(const [id,option] of options){
+   const label=option.labels.join(' / ');
+   if(label.length>120)return null;
+   result.push({id,label,url:option.url});
+   if(result.length===40)break;
+  }
+  return {multiple,options:result};
+ }
+
+ function product(){
+  const title=productTitle();
+  if(!title||badge()!==command.previousQuantity||
+     !Number.isInteger(command.previousQuantity)||command.previousQuantity<0||command.previousQuantity>=10)return null;
+  const chosen=selection();
+  if(!chosen||chosen.multiple&&variant_id===undefined)return null;
   const areas=nodes(sel('webAddToCart')),offers=state('webAddToCart',2);
   const regular=only(areas.filter(n=>!n.closest(sel('webStickyProducts'))));
   const button=regular&&shown('button',regular);
@@ -240,6 +306,10 @@ export async function ozonOrderPage(command) {
  }
 
  if(!stable())return refused;
+ if(variants){
+  const chosen=productTitle()&&selection();
+  return chosen&&Date.now()<notAfter?{variants:chosen.options,selected_id:sku}:refused;
+ }
  const identity=context();if(!identity)return refused;
  const account=await digest(identity);
  const current=modal=>stable(modal)&&context()===identity;

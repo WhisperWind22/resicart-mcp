@@ -130,6 +130,11 @@ export class BrowserAdapter extends BrowserTabs{
   }
   if(best)return best;fail('PRODUCT_REFERENCE_EXPIRED');
  }
+ rememberVariantLinks(variants){
+  const until=this.clock()+600000;
+  for(const option of variants)if(option.url)this.refs.set('ozon|'+option.url,until);
+  this.pruneProductReferences('ozon');
+ }
  pruneProductReferences(id){
   const prefix=id+'|',now=this.clock(),live=[];
   for(const [key,until] of this.refs){

@@ -2,7 +2,7 @@
 import {GROCERY_STORES} from './grocery-stores.mjs';
 import {RETAIL_STORES} from './retail-stores.mjs';
 import {PHARMACY_STORES} from './pharmacy-stores.mjs';
-export const VERSION='0.4.49';
+export const VERSION='0.4.50';
 export const groceryStores=['lavka','ozon_fresh','samokat',...Object.keys(GROCERY_STORES)];
 export const STORES=Object.freeze({
  ozon_fresh:{title:'Ozon Fresh',hosts:['www.ozon.ru','ozon.ru'],root:'https://www.ozon.ru/category/supermarket-25000/?miniapp=supermarket',search:'/category/supermarket-25000/?miniapp=supermarket',query:'text',product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},
@@ -20,7 +20,7 @@ export function fail(code){throw new Error(code);}
 CODES.add('TUNNEL_CONFLICT');
 for(const code of ['INVALID_ORDER_LINES','INVALID_ORDER_LIMIT','ORDER_INVALID_NONCE','ORDER_INVALID_ACTION',
  'ORDER_DISABLED','ORDER_BUSY','ORDER_PENDING','ORDER_OUTCOME_UNKNOWN','ORDER_ACCOUNT_CHANGED',
- 'ORDER_CART_EMPTY','ORDER_CART_NOT_EMPTY','ORDER_CART_CHANGED','ORDER_QUOTE_UNAVAILABLE','ORDER_LIMIT_EXCEEDED',
+ 'CART_SHARE_REQUIRED','VARIANT_REFERENCE_EXPIRED','ORDER_CART_EMPTY','ORDER_CART_NOT_EMPTY','ORDER_CART_CHANGED','ORDER_QUOTE_UNAVAILABLE','ORDER_LIMIT_EXCEEDED',
  'ORDER_PAGE_UNAVAILABLE','ORDER_STORAGE_FAILED','ORDER_TIMEOUT'])CODES.add(code);
 CODES.add('FILTER_CHANGE_UNCONFIRMED');
 CODES.add('ADDRESS_CHOICE_EXPIRED');

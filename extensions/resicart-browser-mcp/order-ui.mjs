@@ -48,6 +48,7 @@ const errors=new Map(Object.entries({
  STORE_PERMISSION_REQUIRED:'Выдайте доступ к выбранному магазину через «Открыть» в списке магазинов.'
 }));
 const cartErrors=new Map(Object.entries({
+ CART_SHARE_REQUIRED:'Просмотр устарел или нет подключения к магазину. Проверьте подключение и откройте корзину заново.',
  ORDER_CART_EMPTY:'В этом разделе корзины нет товаров.',
  INVALID_ORDER_LINES:'Проверьте артикул и количество: до 10 единиц на корзину.',
  ORDER_OUTCOME_UNKNOWN:'Сначала вручную проверьте корзину.',
@@ -65,6 +66,8 @@ export function mountOrderUI(document,control){
  const existing=get('existing');
  const cart=get('cart'),edit=get('edit'),change=get('change'),approval=get('approval'),check=get('check');
  let apply;
+ const preview=get('preview'),summary=get('summary'),grant=get('grant'),discard=get('discard');
+ let shareButton,shareKey;
  let emptied=false;
  let existingApproved=false;
  function resetExisting(){existing.checked=false;existingApproved=false;}
@@ -89,6 +92,7 @@ export function mountOrderUI(document,control){
   get('cart-help').hidden=!cartOnly;
   get('existing-options').hidden=!cartOnly;
   get('edit-help').hidden=!cartOnly;
+  get('sharing').hidden=!cartOnly;
   get('wb-help').hidden=store!=='wildberries';
   get('empty-rule').textContent=cartOnly?'По умолчанию нужна пустая корзина.':'Нужна пустая корзина.';
   get('vkusvill-help').hidden=!canSubmit();
@@ -104,6 +108,39 @@ export function mountOrderUI(document,control){
    +' Кнопка ниже только снимает блокировку в ResiCart, а не оформляет и не отменяет заказ.';
   get('checked-label').textContent=canSubmit()?'Я проверил(а) историю заказов и корзину ВкусВилла и знаю, был ли оформлен заказ.'
    :`Я проверил(а) корзину ${lavka?'Лавки':'магазина'} и знаю результат подготовки.`;
+ }
+ function renderShare(enabled){
+  const share=isCartOnly()&&current?.sharing;
+  const valid=share&&Date.now()<share.expires;
+  preview.disabled=!enabled||!isCartOnly();
+  summary.hidden=!valid;
+  discard.disabled=!enabled||!valid;
+  const key=valid?`${store}:${share.nonce}:${share.approved}`:'';
+  if(shareKey!==key){
+   shareKey=key;grant.replaceChildren();shareButton=null;
+   const basket=get('basket'),total=get('total'),privacy=get('privacy');
+   basket.replaceChildren();total.textContent='';privacy.textContent='';
+   if(valid){
+    const {nonce,delivery_minor:fee,total_with_delivery_minor:sum}=share;
+    basket.replaceChildren(...share.items.map(item=>cell('li',
+     `${item.title} · SKU ${item.sku} · ${item.quantity} × ${money(item.unit_minor)} = ${money(item.line_minor)}`)));
+    total.textContent=share.empty?'В этом разделе корзины нет товаров.':
+     `Товары: ${money(share.goods_minor)}. `+(fee===null?'Доставка и итог неизвестны.':
+      `Доставка: ${money(fee)}. С доставкой: ${money(sum)}.`)+' Наличие и итог при оформлении не подтверждены.';
+    privacy.textContent=!share.connected?'Локальный просмотр. Магазин не подключён к чату.':
+     (share.approved?'Следующий запрос может получить':'Можно один раз передать подключённому чату')+
+     ` показанные товары, артикулы, количество и суммы до ${dates.format(share.expires)}. Без адреса и способа оплаты.`;
+    if(share.connected&&!share.approved){
+     const button=cell('button','Разрешить чату одно чтение');button.type='button';
+     button.onclick=event=>{
+      if(button===shareButton&&trusted(event,button)&&current?.sharing?.nonce===nonce&&Date.now()<share.expires)
+       return act('cart-share',{nonce});
+     };
+     grant.append(button);shareButton=button;
+    }
+   }
+  }
+  if(shareButton)shareButton.disabled=!enabled;
  }
  function renderQuote(){
   edit.hidden=true;approval.replaceChildren();apply=null;change.textContent='';
@@ -188,6 +225,7 @@ export function mountOrderUI(document,control){
    status==='review_required'&&current.edited?'Изменение проверено. '+message:message;
   if(state.textContent!==notice)state.textContent=notice;
   const enabled=active()&&!mutation&&!!current;
+  renderShare(enabled);
   const allowLimit=enabled&&['idle','failed'].includes(status)&&!current.nonce;
   const n=minorAmount(cap.value);
   cap.disabled=!allowLimit;
@@ -272,6 +310,8 @@ export function mountOrderUI(document,control){
   if(canSubmit()&&trusted(event,submit)&&fresh()&&typed===current.quote.total_minor&&minorAmount(amount.value)===typed)return act('order-submit',{nonce:current.nonce});
   render();
  };
+ preview.onclick=event=>{if(isCartOnly()&&trusted(event,preview))return act('cart-preview',{});};
+ discard.onclick=event=>{if(isCartOnly()&&trusted(event,discard))return act('cart-discard',{});};
  cart.onclick=event=>{
   if(isCartOnly()&&trusted(event,cart)&&current?.allow_existing)return act('order-cart',{});
  };

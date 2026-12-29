@@ -65,7 +65,7 @@ async function withUI({view=idle(),lavka=idle(),wildberries=idle(),yandex_market
     const {action,stores}=message;
     if(action==='stop')connection={...connection,active:false,code:'STOPPED'};
     if(action==='reconnect')connection={...connection,active:true,code:'CONNECTED',stores};
-    if(action.startsWith('order-')){
+    if(action.startsWith('order-')||action.startsWith('cart-')){
      const store=message.store??'vkusvill';
      if(action==='order-view')return {ok:true,data:structuredClone(viewHandler?await viewHandler(message):views[store])};
      const result=await orderHandler?.(message);
@@ -94,6 +94,19 @@ async function withUI({view=idle(),lavka=idle(),wildberries=idle(),yandex_market
 const enter=(input,value,event=trusted)=>{input.value=value;input.oninput(event);};
 const requests=(f,action)=>f.messages.filter(message=>message.action===action);
 const control=(action,data)=>({target:'localcart-control',uiVersion:VERSION,action,...data});
+
+test('cart preview requires an explicit click on the still visible one-shot grant',()=>withUI({},async f=>{
+ const store='ozon',sharing={items:[],empty:true,nonce:'one',connected:true,approved:false,expires:Date.now()+50000};
+ f.setView({...idle(),sharing},store);await f.selectStore(store);
+ const button=f.get('order-grant').children[0];
+ await button.onclick(synthetic);
+ f.setView({...idle(),sharing:{...sharing,nonce:'two'}},store);await f.poll();
+ await button.onclick(trusted);
+ assert.deepEqual(requests(f,'cart-share'),[]);
+ await f.get('order-grant').children[0].onclick(trusted);
+ assert.deepEqual(requests(f,'cart-share'),[control('cart-share',{store,nonce:'two'})]);
+ assert.deepEqual(requests(f,'order-limit'),[]);
+}));
 
 test('opt-in uses an exact ruble cap and revokes locally without a permission request',()=>withUI({},async f=>{
  const cap=f.get('order-cap'),enable=f.get('order-enable');

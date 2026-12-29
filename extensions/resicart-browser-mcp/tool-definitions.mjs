@@ -5,6 +5,8 @@ const store={type:'string',enum:Object.keys(STORES)};
 const limit={type:'integer',minimum:1,maximum:30,default:10};
 const product={type:'string',minLength:1,maxLength:2000};
 const products={type:'array',minItems:1,maxItems:10,items:product};
+const marketplace={type:'string',enum:['ozon','aliexpress','wildberries','yandex_market']};
+const variantId={type:'string',minLength:1,maxLength:22};
 const imageLimit={type:'integer',minimum:1,maximum:4,default:4};
 const imageOffset={type:'integer',minimum:0,maximum:29,default:0,description:'Zero-based position in the observed product gallery, e.g. 4 for the fifth shot.'};
 export const fashionStore={type:'string',enum:['wildberries','lamoda','aliexpress']};
@@ -28,13 +30,19 @@ const tool=(name,description,properties,required=[])=>{
  inputSchema:{type:'object',properties,required,additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}};
 };
 export const tools=Object.freeze([
+ tool('list_browser_order_variants','Read exact public option IDs for a recent marketplace product URL. Optional variant_id probes a user-selected size or offer ID. No guessing: only options verified on this page are listed. Other colors may need a separate product URL. Does not add or guarantee stock.',{
+  store:marketplace,url:product,variant_id:variantId
+ },['store','url']),
+ {...tool('read_browser_cart','One-time read of the exact basket approved in Chrome for this connection. Only on explicit request. No address or payment data. Prices in kopecks; max_total_minor checks the total including observed delivery. Null means unknown, not free. No checkout, stock or final price guarantee. Never retry automatically.',{
+  store:marketplace,max_total_minor:{type:'integer',minimum:0,maximum:1000000000}
+ },['store']),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:false,openWorldHint:true}},
  {...tool('propose_browser_cart_edit','On explicit request only: stage one exact cart SKU and its desired final quantity (0 removes the line). Requires local permission for the current basket. No store write or checkout here: the user must review and confirm in ResiCart. Do not guess SKUs or retry.',{
-  store:{type:'string',enum:['ozon','aliexpress','wildberries','yandex_market']},
+  store:marketplace,
   sku:{type:'string',minLength:1,maxLength:20},quantity:{type:'integer',minimum:0,maximum:10}
  },['store','sku','quantity']),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true}},
- {...tool('prepare_browser_order','WRITES to a signed-in cart after separate local opt-in. Empty cart by default. Ozon, AliExpress RU, Wildberries and Yandex Market allow new SKUs alongside a locally approved unchanged cart. Never retry, edit existing rows or change selection. WB main shop only. Only on explicit request for these exact recent product URLs and integer quantities, at most 10 units. Never submits. Review in the extension. Checkout and payment are manual on marketplaces and Lavka. Marketplace limits cover the cart before delivery, not the eventual checkout price. Wildberries requires a single variant. On failure inspect cart; do not retry.',{
+ {...tool('prepare_browser_order','WRITES to a signed-in cart after separate local opt-in. Empty cart by default. Ozon, AliExpress RU, Wildberries and Yandex Market allow new SKUs alongside a locally approved unchanged cart. Never retry, edit existing rows or change selection. WB main shop only. Only on explicit request for these exact recent product URLs and integer quantities, at most 10 units. Never submits. Review in the extension. Checkout and payment are manual on marketplaces and Lavka. Marketplace limits cover the cart before delivery, not the eventual checkout price. For a size or color choice pass variant_id from list_browser_order_variants for this exact URL within 10 minutes; never guess or substitute. On failure inspect cart; do not retry.',{
   store:{type:'string',enum:['vkusvill','lavka','wildberries','yandex_market','ozon','aliexpress']},
-  items:{type:'array',minItems:1,maxItems:5,items:{type:'object',additionalProperties:false,required:['url','quantity'],properties:{url:product,quantity:{type:'integer',minimum:1,maximum:10}}}}
+  items:{type:'array',minItems:1,maxItems:5,items:{type:'object',additionalProperties:false,required:['url','quantity'],properties:{url:product,quantity:{type:'integer',minimum:1,maximum:10},variant_id:variantId}}}
  },['store','items']),annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}},
  tool('localcart_echo','Connectivity check; no shop access.',{text:string},['text']),
  tool('browser_store_status','Local connection, not login. Diagnostics on failure or detail=full.',{}),

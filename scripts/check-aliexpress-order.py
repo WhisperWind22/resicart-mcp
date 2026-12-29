@@ -12,6 +12,7 @@ CART = ORIGIN + '/cart'
 PDP = ORIGIN + '/item/1005000000001.html'
 SKU = '1005000000001'
 OFFER = '12000000000000001'
+ALT_OFFER = '12000000000000000002'
 AVATAR = 'https://sc02.alicdn.com/synthetic/account.svg'
 SOURCE = (extension_root() / 'aliexpress-order-page.mjs').read_text(encoding='utf-8')
 CALL = SOURCE.replace('export async function aliexpressOrderPage', 'async function aliexpressOrderPage', 1)
@@ -117,6 +118,33 @@ def product(*, count: int = 1, label: str = 'Add to Cart', extra: str = '', cano
         <button type="button" data-action="checkout">Buy now</button></div>
       {extra}
     </main>''', count, f'<link rel="canonical" href="{canonical}">')
+
+
+def sku_group(name: str, value: str, *choices: str, active_id: str = '', image: bool = False,
+              disabled: bool = False, alternates: tuple[tuple[str, str], ...] = ()) -> str:
+    base = 'SnowSku_SkuPropertyItem__'
+    offers = ((value, active_id), *((label, '') for label in choices), *alternates)
+    buttons = []
+    for index, (label, variant) in enumerate(offers):
+        active = f' {base}optionActive__x' if index == 0 else ''
+        attributes = f' data-sku-id="{variant}"' if variant else ''
+        if index == 0 and disabled:
+            attributes += ' disabled'
+        content = f'<span class="{base}optionText__x">{label}</span>'
+        if index == 0 and image:
+            active += f' {base}optionImage__x'
+            content = '<span aria-hidden="true">■</span>'
+        buttons.append(f'''<li><button id="SkuPropertyValue-{index}" type="button" data-testid="skuProp"
+                         class="{base}option__x{active}"{attributes}>{content}</button></li>''')
+    return f'''<div class="{base}skuProp__x">
+      <div class="{base}propNameWrap__x">
+        <span class="{base}propName__x">{name}:</span><span class="{base}propName__x">{value}</span>
+      </div><ul class="{base}optionList__x">{''.join(buttons)}</ul>
+    </div>'''
+
+
+def sku_options(*groups: str) -> str:
+    return '<div class="SnowSku_SnowSku__propertyListContainer__x">' + ''.join(groups) + '</div>'
 
 
 class AliExpressOrderTest(ChromiumTestCase):
@@ -271,6 +299,72 @@ class AliExpressOrderTest(ChromiumTestCase):
         self.assertEqual(self.call('add', **params, remaining_minor=7025), {
             'clicked': True, 'title': 'Stationery 1', 'variant': OFFER, 'unit_minor': 7025})
         self.assertEqual(self.actions(), ['add'])
+
+    def test_variants_read_only_after_canonical_offer_hydrates(self):
+        options = sku_options(sku_group('Color', 'White', image=True), sku_group('Size', 'Large', 'Small'))
+        self.load(product(extra=options).replace('alt="Synthetic account"', 'alt=""'), PDP)
+        result = self.page.evaluate(f'''async command=>{{
+          setTimeout(()=>history.replaceState(null, '', '?sku_id={OFFER}'), 30);
+          return ({RUN})(command);
+        }}''', {'op': 'variants', 'store': 'aliexpress', 'sku': SKU, 'url': PDP})
+        self.assertEqual(result, {
+            'variants': [{'id': OFFER, 'label': 'White / Large'}], 'selected_id': OFFER})
+        self.assertEqual(self.actions(), [])
+        self.load(product(), PDP + '?sku_id=' + OFFER)
+        self.assertEqual(self.call('variants', sku=SKU, url=PDP), {
+            'variants': [{'id': OFFER, 'label': 'Единственный вариант'}], 'selected_id': OFFER})
+        self.assertEqual(self.actions(), [])
+
+    def test_variants_only_returns_proven_complete_native_ids(self):
+        options = sku_options(sku_group('Size', 'Large', 'Medium', active_id=OFFER,
+                                        alternates=(('Small', ALT_OFFER),)))
+        other_product = f'<div data-sku-id="92">Recommended item with {7025} ₽</div>'
+        self.load(product(extra=options + other_product), PDP + '?sku_id=' + OFFER)
+        self.assertEqual(self.call('variants', sku=SKU, url=PDP, variant_id=OFFER), {
+            'variants': [{'id': OFFER, 'label': 'Large'}, {'id': ALT_OFFER, 'label': 'Small'}], 'selected_id': OFFER})
+        for wrong in (ALT_OFFER, 42, '0', '9' * 21):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(self.call('variants', sku=SKU, url=PDP, variant_id=wrong), REFUSED)
+        self.assertEqual(self.call('variants', sku=SKU, url=PDP, notAfter=0), REFUSED)
+        self.assertEqual(self.actions(), [])
+
+    def test_explicit_add_uses_only_verified_selected_variant(self):
+        self.load(cart(row(), 1))
+        params = {'sku': SKU, 'account': self.call('inspect')['account'], 'url': PDP,
+                  'quantity': 1, 'previousQuantity': 1, 'previousLines': 1, 'remaining_minor': 7025}
+        path = PDP + '?sku_id=' + ALT_OFFER
+        self.load(product(extra=sku_options(sku_group('Size', 'Small', 'Large', active_id=ALT_OFFER))), path)
+        self.assertEqual(self.call('add', **params), REFUSED)
+        self.assertEqual(self.call('add', **params, variant_id=OFFER), REFUSED)
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.call('add', **params, variant_id=ALT_OFFER), {
+            'clicked': True, 'title': 'Stationery 1', 'variant': ALT_OFFER, 'unit_minor': 7025})
+        self.assertEqual(self.actions(), ['add'])
+
+    def test_add_refuses_mismatched_unavailable_or_stale_native_selection(self):
+        self.load(cart(row(), 1))
+        params = {'sku': SKU, 'account': self.call('inspect')['account'], 'url': PDP, 'variant_id': OFFER,
+                  'quantity': 1, 'previousQuantity': 1, 'previousLines': 1, 'remaining_minor': 7025}
+        path = PDP + '?sku_id=' + OFFER
+        group = sku_group('Size', 'Large', 'Small', active_id=OFFER)
+        for bad in (group.replace(f'data-sku-id="{OFFER}"', f'data-sku-id="{ALT_OFFER}"'),
+                    group.replace('>Large</span>', '>Stale label</span>', 1),
+                    group.replace('option__x"', 'option__x SnowSku_SkuPropertyItem__optionActive__x"'),
+                    sku_group('Size', 'Large', 'Small', active_id=OFFER, disabled=True)):
+            self.load(product(extra=sku_options(bad)), path)
+            self.assertEqual(self.call('add', **params), REFUSED)
+            self.assertEqual(self.actions(), [])
+        for change in (f"history.replaceState(null, '', '?sku_id={ALT_OFFER}')",
+                       "document.querySelector('[data-testid=skuProp]').setAttribute('aria-disabled','true')",
+                       "document.querySelector('[data-testid=HazeProductPrice] span').innerText = '80 ₽'"):
+            with self.subTest(change=change):
+                self.load(product(extra=sku_options(group)), path)
+                result = self.page.evaluate(f'''async command=>{{
+                  setTimeout(()=>{{{change};}}, 30);
+                  return ({RUN})(command);
+                }}''', {'op': 'add', 'store': 'aliexpress', **params})
+                self.assertEqual(result, REFUSED)
+                self.assertEqual(self.actions(), [])
 
     def test_add_rejects_ambiguous_product_or_changed_context(self):
         self.load(cart())

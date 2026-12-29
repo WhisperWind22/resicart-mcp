@@ -79,17 +79,22 @@ export class MCP{
      if(allowed)data.stores=(data.stores??[]).filter(s=>allowed.includes(s.store));
     }
     else if(params.name==='browser_capabilities')data=capabilities();
-    else if(params.name==='prepare_browser_order'||params.name==='propose_browser_cart_edit'){
+    else if(['prepare_browser_order','propose_browser_cart_edit','read_browser_cart','list_browser_order_variants'].includes(params.name)){
      if(!this.adapter.stores?.includes(args.store))throw Error('STORE_NOT_CONNECTED');
      const service=this.adapter.orders?.get(args.store);
      if(!service)throw Error('ORDER_DISABLED');
      if(params.name==='propose_browser_cart_edit')data=await service.proposeEdit(args.sku,args.quantity,{signal});
+     else if(params.name==='read_browser_cart')data=await service.readCart({signal,max_total_minor:args.max_total_minor});
+     else if(params.name==='list_browser_order_variants'){
+      if(this.adapter.resolveProduct(args.store,args.url)!==args.url)throw Error('PRODUCT_REFERENCE_EXPIRED');
+      data=await service.variants(args.url,{signal,variant_id:args.variant_id});
+      if(args.store==='ozon')this.adapter.rememberVariantLinks(data.variants);
+     }
      else{
-      const lines=args.items.map(({url,quantity})=>{
+      for(const {url} of args.items){
        if(this.adapter.resolveProduct(args.store,url)!==url)throw Error('PRODUCT_REFERENCE_EXPIRED');
-       return {url,quantity};
-      });
-      data=await service.prepare(lines,{signal});
+      }
+      data=await service.prepare(args.items,{signal});
      }
     }
     else if(params.name==='get_product'||params.name==='get_fashion_product')data=await this.adapter.execute('get_browser_product',{store:args.store??'ozon',url:args.product},options);

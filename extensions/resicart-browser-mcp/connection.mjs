@@ -11,7 +11,7 @@ import {OrderService} from './order-service.mjs';
 export class Connection{
  constructor(api,{Adapter=BrowserAdapter,Protocol=MCP}={}){
   this.api=api;this.Adapter=Adapter;this.Protocol=Protocol;this.browser=null;
-  this.orders=new Map(['vkusvill','lavka','wildberries','yandex_market','ozon','aliexpress'].map(store=>[store,new OrderService(api,{store})]));
+  this.orders=new Map(['vkusvill','lavka','wildberries','yandex_market','ozon','aliexpress'].map(store=>[store,new OrderService(api,{store,connection:()=>this.session&&this.browser?.stores.includes(store)?this.client:null})]));
   this.requests=new Map();this.cancelled=new Set();this.session=null;this.starting=false;this.creating=null;this.generation=0;
   this.saved=new ConnectionStore(api);this.journal=new CommandJournal(api);this.savedSlot=null;this.stopping=false;this.restoreCode=null;
  }
@@ -105,7 +105,7 @@ export class Connection{
    return await this.status();
   }finally{this.generation++;this.stopping=false;}
  }
- cancel(){this.session=null;for(const c of this.requests.values())c.abort();this.requests.clear();this.cancelled.clear();this.browser?.close();}
+ cancel(){this.client=null;this.session=null;for(const c of this.requests.values())c.abort();this.requests.clear();this.cancelled.clear();this.browser?.close();}
  async receive(m,sender){
   if(!plain(m))fail('INVALID_ARGUMENTS');
   if(m.target==='localcart-adapter'){
@@ -134,6 +134,7 @@ export class Connection{
    if(m.action!=='handle'||!Number.isSafeInteger(m.id)||this.requests.has(m.id)||this.requests.size>=8||!Number.isFinite(m.timeout)||m.timeout<=0||m.timeout>60000)fail('INVALID_ARGUMENTS');
    if(!this.browser||this.browser.closed||this.cancelled.has(m.id))fail('STOPPED');
    if(!Number.isFinite(m.expiresAt))fail('INVALID_ARGUMENTS');
+   this.client=m.client??null;
    const remaining=Math.min(m.timeout,m.expiresAt-Date.now());if(remaining<=0)fail('STOPPED');
    const c=new AbortController();this.requests.set(m.id,c);
    const signal=AbortSignal.any([c.signal,AbortSignal.timeout(Math.ceil(remaining))]);
@@ -156,7 +157,7 @@ export class Connection{
   if(m.target!=='localcart-control'||!this.trusted(sender,'connect.html'))fail('INVALID_ARGUMENTS');
   if(m.uiVersion!==undefined&&m.uiVersion!==VERSION&&!['status','stop'].includes(m.action))fail('EXTENSION_RELOAD_REQUIRED');
   if(m.action==='status')return this.status();
-  if(['order-view','order-submit','order-limit','order-cancel','order-resolve','order-handoff','order-cart','order-check','order-plan','order-apply'].includes(m.action)){
+  if(['order-view','order-submit','order-limit','order-cancel','order-resolve','order-handoff','order-cart','order-check','order-plan','order-apply','cart-preview','cart-share','cart-discard'].includes(m.action)){
    if(m.uiVersion!==VERSION||sender.frameId!==0||!sender.tab||sender.tab.url!==sender.url)fail('INVALID_ARGUMENTS');
    const store=m.store===undefined?'vkusvill':m.store;
    const service=this.orders.get(store);

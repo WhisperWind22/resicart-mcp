@@ -1,15 +1,19 @@
 // Serialized by chrome.scripting. Never follow links or click checkout controls.
 export async function marketplaceOrderPage(command){
- const {store,op,sku,notAfter,remaining_minor}=command;
- const wb=store==='wildberries',add=op==='add',href=location.href;
+ const {store,op,sku,notAfter,remaining_minor,variant_id}=command;
+ const wb=store==='wildberries',add=op==='add',readVariants=op==='variants',href=location.href;
+ const productOp=add||readVariants;
  const costsMore=add||op==='increment';
  const origin=wb?'https://www.wildberries.ru':'https://market.yandex.ru';
  const cart=origin+(wb?'/lk/basket':'/my/cart');
  const refused={clicked:false,error:'ORDER_PAGE_UNAVAILABLE'};
  const productId=path=>(wb?/^\/catalog\/([1-9]\d{0,15})\/detail\.aspx$/:/^\/card\/[a-z0-9-]+\/([1-9]\d{0,19})$/).exec(path)?.[1];
+ const sizeId=/^[1-9]\d{0,15}$/,wareId=/^[\w-]{22}$/;
+ const pinned=productOp?(wb?/^\?size=([1-9]\d{0,15})$/:/^\?do-waremd5=([\w-]{22})$/).exec(location.search)?.[1]:undefined;
  if(window!==window.top||(!wb&&store!=='yandex_market')||location.origin!==origin||document.readyState!=='complete'||
-    (add?origin+location.pathname!==command.url||href!==command.url&&(wb||!/^\?do-waremd5=[\w-]{22}$/.test(location.search))||
-      location.hash||!sku||productId(location.pathname)!==sku||command.quantity!==1:
+    (productOp?origin+location.pathname!==command.url||href!==command.url+(pinned?location.search:'')||
+      !sku||productId(location.pathname)!==sku||add&&command.quantity!==1||
+      variant_id!==undefined&&(typeof variant_id!=='string'||!(wb?sizeId:wareId).test(variant_id)||pinned&&pinned!==variant_id):
      href!==cart||!['inspect','increment','decrement','remove'].includes(op)))return refused;
  if(op!=='inspect'&&(!Number.isSafeInteger(notAfter)||Date.now()>=notAfter||
     costsMore&&(!Number.isSafeInteger(remaining_minor)||remaining_minor<0)))return refused;
@@ -24,15 +28,72 @@ export async function marketplaceOrderPage(command){
  const money=n=>rubles(text(n))??0;
  const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),x=>x.toString(16).padStart(2,'0')).join('');
  const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
- const watch=globalThis.resicartMarketplaceWatch??={taken:false};
- if(!watch.started){
+ const watch=readVariants?globalThis.resicartMarketplaceWatch:(globalThis.resicartMarketplaceWatch??={taken:false});
+ if(!readVariants&&!watch.started){
   watch.started=true;
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)watch.taken=true;});
   for(const type of ['pointerdown','keydown','input'])document.addEventListener(type,e=>{if(e.isTrusted)watch.taken=true;},true);
  }
- const stable=()=>!watch.taken&&location.href===href&&!all('[role=dialog],[aria-modal=true],dialog[open],iframe[src*="captcha"],input[type=password],main[aria-busy=true]').some(shown);
+ const stable=()=>!watch?.taken&&location.href===href&&!all('[role=dialog],[aria-modal=true],dialog[open],iframe[src*="captcha"],input[type=password],main[aria-busy=true]').some(shown);
  const until=Math.min(notAfter??Date.now()+2300,Date.now()+3500);
  async function wait(test){while(!test()&&stable()&&Date.now()<until)await delay(100);return test()&&stable();}
+ const wbRoot=()=>{
+  const root=visible('main .product-page');
+  return root?.dataset.testid===sku&&text(visible('[data-testid=cardId]',root))===sku?root:null;
+ };
+ function wbChoice(root){
+  const box=one('[class*="sizesAndColors--"]',root);
+  if(!shown(box))return null;
+  // Colors belong to separate articles, not to the current SKU's size list.
+  const sizes=one('[class*="sizesWrap--"]',box);
+  if(Array.from(box.children).some(n=>n!==sizes&&!n.matches('.product-colors-container'))||
+     (!box.childElementCount&&box.textContent.trim())||sizes&&!shown(sizes))return null;
+  const choices=sizes?all('button[class*="sizesListButton--"]',sizes):[];
+  if(sizes&&!choices.length)return null;
+  const active=choices.filter(n=>n.matches('[class*="sizeActive--"]'));
+  if(active.length>1||active.length&&!shown(active[0]))return null;
+  const ids=[];
+  // The article links carry the current size, not the IDs of other buttons.
+  // A pinned URL alone does not prove that the site selected that size.
+  for(const [name,path] of [['reviews','feedbacks'],['questions','questions']]){
+   const links=all(`a[data-testid="product-header-${name}"]`,root);
+   if(!add&&!links.length)continue;
+   const a=links[0];
+   if(links.length!==1||a.origin!==origin||a.pathname!==`/catalog/${sku}/${path}`)return null;
+   const values=new URL(a.href).searchParams.getAll('size');
+   if(values.length>1||values.length&&!sizeId.test(values[0]))return null;
+   ids.push(values[0]??null);
+  }
+  const id=ids[0];
+  if(!ids.length||ids.some(other=>other!==id)||pinned&&pinned!==id||
+     variant_id!==undefined&&variant_id!==id||sizes&&Boolean(id)!==Boolean(active.length))return null;
+  if(!id)return sizes?{choice:null}:null;
+  const selected=active[0];
+  const label=sizes?text(visible('[class*="sizesListSize--"]',selected)):'Единственный вариант';
+  if(!valid(label)||label.length>120||label.includes('₽'))return null;
+  return {choice:{id,label},selected,multi:choices.length>1};
+ }
+ function marketChoice(){
+  const root=visible('[data-auto=product-page]');
+  if(!root||one('link[rel=canonical]')?.href!==command.url)return null;
+  const actions=all('[data-auto=default-offer-actions]',root).filter(n=>shown(n)&&!n.closest('[data-auto=sticky-offer]'));
+  if(actions.length!==1)return null;
+  const snippet=actions[0].closest('[data-zone-name=productSnippet]');
+  if(!snippet||!root.contains(snippet))return null;
+  const data=offerData(snippet),id=data?.wareId;
+  if(typeof id!=='string'||!wareId.test(id)||pinned&&pinned!==id||variant_id!==undefined&&variant_id!==id)return null;
+  // Other sellers are not inferred from the currently rendered offer.
+  return {choice:{id,label:'Текущее предложение'},root,actions:actions[0],snippet,data};
+ }
+ if(readVariants){
+  let options;
+  if(!await wait(()=>{
+   const root=wb&&wbRoot();
+   return options=wb?(root&&wbChoice(root)):marketChoice();
+  })||Date.now()>=notAfter)return refused;
+  const {choice}=options;
+  return {variants:choice?[choice]:[],selected_id:choice?.id??null};
+ }
  const profile=()=>visible('header a[data-testid="profile"][href="/lk"]');
  const geo=()=>text(visible('header [data-testid^="geo-delivery-points-popup-open"]'));
  const avatar=()=>{
@@ -94,9 +155,13 @@ export async function marketplaceOrderPage(command){
   if(!seen.has('basket-tab-main')||count>999||active+count!==badge())return null;
   return {count,others};
  }
- function offer(root){
-  if(!root)return null;
-  let data;try{data=JSON.parse(root.dataset.zoneData);}catch{return null;}
+ function offerData(root){
+  const raw=root?.dataset.zoneData;
+  if(!raw)return null;
+  try{return JSON.parse(raw);}catch{return null;}
+ }
+ function offer(root,data=offerData(root)){
+  if(!root||!data)return null;
   // Market's cart snippet can hide its printed price from the accessibility
   // tree while still displaying it as the only current price for this offer.
   const prices=all('[data-auto=snippet-price-current]',root).filter(visuallyShown);
@@ -113,33 +178,21 @@ export async function marketplaceOrderPage(command){
  function product(){
   if(!current())return null;
   if(wb){
-   const root=visible('main .product-page');
-   if(!root||root.dataset.testid!==sku||text(visible('[data-testid=cardId]',root))!==sku||
-      badge()!==command.previousQuantity+(command.external_count??0))return null;
-   const variants=one('[class*="sizesAndColors--"]',root),button=one('[data-testid=add-to-basket-button]',root);
-   if(!shown(variants)||variants.childElementCount||variants.textContent.trim()||all('[data-testid=product-basket-counter]',root).length||
+   const root=wbRoot();
+   if(!root||badge()!==command.previousQuantity+(command.external_count??0))return null;
+   const selection=wbChoice(root),button=one('[data-testid=add-to-basket-button]',root);
+   if(!selection?.choice||selection.multi&&variant_id===undefined||
+      selection.selected?.matches(':disabled,[data-disabled=true]')||selection.selected?.closest('[aria-disabled=true]')||
+      all('[data-testid=product-basket-counter]',root).length||
       button?.getAttribute('aria-label')!=='Добавить в корзину'||!['Добавить в корзину','В корзину'].includes(text(button)))return null;
-   // A single option can still have its own WB size ID. Read it from both
-   // article links before adding, not from whichever cart row appears later.
-   const sizes=[];
-   for(const [name,path] of [['reviews','feedbacks'],['questions','questions']]){
-    const a=one(`a[data-testid="product-header-${name}"]`,root);
-    if(!a||a.origin!==origin||a.pathname!==`/catalog/${sku}/${path}`)return null;
-    const ids=new URL(a.href).searchParams.getAll('size');
-    if(ids.length!==1||!/^[1-9]\d{0,15}$/.test(ids[0]))return null;
-    sizes.push(ids[0]);
-   }
-   if(sizes[0]!==sizes[1])return null;
-   return {button,variant:sizes[0],title:text(visible('[class*="productHeaderWrap--"] h2',root)),
+   return {button,variant:selection.choice.id,title:text(visible('[class*="productHeaderWrap--"] h2',root)),
     unit_minor:wbPrice(root,'[data-testid=product-price-wallet]','[data-testid=product-price-final]')};
   }
-  const root=visible('[data-auto=product-page]');
-  if(!root||one('link[rel=canonical]')?.href!==command.url)return null;
-  const actions=all('[data-auto=default-offer-actions]',root).filter(n=>shown(n)&&!n.closest('[data-auto=sticky-offer]'));
-  if(actions.length!==1)return null;
-  const button=visible('button[data-auto=cartButton]',actions[0]),info=offer(actions[0].closest('[data-zone-name=productSnippet]'));
+  const selected=marketChoice();if(!selected)return null;
+  const {root,actions,snippet,data}=selected;
+  const button=visible('button[data-auto=cartButton]',actions),info=offer(snippet,data);
   const addLabel=/^(?:добавить )?в корзину$/iu;
-  if(!info||location.search&&location.search!=='?do-waremd5='+info.variant||!button||!addLabel.test(text(button))||
+  if(!info||!button||!addLabel.test(text(button))||
      button.hasAttribute('aria-label')&&!addLabel.test(button.getAttribute('aria-label').replace(/\s+/gu,' ').trim()))return null;
   return {...info,button,title:text(visible('h1[data-auto=productCardTitle]',root))};
  }
@@ -182,9 +235,10 @@ export async function marketplaceOrderPage(command){
    let unit_minor,variant;
    if(wb){
     const check=all('input[type=checkbox],[role=checkbox]',row);
-    const variants='[data-chrt-id],[data-offer-id],[data-sku],[data-variant-id],[class*="goodInfoSize--"],[class*="goodInfoColor--"],[class*="goodInfoVariant--"]';
+    // A printed size or color is not the ID; the row and product links must agree.
+    const variants='[data-chrt-id],[data-offer-id],[data-sku],[data-variant-id]';
     variant=row.dataset.basketItemId;
-    if(!/^[1-9]\d{0,15}$/.test(variant??'')||link.href!==`${origin}/catalog/${id}/detail.aspx?size=${variant}`||
+    if(!sizeId.test(variant??'')||link.href!==`${origin}/catalog/${id}/detail.aspx?size=${variant}`||
        all('a[href*="/catalog/"]',row).some(a=>a.href!==link.href)||row.matches(variants)||row.querySelector(variants)||
        !row.closest('[class*="basketItemsInStockList--"]')||
        check.length&&(check.length!==1||!check[0].checked||check[0].indeterminate))return null;
@@ -193,8 +247,10 @@ export async function marketplaceOrderPage(command){
     unit_minor=total/quantity;
    }else{
     const check=one('input[type=checkbox][aria-label="Отметить товар"]',row),info=offer(one('[data-zone-name=productSnippet]',row));
-    if(!info||!check?.checked||check.indeterminate||all('a[href*="/card/"]',row).some(n=>n.origin!==origin||productId(n.pathname)!==id||
-       new URL(n.href).searchParams.get('do-waremd5')!==info.variant))return null;
+    if(!info||!check?.checked||check.indeterminate||all('a[href*="/card/"]',row).some(n=>{
+     const ids=new URL(n.href).searchParams.getAll('do-waremd5');
+     return n.origin!==origin||productId(n.pathname)!==id||ids.length!==1||ids[0]!==info.variant;
+    }))return null;
     ({unit_minor,variant}=info);
    }
    const line_minor=quantity*unit_minor;
