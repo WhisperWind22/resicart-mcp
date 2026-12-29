@@ -19,8 +19,13 @@ const marketplaces={
   origins:['https://www.wildberries.ru/*','https://wildberries.ru/*']},
  yandex_market:{cart:'https://market.yandex.ru/my/cart',sku:'12345678901234567890',other:'12345678901234567891',
   product:id=>`https://market.yandex.ru/card/fixture-item/${id}`,origins:['https://market.yandex.ru/*']},
+ ozon:{cart:'https://www.ozon.ru/cart/',sku:'1234567890123456',other:'1234567890123457',
+  product:id=>`https://www.ozon.ru/product/fixture-item-${id}/`,origins:['https://www.ozon.ru/*','https://ozon.ru/*']},
+ aliexpress:{cart:'https://aliexpress.ru/cart',sku:'12345678901234567890',other:'12345678901234567891',
+  product:id=>`https://aliexpress.ru/item/${id}.html`,origins:['https://aliexpress.ru/*','https://www.aliexpress.ru/*']},
 };
 const marketLine=(store,id=marketplaces[store].sku,quantity=1)=>({url:marketplaces[store].product(id),quantity});
+const marketVariant=(store,i)=>store==='aliexpress'?`${123456789+i}`:`private-offer-${i}`;
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
 
@@ -36,7 +41,7 @@ function fixture({store='vkusvill',shared}={}){
  ]);
  f.aliases=new Map([['salt-pack',salt],['market-snack',snack]]);
  f.marketProducts=new Map(market?[market.sku,market.other].map((id,i)=>[id,{
-  title:`Товар ${i+1}`,unit_minor:500,variant:`private-offer-${i}`,
+  title:`Товар ${i+1}`,unit_minor:500,variant:marketVariant(store,i),
  }]):[]);
  f.marketMarkup=200;
  let doc=0,id=0;
@@ -50,13 +55,14 @@ function fixture({store='vkusvill',shared}={}){
  const snapshot=()=>{
   const lines=[...f.counts].map(([sku,quantity])=>{
    const product=market?f.marketProducts.get(sku):lavka?products.get(sku):{title:`Fixture item ${sku}`,unit_minor:500};
-   return {sku,quantity,...product,line_minor:product.unit_minor*quantity};
+   return {sku,quantity,...product,line_minor:product.unit_minor*quantity,
+    ...(store==='aliexpress'?{variant:product.variant+':selected'}:{})};
   });
   const products_minor=lines.reduce((sum,item)=>sum+item.line_minor,0);
   const quote=!lines.length?null:market?{products_minor,total_minor:products_minor+f.marketMarkup}:
    lavka?{products_minor,delivery_minor:f.details.delivery_minor,total_minor:products_minor+f.details.delivery_minor,address:f.details.address}:
    {...f.details,total_minor:products_minor+300};
-  const data={account:f.account,empty:lines.length===0,lines,quote};
+  const data={account:f.account,empty:lines.length===0,lines,quote,...f.external};
   return {...data,fingerprint:digest(JSON.stringify(data))};
  };
  const api={
@@ -106,10 +112,10 @@ function fixture({store='vkusvill',shared}={}){
     assert.ok(command.notAfter>f.now);
     result={clicked:true};
     if(command.op==='add'){
-     assert.equal(command.url,tab.url);assert.equal(command.quantity,1);
+     assert.equal(command.url,tab.url.split('?')[0]);assert.equal(command.quantity,1);
      assert.equal(command.previousQuantity,[...f.counts.values()].reduce((sum,n)=>sum+n,0));
      if(market){
-      assert.equal(tab.url,market.product(command.sku));
+      assert.equal(command.url,market.product(command.sku));
       assert.equal(f.counts.has(command.sku),false);
       const product=f.marketProducts.get(command.sku);
       if(product.unit_minor>command.remaining_minor)result={clicked:false,error:'ORDER_LIMIT_EXCEEDED'};
@@ -146,7 +152,9 @@ function fixture({store='vkusvill',shared}={}){
  f.storage=api.storage;
  f.service=()=>new OrderService(api,{clock:()=>f.now,store});
  f.order=f.service();
- f.limit=(limit_minor=100_000)=>f.order.control('order-limit',{limit_minor,store});
+ f.limit=(limit_minor=100_000,allow_existing)=>f.order.control('order-limit',{
+  limit_minor,store,...(allow_existing===undefined?{}:{allow_existing}),
+ });
  f.view=(order=f.order)=>order.control('order-view',{store});
  f.clicks=()=>f.calls.filter(x=>x.command.op!=='inspect');
  f.confirm=(nonce,order=f.order)=>order.control('order-submit',{nonce});
@@ -554,7 +562,7 @@ for(const [store,market] of Object.entries(marketplaces)){
   for(const url of [market.cart,good.url+'?opt=1',good.url+'#x',good.url+'\n',good.url+'/',
    good.url.replace('https://','http://'),good.url.replace('https://','https://user@'),
    good.url.replace(market.sku,market.sku+'0'),good.url.replace(market.sku,'0'),
-   good.url.replace('/card/','/product--').replace('www.wildberries.ru','wildberries.ru')]){
+   good.url.replace(/^https:\/\/[^/]+/,'https://not-the-store.invalid')]){
    await assert.rejects(f.order.prepare([{url,quantity:1}]),/INVALID_ORDER_LINES/,url);
   }
   const alias={...good,url:good.url.replace('fixture-item','different-slug')};
@@ -679,4 +687,177 @@ test('the marketplaces keep separate consent and cannot act on each other’s re
  await assert.rejects(ym.handoff(view.nonce),/ORDER_INVALID_NONCE/);
  await assert.rejects(wb.order.control('order-handoff',{store:'yandex_market',nonce:view.nonce}),/ORDER_INVALID_ACTION/);
  assert.deepEqual(await wb.view(),view);
+});
+
+for(const [store,{sku,other,cart}] of Object.entries(marketplaces)){
+ test(`${store}: local opt-in binds pre-existing items and only activates the reviewed cart`,async()=>{
+  const f=fixture({store});
+  f.counts.set(other,2);
+  assert.deepEqual(await f.limit(2200,true),{state:'idle',limit_minor:2200,allow_existing:true});
+  const restarted=f.service();
+  const result=await restarted.prepare([marketLine(store,sku,2)]);
+  assert.deepEqual(result,{state:'review_required',store});
+  const view=await f.view(restarted);
+  assert.equal(view.allow_existing,true);
+  assert.deepEqual(view.lines,[
+   {sku,title:'Товар 1',quantity:2,unit_minor:500,line_minor:1000},
+   {sku:other,title:'Товар 2',quantity:2,unit_minor:500,line_minor:1000,existing:true},
+  ]);
+  assert.deepEqual(view.quote,{total_minor:2200,products_minor:2000});
+  assert.deepEqual(f.clicks().map(({command:c})=>[c.op,c.sku,c.previousQuantity,c.remaining_minor]),[
+   ['add',sku,2,1000],['increment',sku,undefined,500],
+  ]);
+  assert.deepEqual(await f.handoff(view.nonce,restarted),{state:'idle',limit_minor:2200,allow_existing:true,handed_off:true});
+  const tab=[...f.tabs.values()][0];
+  assert.deepEqual([tab.url,tab.active],[cart,true]);
+  await assert.rejects(restarted.prepare([marketLine(store)]),/ORDER_CART_CHANGED/);
+  assert.equal(f.clicks().length,2);
+  assert.deepEqual(await f.limit(0),{state:'idle',limit_minor:0});
+ });
+}
+
+test('only a local marketplace limit can opt in to the existing cart, and the flag defaults off',async()=>{
+ for(const store of ['vkusvill','lavka']){
+  const f=fixture({store});
+  await assert.rejects(f.limit(1000,true),/ORDER_INVALID_ACTION/);
+  assert.deepEqual(f.tabCalls,[]);
+ }
+ const store='wildberries',f=fixture({store});
+ await assert.rejects(f.limit(1000,'true'),/ORDER_INVALID_ACTION/);
+ await assert.rejects(f.order.control('order-view',{allow_existing:true}),/ORDER_INVALID_ACTION/);
+ assert.deepEqual(f.tabCalls,[]);
+ f.counts.set(marketplaces[store].other,1);
+ await f.limit(3000,true);
+ assert.deepEqual(await f.limit(3000,false),{state:'idle',limit_minor:3000});
+ await assert.rejects(f.order.prepare([marketLine(store)]),/ORDER_CART_NOT_EMPTY/);
+ assert.deepEqual(f.clicks(),[]);
+});
+
+test('baseline drift, duplicate SKU, and combined cart limits fail before dispatch',async()=>{
+ const store='wildberries',{sku,other}=marketplaces[store];
+ for(const variant of ['account','title','selection','price','products','total','quantity','missing','duplicate','quantityLimit','lineLimit','lastPreflight']){
+  const f=fixture({store});
+  f.counts.set(other,variant==='quantityLimit'?10:1);
+  if(variant==='lineLimit'){
+   for(const id of ['1','2','3','4']){
+    f.marketProducts.set(id,{title:`Товар ${id}`,unit_minor:500,variant:`offer-${id}`});
+    f.counts.set(id,1);
+   }
+  }
+  await f.limit(10_000,true);
+  switch(variant){
+   case 'account':f.account=digest('other account');break;
+   case 'title':f.marketProducts.get(other).title+=' изменён';break;
+   case 'selection':f.marketProducts.get(other).variant+='-unselected';break;
+   case 'price':f.marketProducts.get(other).unit_minor++;break;
+   case 'products':f.onInspect=s=>({...s,quote:{...s.quote,products_minor:s.quote.products_minor+1}});break;
+   case 'total':f.marketMarkup++;break;
+   case 'quantity':f.counts.set(other,2);break;
+   case 'missing':f.counts.delete(other);break;
+   case 'lastPreflight':f.beforeSave=(where,values)=>{
+    if(where==='local'&&Object.values(values)[0]?.pending?.phase==='preparing')f.marketMarkup++;
+   };break;
+  }
+  const lines=[marketLine(store,sku)];
+  if(variant==='duplicate')lines.push(marketLine(store,other));
+  await assert.rejects(f.order.prepare(lines),variant==='account'?/ORDER_ACCOUNT_CHANGED/:/ORDER_CART_CHANGED/,variant);
+  assert.deepEqual(f.clicks(),[],variant);
+  assert.equal((await f.view()).state,'idle',variant);
+ }
+});
+
+test('existing active line total must be known, and cannot be spent on new items',async()=>{
+ const store='wildberries',{other}=marketplaces[store],f=fixture({store});
+ f.counts.set(other,1);
+ f.onInspect=s=>({...s,quote:null});
+ await assert.rejects(f.limit(1199,true),/ORDER_QUOTE_UNAVAILABLE/);
+ f.onInspect=null;
+ await assert.rejects(f.limit(699,true),/ORDER_LIMIT_EXCEEDED/);
+ assert.deepEqual(await f.view(),{state:'idle',limit_minor:0});
+ await f.limit(1199,true);
+ await assert.rejects(f.order.prepare([marketLine(store)]),/ORDER_LIMIT_EXCEEDED/);
+ assert.equal(f.clicks()[0]?.command.remaining_minor,499);
+ assert.deepEqual([...f.counts],[[other,1]]);
+ assert.equal((await f.view()).state,'idle');
+});
+
+test('WB external seller counts require local consent and stay separate from the active cart quantity',async()=>{
+ const store='wildberries',{sku}=marketplaces[store],f=fixture({store});
+ f.external={external:digest('external active offers'),external_count:12};
+ await f.limit(700);
+ await assert.rejects(f.order.prepare([marketLine(store)]),/ORDER_CART_NOT_EMPTY/);
+ assert.deepEqual(f.clicks(),[]);
+ await f.limit(700,true);
+ await f.order.prepare([marketLine(store)]);
+ const [{command}]=f.clicks();
+ assert.deepEqual([command.previousQuantity,command.external,command.external_count],
+  [0,f.external.external,f.external.external_count]);
+ const view=await f.view();
+ assert.deepEqual(view.lines,[{sku,title:'Товар 1',quantity:1,unit_minor:500,line_minor:500}]);
+ assert.equal(view.external,undefined);
+ assert.equal(view.external_count,undefined);
+ assert.equal((await f.handoff(view.nonce)).handed_off,true);
+});
+
+test('WB refuses malformed or changed external seller state before any write',async()=>{
+ const store='wildberries';
+ for(const external of [{external:digest('offers')},{external_count:1},{external:'a'.repeat(63)+'\n',external_count:1},
+  {external:digest('offers'),external_count:0},{external:digest('offers'),external_count:1.5},{external:digest('offers'),external_count:1000}]){
+  const f=fixture({store});
+  f.external=external;
+  await assert.rejects(f.limit(1000,true),/ORDER_PAGE_UNAVAILABLE/);
+  assert.deepEqual(f.clicks(),[]);
+ }
+ for(const next of [undefined,{external:digest('other offers'),external_count:2},{external:digest('offers'),external_count:3}]){
+  const f=fixture({store});
+  f.external={external:digest('offers'),external_count:2};
+  await f.limit(1000,true);
+  f.external=next;
+  await assert.rejects(f.order.prepare([marketLine(store)]),/ORDER_CART_CHANGED/);
+  assert.deepEqual(f.clicks(),[]);
+ }
+});
+
+test('WB external drift stops the mutation sequence and invalidates fresh handoff',async()=>{
+ const store='wildberries';
+ for(const when of ['ack','reload','final']){
+  const f=fixture({store});
+  f.external={external:digest('offers'),external_count:2};
+  await f.limit(1200,true);
+  const drift=()=>{f.external={...f.external,external:digest('changed offers')};};
+  if(when==='ack'){
+   f.afterScript=command=>{if(command.op==='add')drift();};
+   await assert.rejects(f.order.prepare([marketLine(store,undefined,2)]),/ORDER_OUTCOME_UNKNOWN/);
+   assert.equal((await f.view()).state,'unknown');
+  }else{
+   await f.order.prepare([marketLine(store)]);
+   const view=await f.view();
+   if(when==='reload')f.onReload=drift;
+   else f.beforeScript=command=>{if(command.op==='inspect'&&f.calls.at(-1).target.documentIds)drift();};
+   assert.equal((await f.handoff(view.nonce)).state,'failed');
+   assert.ok(!f.tabCalls.some(([op,,props])=>op==='update'&&props.active));
+  }
+  assert.deepEqual(f.clicks().map(({command:c})=>c.op),['add']);
+ }
+});
+
+test('new marketplaces accept only the supported same-product PDP redirects',async()=>{
+ for(const store of ['ozon','aliexpress']){
+  const {sku,other,product}=marketplaces[store];
+  const good=product(sku),wanted=store==='ozon'?`https://www.ozon.ru/product/${sku}/`:good;
+  const accepted=good+(store==='ozon'?'?sh=abcdefghij':'?sku_id=123456789');
+  for(const settled of [accepted,product(other),accepted+'#x',accepted+'&other=1',accepted.replace('https://','https://invalid.')]){
+   const f=fixture({store});
+   await f.limit();
+   f.onNavigate=tab=>{if(tab.url===wanted)tab.url=settled;};
+   const preparing=f.order.prepare([{url:wanted,quantity:1}]);
+   if(settled===accepted){
+    await preparing;
+    assert.equal(f.clicks()[0].command.url,good);
+   }else{
+    await assert.rejects(preparing,/ORDER_PAGE_UNAVAILABLE/);
+    assert.deepEqual(f.clicks(),[]);
+   }
+  }
+ }
 });

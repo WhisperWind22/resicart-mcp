@@ -30,13 +30,18 @@
 </section></div>
 <section class="card" id="order-panel" aria-labelledby="order-title">
 <h2 id="order-title">Подготовка заказа</h2>
-<label for="order-store">Магазин</label><select id="order-store"><option value="vkusvill" selected>ВкусВилл</option><option value="lavka">Яндекс Лавка</option><option value="wildberries">Wildberries</option><option value="yandex_market">Яндекс Маркет</option></select>
-<p id="order-warning"><strong>Нужна пустая корзина.</strong> Это реальная корзина вашего аккаунта, а не отдельная копия. Не меняйте её параллельно. Подготовка добавляет товары, но не оформляет заказ. Отмена расчёта или отзыв разрешения не очищают корзину.</p>
+<label for="order-store">Магазин</label><select id="order-store"><option value="vkusvill" selected>ВкусВилл</option><option value="lavka">Яндекс Лавка</option><option value="wildberries">Wildberries</option><option value="yandex_market">Яндекс Маркет</option><option value="ozon">Ozon</option><option value="aliexpress">AliExpress RU</option></select>
+<p id="order-warning"><strong id="order-empty-rule">Нужна пустая корзина.</strong> Это реальная корзина вашего аккаунта, а не отдельная копия. Не меняйте её параллельно. Подготовка добавляет товары, но не оформляет заказ. Отмена расчёта или отзыв разрешения не очищают корзину.</p>
 <p>Выберите этот магазин в списке выше и нажмите «Открыть», чтобы выдать доступ и войти в обычном профиле Chrome. Для подготовки из чата магазин должен быть включён в подключение MCP.</p>
 <p>Разрешение для выбранного магазина действует локально в текущем сеансе. После включения чат может запросить подготовку по свежим ссылкам на товары.</p>
 <p id="order-vkusvill-help">Во ВкусВилле оформление возможно только после отдельного подтверждения здесь.</p>
 <p id="order-lavka-help" hidden>В Лавке расширение только готовит корзину и по вашей кнопке открывает расчёт на сайте. Проверьте условия на сайте и оплатите заказ самостоятельно, если они подходят.</p>
 <p id="order-cart-help" hidden>Лимит проверяется по сумме корзины без доставки. Если магазин показывает более высокую цену без своей карты, для лимита учитывается она. Это не окончательная сумма заказа. Кнопка «Открыть корзину» переключает на проверенную вкладку корзины, не переходя к оформлению. Доставку и оплату выберите сами и оформите заказ на сайте.</p>
+<p id="order-wb-help" hidden>Wildberries: только раздел «Магазин». У других продавцов сверяются название раздела и счётчик, их товары не входят в лимит. Не переключайте вкладки корзины.</p>
+<div id="order-existing-options" hidden>
+<label class="check"><input type="checkbox" id="order-existing" autocomplete="off" disabled>Разрешить добавление новых товаров к текущей корзине</label>
+<p class="small">Перед установкой лимита проверьте корзину на сайте. Лимит включает прежние товары. Если состав или цены изменятся, установите лимит заново. Магазин может пересчитать скидки; автоматического отката нет.</p>
+</div>
 <p id="order-state" class="status" role="status">Проверяю состояние заказа…</p>
 <p id="order-error" role="alert" hidden></p>
 <label for="order-cap" id="order-cap-label">Лимит итоговой суммы за один заказ, ₽ (до 10 000 ₽)</label>

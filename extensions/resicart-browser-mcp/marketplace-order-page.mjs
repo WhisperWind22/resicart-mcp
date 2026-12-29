@@ -59,6 +59,36 @@ export async function marketplaceOrderPage(command){
   if(!nodes.length)return 0;
   return nodes.length===1&&/^\d+$/.test(text(nodes[0]))?Number(text(nodes[0])):null;
  };
+ // Only the selected main shop is writable. Never switch tabs. Bind every
+ // other seller's ID, visible label and count without exporting their names.
+ function wbSections(root){
+  const menus=all('[class*="tabsMenu--"]',root);
+  if(!menus.length)return root.querySelector('[data-testid^="basket-tab-"]')?null:{count:0,others:[]};
+  if(menus.length!==1||!shown(menus[0]))return null;
+  const tabs=Array.from(menus[0].children),seen=new Set(),others=[];
+  let active=0,count=0;
+  for(const tab of tabs){
+   const id=tab.dataset.testid,main=id==='basket-tab-main';
+   const header=one('[class*="tabHeader--"]',tab);
+   if(!header||!shown(tab)||!id?.startsWith('basket-tab-')||seen.has(id)||
+      main!==Array.from(tab.classList).some(c=>c.startsWith('selected--')))return null;
+   seen.add(id);
+   const title=text(visible('[class*="tabTitle--"]',header));
+   const badges=all('[class*="tabCounter--"]',header);
+   if(!valid(title)||badges.length>1||header.children.length!==1+badges.length)return null;
+   if(badges.length&&(!shown(badges[0])||!/^[1-9]\d{0,2}$/.test(text(badges[0]))))return null;
+   const qty=badges.length?Number(text(badges[0])):0;
+   if(main){
+    if(title!=='Магазин')return null;
+    active=qty;
+   }else{
+    if(!qty)return null;
+    others.push([id,title,qty]);count+=qty;
+   }
+  }
+  if(!seen.has('basket-tab-main')||count>999||active+count!==badge())return null;
+  return {count,others};
+ }
  function offer(root){
   if(!root)return null;
   let data;try{data=JSON.parse(root.dataset.zoneData);}catch{return null;}
@@ -76,11 +106,23 @@ export async function marketplaceOrderPage(command){
   if(!current())return null;
   if(wb){
    const root=visible('main .product-page');
-   if(!root||root.dataset.testid!==sku||text(visible('[data-testid=cardId]',root))!==sku||badge()!==command.previousQuantity)return null;
+   if(!root||root.dataset.testid!==sku||text(visible('[data-testid=cardId]',root))!==sku||
+      badge()!==command.previousQuantity+(command.external_count??0))return null;
    const variants=one('[class*="sizesAndColors--"]',root),button=one('[data-testid=add-to-basket-button]',root);
    if(!shown(variants)||variants.childElementCount||variants.textContent.trim()||all('[data-testid=product-basket-counter]',root).length||
       button?.getAttribute('aria-label')!=='Добавить в корзину'||!['Добавить в корзину','В корзину'].includes(text(button)))return null;
-   return {button,variant:sku,title:text(visible('[class*="productHeaderWrap--"] h2',root)),
+   // A single option can still have its own WB size ID. Read it from both
+   // article links before adding, not from whichever cart row appears later.
+   const sizes=[];
+   for(const [name,path] of [['reviews','feedbacks'],['questions','questions']]){
+    const a=one(`a[data-testid="product-header-${name}"]`,root);
+    if(!a||a.origin!==origin||a.pathname!==`/catalog/${sku}/${path}`)return null;
+    const ids=new URL(a.href).searchParams.getAll('size');
+    if(ids.length!==1||!/^[1-9]\d{0,15}$/.test(ids[0]))return null;
+    sizes.push(ids[0]);
+   }
+   if(sizes[0]!==sizes[1])return null;
+   return {button,variant:sizes[0],title:text(visible('[class*="productHeaderWrap--"] h2',root)),
     unit_minor:wbPrice(root,'[data-testid=product-price-wallet]','[data-testid=product-price-final]')};
   }
   const root=visible('[data-auto=product-page]');
@@ -93,20 +135,18 @@ export async function marketplaceOrderPage(command){
      button.hasAttribute('aria-label')&&!addLabel.test(button.getAttribute('aria-label').replace(/\s+/gu,' ').trim()))return null;
   return {...info,button,title:text(visible('h1[data-auto=productCardTitle]',root))};
  }
- function snapshot(){
+ function snapshot(sections){
   if(!current())return null;
   const root=wb?visible('main .basket-page.is-login'):visible('main');if(!root)return null;
   const rows=all(wb?'.j-b-basket-item':'[data-auto^="cartItem-"]',root);
   const empty=visible(wb?'.basket-page__basket-empty.basket-empty h1':'[data-zone-name=CartEmpty][data-baobab-name=emptyCart]',root);
   const summary=visible(wb?'[class*="basketSummary--"]':'[data-auto=total-price]',root);
   if(wb){
-   // A different seller's tab can have goods even when the current tab says empty.
-   const tabs=all('[class*="tabsMenu--"] [class*="tabTitle--"]',root);
-   if(tabs.length>1||all('.loader,[aria-busy=true],[class*="skeleton" i]',root).some(n=>shown(n)&&!n.closest('.basket-page__recommend'))||
+   if(!sections||all('.loader,[aria-busy=true],[class*="skeleton" i]',root).some(n=>shown(n)&&!n.closest('.basket-page__recommend'))||
       all('.j-basket-section-not-available [class*="listItemWrap--"],[class*="basketItemsOutOfStockList--"]',root).length)return null;
-   if(!rows.length&&(!empty?.closest('.emptyBasket')||root.querySelector('.j-basket-container,.j-basket-section-not-available,[class*="tabsMenu--"]')))return null;
+   if(!rows.length&&(!empty?.closest('.emptyBasket')||root.querySelector('.j-basket-container,.j-basket-section-not-available')))return null;
   }else if(all('[data-auto=CartItem],[data-auto=CartList]',root).length)return null;
-  if(!rows.length)return !summary&&empty&&(wb?text(empty)==='В корзине пока пусто'&&badge()===0:/Корзина пуста/i.test(text(empty)))?
+  if(!rows.length)return !summary&&empty&&(wb?text(empty)==='В корзине пока пусто'&&badge()===sections.count:/Корзина пуста/i.test(text(empty)))?
    {empty:true,lines:[],quote:null}:null;
   if(empty||rows.length>5||!summary)return null;
   const lines=[];let count=0,products_minor=0;
@@ -123,10 +163,11 @@ export async function marketplaceOrderPage(command){
    if(wb){
     const check=all('input[type=checkbox],[role=checkbox]',row);
     const variants='[data-chrt-id],[data-offer-id],[data-sku],[data-variant-id],[class*="goodInfoSize--"],[class*="goodInfoColor--"],[class*="goodInfoVariant--"]';
-    if(link.href!==origin+'/catalog/'+id+'/detail.aspx'||row.matches(variants)||row.querySelector(variants)||
-       !row.closest('[class*="basketItemsInStockList--"]')||!/^\d+$/.test(row.dataset.basketItemId??'')||
+    variant=row.dataset.basketItemId;
+    if(!/^[1-9]\d{0,15}$/.test(variant??'')||link.href!==`${origin}/catalog/${id}/detail.aspx?size=${variant}`||
+       all('a[href*="/catalog/"]',row).some(a=>a.href!==link.href)||row.matches(variants)||row.querySelector(variants)||
+       !row.closest('[class*="basketItemsInStockList--"]')||
        check.length&&(check.length!==1||!check[0].checked||check[0].indeterminate))return null;
-    variant=id;
     const total=wbPrice(row,'[class*="listItemPriceWallet--"]','[class*="listItemPriceFinal--"]');
     if(!total||total%quantity)return null;
     unit_minor=total/quantity;
@@ -142,7 +183,7 @@ export async function marketplaceOrderPage(command){
   const total=wb?visible('[data-testid=basket-checkout-button]',summary):summary;
   let total_minor;
   if(wb){
-   if(badge()!==count||!total||total.disabled||!/^К оформлению /i.test(text(total)))return null;
+   if(badge()!==count+sections.count||!total||total.disabled||!/^К оформлению /i.test(text(total)))return null;
    const label=text(total).replace(/^К оформлению /i,'');
    if(!/^[1-9]\d*(?: \d{3})* ?₽$/.test(label))return null;
    total_minor=Number(label.replace(/[ ₽]/g,''))*100;
@@ -162,10 +203,16 @@ export async function marketplaceOrderPage(command){
   const p=product();if(!p||!valid(p.title))return refused;
   ({button,...proof}=p);
  }else{
-  const state=snapshot();if(!state)return refused;
-  const encoded=JSON.stringify(state),fingerprint=await hash(account+encoded);
-  if(JSON.stringify(snapshot())!==encoded)return refused;
-  if(op==='inspect')return {...state,account,fingerprint};
+  const readSections=()=>{
+   const root=wb&&visible('main .basket-page.is-login');
+   return root?wbSections(root):null;
+  };
+  const sections=readSections(),state=snapshot(sections);if(!state)return refused;
+  const encoded=JSON.stringify([state,sections]),fingerprint=await hash(account+encoded);
+  const extra=sections?.count?{external:await hash(JSON.stringify(sections.others)),external_count:sections.count}:{};
+  const after=readSections();
+  if(JSON.stringify([snapshot(after),after])!==encoded)return refused;
+  if(op==='inspect')return {...state,...extra,account,fingerprint};
   proof=state.lines.find(l=>l.sku===sku);
   if(!proof||proof.quantity>=10||command.fingerprint!==fingerprint)return refused;
   const row=all(wb?'.j-b-basket-item':'[data-auto^="cartItem-"]').find(r=>all('a[href]',r).some(a=>productId(a.pathname)===sku));

@@ -1,6 +1,8 @@
-import {addressDigest} from './address-selection.mjs';
-import {lavkaOrderPage} from './lavka-order-page.mjs';
-import {marketplaceOrderPage} from './marketplace-order-page.mjs';
+ import {addressDigest} from './address-selection.mjs';
+ import {aliexpressOrderPage} from './aliexpress-order-page.mjs';
+ import {lavkaOrderPage} from './lavka-order-page.mjs';
+ import {marketplaceOrderPage} from './marketplace-order-page.mjs';
+ import {ozonOrderPage} from './ozon-order-page.mjs';
 import {orderPage} from './order-page.mjs';
 import {fail, permissions, plain, productURL, text} from './schema.mjs';
 
@@ -16,6 +18,10 @@ const stores={
   /^https:\/\/www\.wildberries\.ru\/catalog\/([1-9][0-9]{0,15})\/detail\.aspx$/),
  yandex_market:settings('https://market.yandex.ru/my/cart',marketplaceOrderPage,'YandexMarket',
   /^https:\/\/market\.yandex\.ru\/card\/[a-z0-9-]+\/([1-9][0-9]{0,19})$/),
+ ozon:settings('https://www.ozon.ru/cart/',ozonOrderPage,'Ozon',
+  /^https:\/\/www\.ozon\.ru\/product\/(?:[a-zA-Z0-9-]+-)?([1-9][0-9]{0,15})\/$/),
+ aliexpress:settings('https://aliexpress.ru/cart',aliexpressOrderPage,'Aliexpress',
+  /^https:\/\/aliexpress\.ru\/item\/([1-9][0-9]{8,19})\.html$/),
 };
 const TTL=120_000, PREPARE_MS=75_000, PAGE_MS=8_000, CLICK_MS=6_000, POLL_MS=150;
 const CAP=1_000_000, MAX_LINES=5, MAX_QUANTITY=10;
@@ -25,10 +31,11 @@ const localErrors=new Set([
  'ORDER_CART_NOT_EMPTY','ORDER_CART_CHANGED','ORDER_QUOTE_UNAVAILABLE','ORDER_LIMIT_EXCEEDED',
  'ORDER_PAGE_UNAVAILABLE','ORDER_STORAGE_FAILED','ORDER_TIMEOUT','STORE_PERMISSION_REQUIRED','STOPPED',
 ]);
-const hex=v=>typeof v==='string'&&v.length===64&&/^[a-f0-9]+$/.test(v);
+const hex=v=>typeof v==='string'&&v.length===64&&!/[^a-f0-9]/.test(v);
 const skuText=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v);
 const lavkaSku=v=>typeof v==='string'&&v.length===44&&/^[a-f0-9]+$/.test(v);
 const marketSku=v=>typeof v==='string'&&/^[1-9][0-9]{0,19}$/.test(v);
+const aliSku=v=>typeof v==='string'&&/^[1-9][0-9]{8,19}$/.test(v);
 const lavkaURL=/^https:\/\/lavka\.yandex\.ru\/(?:supermarket\/)?good\/([A-Za-z0-9_-]+)$/;
 const amount=v=>Number.isSafeInteger(v)&&v>=0;
 const positive=v=>amount(v)&&v>0;
@@ -40,6 +47,26 @@ const accountKey=(store,account)=>addressDigest(store+'\0'+account);
 const canonical=value=>JSON.stringify(value,(_,v)=>plain(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 const reviewKey=record=>addressDigest(canonical(record));
 const emptyGuard=store=>({version:1,store,pending:null});
+const productId=(pattern,url)=>{
+ if(typeof url!=='string')return undefined;
+ const match=pattern?.exec(url);
+ return match?.[0]===url?match[1]:undefined;
+};
+const externalFields=({external,external_count})=>external===undefined?{}:{external,external_count};
+const sameExternal=(a,b)=>a.external===b.external&&a.external_count===b.external_count;
+const baselineKey=({account,lines,quote,external,external_count})=>reviewKey({account,lines,quote,external,external_count});
+
+function productRedirect(store,requested,settled){
+ if(typeof settled!=='string')return false;
+ const pattern=stores[store].product,sku=productId(pattern,requested);
+ if(!sku)return false;
+ const q=settled.indexOf('?');
+ const url=q<0?settled:settled.slice(0,q),query=q<0?'':settled.slice(q);
+ if(store==='ozon')return productId(pattern,url)===sku&&(!query||/^\?sh=[A-Za-z0-9_-]{10}$/.test(query));
+ if(url!==requested)return false;
+ return store==='aliexpress'?/^\?sku_id=[1-9][0-9]{0,19}$/.test(query):
+  store==='yandex_market'&&/^\?do-waremd5=[\w-]{22}$/.test(query);
+}
 
 function requestedLines(lines,store){
  if(!Array.isArray(lines)||!lines.length||lines.length>MAX_LINES)fail('INVALID_ORDER_LINES');
@@ -50,9 +77,8 @@ function requestedLines(lines,store){
    !Number.isSafeInteger(line.quantity)||line.quantity<1||(total+=line.quantity)>MAX_QUANTITY)fail('INVALID_ORDER_LINES');
   let url,sku;
   if(product){
-   const match=product.exec(line.url);
-   if(!match||match[0]!==line.url)fail('INVALID_ORDER_LINES');
-   url=line.url;sku=match[1];
+   url=line.url;sku=productId(product,url);
+   if(!sku)fail('INVALID_ORDER_LINES');
   }else{
    try{url=productURL(store,line.url);}catch{fail('INVALID_ORDER_LINES');}
    sku=new URL(url).pathname.match(/-([0-9]+)\/?$/)?.[1];
@@ -77,7 +103,10 @@ function readSnapshot(result,store){
   !Array.isArray(result.lines)||result.empty!==(result.lines.length===0))fail('ORDER_PAGE_UNAVAILABLE');
  if(result.lines.length>MAX_LINES)fail('ORDER_CART_CHANGED');
  const lavka=store==='lavka',market=!!stores[store].product;
- const validSKU=lavka?lavkaSku:store==='yandex_market'?marketSku:skuText;
+ const validSKU=lavka?lavkaSku:store==='yandex_market'?marketSku:store==='aliexpress'?aliSku:skuText;
+ const {external,external_count}=result;
+ if((Object.hasOwn(result,'external')||Object.hasOwn(result,'external_count'))&&
+  (store!=='wildberries'||!hex(external)||!positive(external_count)||external_count>999))fail('ORDER_PAGE_UNAVAILABLE');
  const seen=new Set();let total=0,subtotal=0;
  const lines=result.lines.map(line=>{
   if(!plain(line)||!validSKU(line.sku)||seen.has(line.sku)||!text(line.title,400)||
@@ -108,7 +137,7 @@ function readSnapshot(result,store){
   quote={total_minor:q.total_minor,delivery_minor:q.delivery_minor,packaging_minor:q.packaging_minor,
    address:q.address,slot:q.slot,payment:q.payment,seller:q.seller};
  }
- return {account:result.account,fingerprint:result.fingerprint,empty:result.empty,lines,quote};
+ return {account:result.account,fingerprint:result.fingerprint,empty:result.empty,lines,quote,...externalFields(result)};
 }
 
 function hasCounts(snapshot,expected,priorSku,priorQuantity){
@@ -123,9 +152,13 @@ function sameOfferLine(line,prior,increment=0){
 }
 
 const normalized=value=>value.normalize('NFKC').toLowerCase().replace(/[\u00ad«»“”"]/gu,'').replace(/\s+/gu,' ').trim();
-function matchesAdded(line,sku,proof,market){
+function matchesAdded(line,sku,proof,store){
  if(line.quantity!==1||line.unit_minor!==proof.unit_minor||line.line_minor!==proof.unit_minor)return false;
- if(market)return line.sku===sku&&line.title===proof.title&&line.variant===proof.variant;
+ if(store!=='lavka'){
+  return line.sku===sku&&line.title===proof.title&&(store==='aliexpress'?
+   marketSku(proof.variant)&&(line.variant===proof.variant+':selected'||line.variant===proof.variant+':unselected'):
+   line.variant===proof.variant);
+ }
  if(lavkaSku(sku.toLowerCase())&&line.sku!==sku)return false;
  const packageAmount=normalized(proof.amount).replaceAll(' ','');
  if(!packageAmount||normalized(line.amount).replaceAll(' ','')!==packageAmount)return false;
@@ -158,8 +191,9 @@ export class OrderService{
    const consent=(await this.#session.get(sessionKey))[sessionKey];
    if(consent===undefined)return {...guard,limit_minor:0,account:null};
    if(plain(consent)&&consent.store===this.#store&&amount(consent.limit_minor)&&consent.limit_minor>0&&
-    consent.limit_minor<=CAP&&hex(consent.account)){
-    return {...guard,limit_minor:consent.limit_minor,account:consent.account};
+    consent.limit_minor<=CAP&&hex(consent.account)&&
+    (consent.baseline===undefined||this.#settings.product&&hex(consent.baseline))){
+    return {...guard,limit_minor:consent.limit_minor,account:consent.account,baseline:consent.baseline};
    }
   }catch{}
   fail('ORDER_STORAGE_FAILED');
@@ -170,10 +204,10 @@ export class OrderService{
   catch{fail('ORDER_STORAGE_FAILED');}
  }
 
- async #consent(limit_minor,account=null){
+ async #consent(limit_minor,account=null,baseline){
   const key=this.#settings.consent;
   try{
-   if(limit_minor)await this.#session.set({[key]:{store:this.#store,limit_minor,account}});
+   if(limit_minor)await this.#session.set({[key]:{store:this.#store,limit_minor,account,...(baseline?{baseline}:{})}});
    else await this.#session.remove(key);
   }catch{fail('ORDER_STORAGE_FAILED');}
  }
@@ -196,7 +230,9 @@ export class OrderService{
   await this.#save(next);return next;
  }
 
- #state(guard,phase,extra={}){return {state:phase,limit_minor:guard.limit_minor,...extra};}
+ #state(guard,phase,extra={}){
+  return {state:phase,limit_minor:guard.limit_minor,...(guard.baseline?{allow_existing:true}:{}),...extra};
+ }
 
  async #current(guard){
   let phase=guard.pending?.phase;
@@ -206,10 +242,11 @@ export class OrderService{
   if(phase==='review_required'){
    const review=stored?.review, now=this.#clock();
    if(guard.limit_minor>0&&sameToken&&plain(review)&&review.limit_minor===guard.limit_minor&&
-    review.account===guard.account&&amount(review.created)&&review.created<=now&&
+    review.account===guard.account&&review.baseline===guard.baseline&&amount(review.created)&&review.created<=now&&
     review.expires===review.created+TTL&&now<review.expires&&
     await reviewKey(stored)===guard.pending.review&&this.#clock()<review.expires){
-    const lines=this.#settings.product?review.snapshot.lines.map(({variant,...line})=>line):review.snapshot.lines;
+    const lines=this.#settings.product?review.snapshot.lines.map(({variant,...line})=>
+     review.existing?.includes(line.sku)?{...line,existing:true}:line):review.snapshot.lines;
     return {guard,review,view:this.#state(guard,phase,{lines,quote:review.snapshot.quote,nonce:stored.nonce,expires:review.expires})};
    }
    phase='failed';guard=await this.#transition(guard,phase);
@@ -259,13 +296,12 @@ export class OrderService{
   if(this.#api.extension?.inIncognitoContext||!await this.#bounded(ctx,()=>this.#api.permissions.contains(permissions([this.#store]))))fail('STORE_PERMISSION_REQUIRED');
  }
 
- async #ready(ctx,id,url,{wait=true}={}){
+ async #ready(ctx,id,url,{wait=true,redirect=false}={}){
   for(;;){
    const tab=await this.#bounded(ctx,()=>this.#api.tabs.get(id));
    if(tab?.id!==id||tab.incognito!==false||ctx.owner&&tab.active)fail('ORDER_PAGE_UNAVAILABLE');
    if(tab.status==='complete'&&!tab.pendingUrl){
-    if(tab.url!==url&&!(this.#store==='yandex_market'&&this.#settings.product.test(url)&&
-       tab.url?.startsWith(url+'?do-waremd5=')&&/^\?do-waremd5=[\w-]{22}$/.test(tab.url.slice(url.length))))fail('ORDER_PAGE_UNAVAILABLE');
+    if(tab.url!==url&&!(redirect&&productRedirect(this.#store,url,tab.url)))fail('ORDER_PAGE_UNAVAILABLE');
     return tab;
    }
    if(!wait)fail('ORDER_PAGE_UNAVAILABLE');
@@ -306,7 +342,9 @@ export class OrderService{
   const stage=this.#stage(ctx,PAGE_MS);
   await this.#ready(stage,owner.id,owner.url);
   await this.#bounded(stage,()=>{owner.url=url;return this.#api.tabs.update(owner.id,{url});});
-  await this.#ready(stage,owner.id,url);
+  const tab=await this.#ready(stage,owner.id,url,{redirect:true});
+  owner.url=tab.url;
+  return tab.url;
  }
 
  async #script(ctx,target,command,onDispatch){
@@ -360,8 +398,9 @@ export class OrderService{
   }
   for(;;){
    const observed=await this.#inspect(stage,id),{lines,account}=observed.snapshot;
-   if(observed.documentId===staleDocument){await this.#wait(stage);continue;}
    if(account!==prior.snapshot.account)fail('ORDER_ACCOUNT_CHANGED');
+   if(!sameExternal(observed.snapshot,prior.snapshot))fail('ORDER_CART_CHANGED');
+   if(observed.documentId===staleDocument){await this.#wait(stage);continue;}
    let changed=false;
    for(const item of previousLines){
     const line=lines.find(line=>line.sku===item.sku);
@@ -374,7 +413,7 @@ export class OrderService{
    }else if(lines.length!==previousLines.length){
     if(lines.length!==previousLines.length+1)fail('ORDER_CART_CHANGED');
     const added=lines.find(line=>!previousLines.some(item=>item.sku===line.sku));
-    if(!added||!matchesAdded(added,sku,proof,market))fail('ORDER_CART_CHANGED');
+    if(!added||!matchesAdded(added,sku,proof,this.#store))fail('ORDER_CART_CHANGED');
     return {...observed,sku:added.sku};
    }
    if(!retried){
@@ -412,19 +451,30 @@ export class OrderService{
    let guarded=false,dirty=false,unconfirmed=false;
    const claim=async notAfter=>{guard=await this.#transition(guard,'preparing',notAfter);};
    const dispatch=(possible=true)=>{unconfirmed=possible;};
-   active.phase='preparing';active.limit_minor=guard.limit_minor;
+   active.phase='preparing';active.limit_minor=guard.limit_minor;active.baseline=guard.baseline;
    try{
     await this.#permitted(ctx);await this.#newTab(this.#stage(ctx,PAGE_MS),owner);
     let observed=await this.#inspect(this.#stage(ctx,PAGE_MS),owner.id);
     const account=observed.snapshot.account;
     if(await accountKey(this.#store,account)!==guard.account)fail('ORDER_ACCOUNT_CHANGED');
-    if(!observed.snapshot.empty)fail('ORDER_CART_NOT_EMPTY');
+    const initial=observed.snapshot;
+    if(guard.baseline){
+     if(await baselineKey(initial)!==guard.baseline)fail('ORDER_CART_CHANGED');
+     if(!initial.empty)checkout(initial,guard.limit_minor);
+    }else if(!initial.empty||initial.external!==undefined)fail('ORDER_CART_NOT_EMPTY');
+    const counts=new Map();
+    let previousQuantity=0;
+    for(const {sku,quantity} of initial.lines){counts.set(sku,quantity);previousQuantity+=quantity;}
+    let finalQuantity=previousQuantity;
+    if(counts.size+requested.size>MAX_LINES)fail('ORDER_CART_CHANGED');
+    for(const {sku,quantity} of requested.values()){
+     if(counts.has(sku)||(finalQuantity+=quantity)>MAX_QUANTITY)fail('ORDER_CART_CHANGED');
+    }
     const nonce=crypto.randomUUID(),id=await addressDigest(nonce);
     this.#check(ctx);
     await this.#saveSession({id,nonce,review:null});
     guard={...guard,pending:{id,phase:'preparing',review:null,notAfter:0}};
     await this.#save(guard);guarded=true;
-    const counts=new Map();let previousQuantity=0;
     for(const {url,sku:slug,quantity} of requested.values()){
      let sku=slug;
      if(counts.has(lavka?sku.toLowerCase():sku))fail('ORDER_CART_CHANGED');
@@ -432,14 +482,19 @@ export class OrderService{
       const prior=observed;
       let proof,budget;
       if(market){
+       // Recheck the budget and all existing offers in the same cart document before each write.
+       const {snapshot}=await this.#inspect(this.#stage(ctx,PAGE_MS),owner.id,prior.documentId);
+       if(snapshot.account!==account)fail('ORDER_ACCOUNT_CHANGED');
+       if(canonical(snapshot)!==canonical(prior.snapshot))fail('ORDER_CART_CHANGED');
        if(!prior.snapshot.empty&&!prior.snapshot.quote)fail('ORDER_QUOTE_UNAVAILABLE');
        const remaining_minor=guard.limit_minor-(prior.snapshot.quote?.total_minor??0);
        if(remaining_minor<=0||n>0&&prior.snapshot.lines.find(line=>line.sku===sku).unit_minor>remaining_minor)fail('ORDER_LIMIT_EXCEEDED');
        budget={remaining_minor};
       }
       if(n===0){
-       await this.#navigate(ctx,owner,url);
-       proof=await this.#click(ctx,owner.id,url,null,{op:'add',account,sku,quantity:1,url,previousQuantity,...budget},claim,dispatch);
+       const settled=await this.#navigate(ctx,owner,url);
+       proof=await this.#click(ctx,owner.id,settled,null,{op:'add',account,sku,quantity:1,
+        url:this.#store==='ozon'?settled.split('?')[0]:url,previousQuantity,...budget,...externalFields(prior.snapshot)},claim,dispatch);
        if(lavka&&(!text(proof.title,400)||!amount(proof.unit_minor)||!text(proof.amount,160))||
         market&&(!text(proof.title,400)||!positive(proof.unit_minor)||!variantText(proof.variant)))fail('ORDER_PAGE_UNAVAILABLE');
        if(market&&proof.unit_minor>budget.remaining_minor)fail('ORDER_LIMIT_EXCEEDED');
@@ -463,13 +518,14 @@ export class OrderService{
      await this.#wait(quoteStage);
      observed=await this.#inspect(quoteStage,owner.id);
      if(observed.snapshot.account!==account)fail('ORDER_ACCOUNT_CHANGED');
-     if(!hasCounts(observed.snapshot,counts)||
+     if(!sameExternal(observed.snapshot,initial)||!hasCounts(observed.snapshot,counts)||
       (lavka||market)&&!observed.snapshot.lines.every((line,i)=>sameOfferLine(line,verified[i])))fail('ORDER_CART_CHANGED');
     }
     checkout(observed.snapshot,guard.limit_minor);
     const created=this.#clock();
     const record={id,nonce,review:{tabId:owner.id,documentId:observed.documentId,created,expires:created+TTL,
-     account:guard.account,limit_minor:guard.limit_minor,snapshot:observed.snapshot}};
+     account:guard.account,limit_minor:guard.limit_minor,snapshot:observed.snapshot,
+     ...(guard.baseline?{baseline:guard.baseline,existing:initial.lines.map(line=>line.sku)}:{})}};
     const review=await reviewKey(record);
     this.#check(ctx);
     await this.#saveSession(record);
@@ -495,16 +551,21 @@ export class OrderService{
   });
  }
 
- async #enable(active,guard,limit){
+ async #enable(active,guard,limit,allowExisting){
   if(guard.pending)fail(guard.pending.phase==='unknown'?'ORDER_OUTCOME_UNKNOWN':'ORDER_PENDING');
   const owner={},ctx={active,owner,deadline:this.#clock()+PAGE_MS};
   try{
    await this.#permitted(ctx);await this.#newTab(ctx,owner);
    const {snapshot}=await this.#inspect(ctx,owner.id);
    const account=await accountKey(this.#store,snapshot.account);
+   let baseline;
+   if(allowExisting){
+    if(!snapshot.empty)checkout(snapshot,limit);
+    baseline=await baselineKey(snapshot);
+   }
    this.#check(ctx);
-   await this.#consent(limit,account);
-   return this.#state({limit_minor:limit},'idle');
+   await this.#consent(limit,account,baseline);
+   return this.#state({limit_minor:limit,baseline},'idle');
   }finally{
    owner.finished=true;
    try{await this.#close(owner);}finally{owner.detach?.();}
@@ -523,7 +584,7 @@ export class OrderService{
    return this.#exclusive(async()=>{
     const guard=await this.#stored();
     const keep=['preparing','submitting','unknown'].includes(guard.pending?.phase);
-    const next={...guard,limit_minor:0,account:null,pending:keep?guard.pending:null};
+    const next={...guard,limit_minor:0,account:null,baseline:undefined,pending:keep?guard.pending:null};
     await this.#consent(0);
     if(!next.pending){await this.#saveSession(null);await this.#save(next);}
     return (await this.#current(next)).view;
@@ -543,6 +604,7 @@ export class OrderService{
   let freshDocument;
   for(;;){
    const after=await this.#inspect(ctx,review.tabId);
+   if(!sameExternal(after.snapshot,review.snapshot))fail('ORDER_CART_CHANGED');
    if(!freshDocument&&after.documentId!==before.documentId)freshDocument=after.documentId;
    if(freshDocument){
     if(after.documentId!==freshDocument||after.snapshot.account!==review.snapshot.account||
@@ -602,6 +664,7 @@ export class OrderService{
  async control(action,data={}){
   const storeAction=this.#store==='vkusvill'?'order-submit':'order-handoff';
   if(data.store!==undefined&&data.store!==this.#store||
+   Object.hasOwn(data,'allow_existing')&&(action!=='order-limit'||!this.#settings.product||typeof data.allow_existing!=='boolean')||
    !(action===storeAction||['order-view','order-limit','order-cancel','order-resolve'].includes(action)))fail('ORDER_INVALID_ACTION');
   if(action==='order-limit'){
    if(!amount(data.limit_minor)||data.limit_minor>CAP)fail('INVALID_ORDER_LIMIT');
@@ -609,13 +672,13 @@ export class OrderService{
   }
   if(action==='order-view'){
    const active=this.#settings.operations.get(this.#local);
-   if(active?.phase)return {state:active.phase,limit_minor:active.limit_minor};
+   if(active?.phase)return this.#state(active,active.phase);
   }
   return this.#exclusive(async active=>{
    const current=await this.#current(await this.#stored());
    const {guard,view,review}=current;
    if(action==='order-view')return view;
-   if(action==='order-limit')return this.#enable(active,guard,data.limit_minor);
+   if(action==='order-limit')return this.#enable(active,guard,data.limit_minor,data.allow_existing===true);
    if(!token(data.nonce)||data.nonce!==view.nonce)fail('ORDER_INVALID_NONCE');
    if(action===storeAction){
     if(view.state==='unknown')fail('ORDER_OUTCOME_UNKNOWN');

@@ -24,7 +24,7 @@ async function withUI({view=idle(),lavka=idle(),wildberries=idle(),yandex_market
  const elements=new Map(),permissionsRequested=[],messages=[],listeners=new Map(),inputs=[];
  const get=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
  get('order-store').value='vkusvill';
- const views={vkusvill:view,lavka,wildberries,yandex_market};
+ const views={vkusvill:view,lavka,wildberries,yandex_market,ozon:idle(),aliexpress:idle()};
  const saved={saved:true,enabled:true,can_forget:true,storage:'browser',stores:['ozon']};
  let connection={active,code:active?'CONNECTED':'STOPPED',stores:['ozon'],remembered:saved};
  let tick,orderHandler,viewHandler;
@@ -184,7 +184,27 @@ test('Lavka renders its cart calculation and hands off only on a fresh trusted c
  assert.deepEqual(f.permissionsRequested,[]);
 }));
 
-for(const store of ['wildberries','yandex_market']){
+test('existing cart permission needs a trusted choice per store and per grant',()=>withUI({},async f=>{
+ const box=f.get('order-existing'),enable=f.get('order-enable');
+ const grant=async()=>{enter(f.get('order-cap'),'200');await enable.onclick(trusted);};
+ await f.selectStore('ozon');
+ box.checked=true;box.onchange(synthetic);await grant();
+ assert.deepEqual(requests(f,'order-limit').at(-1),control('order-limit',{store:'ozon',limit_minor:20000}));
+ box.checked=true;box.onchange(trusted);await f.selectStore('aliexpress');
+ assert.equal(box.checked,false);
+ await grant();
+ assert.deepEqual(requests(f,'order-limit').at(-1),control('order-limit',{store:'aliexpress',limit_minor:20000}));
+ box.checked=true;box.onchange(trusted);await grant();
+ assert.deepEqual(requests(f,'order-limit').at(-1),control('order-limit',{store:'aliexpress',limit_minor:20000,allow_existing:true}));
+ assert.equal(box.checked,false);
+ const v=cartReview('signed-cart');v.allow_existing=true;v.lines[0].existing=true;
+ f.setView(v,'aliexpress');await f.poll();
+ assert.match(f.get('order-lines').text,/Уже в корзине: Футболка/);
+ assert.equal(box.disabled,true);
+ await f.selectStore('lavka');assert.equal(f.get('order-existing-options').hidden,true);
+}));
+
+for(const store of ['wildberries','yandex_market','ozon','aliexpress']){
  test(`${store} sets a cart-only limit and opens only the fresh reviewed cart on a trusted click`,()=>withUI({},async f=>{
   await f.selectStore(store);
   assert.deepEqual(requests(f,'order-view').at(-1),control('order-view',{store}));

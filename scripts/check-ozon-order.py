@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Offline Chromium fixtures for the serializable Ozon cart page function."""
+import html
+import json
+import unittest
+
+from browser_test_support import ChromiumTestCase, extension_root
+
+ORIGIN = 'https://www.ozon.ru'
+CART = f'{ORIGIN}/cart/'
+PRODUCT = f'{ORIGIN}/product/eraser-123/'
+REFUSED = {'clicked': False, 'error': 'ORDER_PAGE_UNAVAILABLE'}
+LIMIT = {'clicked': False, 'error': 'ORDER_LIMIT_EXCEEDED'}
+SOURCE = (extension_root() / 'ozon-order-page.mjs').read_text(encoding='utf-8')
+EVALUATE = '(args)=>{' + SOURCE.replace('export async function', 'async function', 1) + '''
+return ozonOrderPage({store:'ozon',notAfter:Date.now()+4000, remaining_minor:20000,...args});
+}'''
+PLUS = ('M8 1.333c.69 0 1.25.56 1.25 1.25V6.75h4.166a1.25 1.25 0 0 1 0 2.5H9.25v4.166a1.25 1.25 '
+        '0 0 1-2.5 0V9.25H2.583a1.25 1.25 0 0 1 0-2.5H6.75V2.583c0-.69.56-1.25 1.25-1.25')
+
+
+def state(widget, value, index=1):
+    raw = html.escape(json.dumps(value, ensure_ascii=False), quote=True)
+    return f'<div id="state-{widget}-1-default-{index}" data-state="{raw}"></div>'
+
+
+def header(count):
+    badge = f' {count}' if count else ''
+    profile = {'iconHeader': {'subtitle': {'text': 'Тестовый профиль'}, 'action': {'link': '/my/main'}}}
+    return state('profileLogo', profile) + f'''
+    <header data-widget="header">
+      <div data-widget="profileLogo"><a href="/my/main"><span>Тестовый профиль</span></a></div>
+      <div data-widget="orderInfo"><a href="/my/orders">Заказы</a></div>
+      <div data-widget="addressBookBarWeb">Учебный пункт выдачи</div>
+      <a data-widget="headerIcon" href="/cart">Корзина{badge}</a>
+    </header>'''
+
+
+def cart(items=(('123', 1),), booking=False):
+    count = sum(quantity for _, quantity in items)
+    if not items:
+        return header(0) + '<div data-widget="empty">Корзина пока пуста</div>'
+    records, rows = [], []
+    for sku, quantity in items:
+        title = 'Ластик ' + sku
+        amount = f'{81 * quantity} ₽'
+        link = f'/product/{sku}?is_apparel_size_selected=true'
+        image = f'https://ir.ozone.ru/s3/multimedia-demo/{sku}.jpg'
+        action = {'behavior': 'BEHAVIOR_TYPE_REDIRECT', 'link': link}
+        post = {'name': 'changeItemQuantity', 'params': json.dumps({'item': sku, 'quantity': '{qty}'})}
+        records.append({
+            'product': {'id': sku, 'common': {'action': action},
+                        'image': {'common': {'action': action}, 'image': {'url': image}},
+                        'titleColumn': [{'text': {'text': title}}],
+                        'priceColumn': [{'prices': {'elements': [{'price': [{'text': amount}]}]}}]},
+            'checkbox': {'isChecked': True},
+            'controls': {'quantity': {'current': quantity, 'minimum': 1, 'maximum': 20, 'multiplicity': 1,
+                                      'isCountPickerStyle': True, 'common': {'action': {
+                                          'id': 'changeQuantity', 'behavior': 'BEHAVIOR_TYPE_REFRESH',
+                                          'link': '/cart?tab=active', 'params': {'postBody': json.dumps(post)},
+                                      }}}},
+        })
+        rows.append(f'''<div class="checkout_w0">
+          <div class="checkout_w7"><img src="{image.replace(f'/{sku}.jpg', f'/wc80/{sku}.jpg')}"></div>
+          <input type="checkbox" checked><div class="checkout_s5">{title}</div>
+          <div class="checkout_s2"><span class="c36_0_2-a1">{amount}</span></div>
+          <div iscountpickerstyle><button data-mutation="minus-{sku}"><svg><path d="M1 2H4"/></svg></button>
+            <input type="text" value="{quantity}">
+            <button data-mutation="plus-{sku}"><svg><path d="{PLUS}"/></svg></button>
+          </div><button data-mutation="remove-{sku}">Удалить</button>
+        </div>''')
+    total_amount = f'{count * 81} ₽'
+    sub = f'Товары ({count})'
+    checkout = 'Перейти к бронированию' if booking else 'Перейти к оформлению'
+    group = 'Доступны для бронирования' if booking else 'Товары в корзине'
+    total = {'interactiveActions': {'buttonWeb': {'title': checkout}},
+             'summary': {'header': {'title': 'Ваша корзина'},
+                         'prices': [{'left': {'title': sub}, 'right': {'price': total_amount}}],
+                         'footer': {'title': 'Итого', 'price': total_amount}}}
+    return header(count) + state('total', total) + state('cartSplit', {
+        'header': {'title': {'text': group}}, 'cartItems': records,
+    }) + f'''
+      <div class="checkout_n6">{'Бронирование товаров' if booking else 'Корзина'}</div>
+      <div data-widget="controls"><label><input checked type="checkbox">Выбрать все</label>
+        <button data-mutation="remove-selected">Удалить выбранные</button></div>
+      <div data-widget="cartSplit"><div class="checkout_w3">{''.join(rows)}</div></div>
+      <div data-widget="total"><button data-mutation="checkout">{checkout}</button>
+        <span class="checkout_a2g">{sub}</span><span class="checkout_g2a">{total_amount}</span>
+        <span class="checkout_a8g">{total_amount}</span>
+      </div>'''
+
+
+def product(count=1):
+    offer = {'firstButton': {'sku': '123', 'isInCart': False, 'inCartQuantity': 0, 'minAddToCartQuantity': 1,
+                            'freeRest': 3, 'toCart': {'backgroundColor': 'bgActionPrimary',
+                                                    'title': {'text': 'В корзину'}, 'action': {
+                                                        'behavior': 'BEHAVIOR_TYPE_CUSTOM', 'id': 'addToCart',
+                                                        'params': {'sku': '123'},
+                                                    }}}}
+    return header(count) + state('webDetailSKU', {'copyText': '123'}) + state('webPrice', {
+        'isAvailable': True, 'price': '81\u2009₽', 'cardPrice': '78 ₽', 'originalPrice': '190 ₽',
+    }) + state('webAddToCart', offer) + state('webAddToCart', offer, 2) + f'''
+      <link rel="canonical" href="{PRODUCT}">
+      <div data-widget="webProductHeading"><h1>Ластик 123</h1></div>
+      <div data-widget="webDetailSKU">Артикул: 123</div>
+      <div data-widget="webPrice"><span>78 ₽</span><span class="pdp_bi3">81 ₽</span><s>190 ₽</s></div>
+      <div data-widget="webAddToCart"><button data-mutation="normal-add">
+        <span class="tsBodyControl500Medium">В корзину</span><span>Доставим завтра</span></button></div>
+      <div data-widget="webStickyProducts" hidden><div data-widget="webAddToCart">
+        <button data-mutation="sticky-add"><span class="tsBodyControl500Medium">В корзину</span></button></div></div>'''
+
+
+class OzonOrderPageTest(ChromiumTestCase):
+    def setUp(self):
+        self.context = self.fixture_context()
+        self.addCleanup(self.context.close)
+        self.page = self.context.new_page()
+
+    def load(self, address, content):
+        body = f'''<!doctype html><meta charset="utf-8"><style>
+        img, svg {{ width:16px;height:16px }} header {{ display:flex;gap:10px }}
+        .checkout_w0 input[type=text] {{ width:2em }}
+        </style>{content}<script>
+        window.mutations=[];
+        document.addEventListener('click', e=>{{const name=e.target.closest('[data-mutation]')?.dataset.mutation;
+          if(name)window.mutations.push(name);}});
+        </script>'''
+        self.context.route(address, lambda route: route.fulfill(content_type='text/html', body=body))
+        self.page.goto(address, wait_until='load')
+
+    def run_page(self, op='inspect', **options):
+        return self.page.evaluate(EVALUATE, {'op': op, **options})
+
+    def report_clicks(self):
+        return self.page.evaluate('window.mutations')
+
+    def assert_refused(self, op='inspect', **options):
+        self.assertEqual(self.run_page(op, **options), REFUSED)
+        self.assertEqual(self.report_clicks(), [])
+
+    def test_exact_snapshot_and_targeted_increment(self):
+        self.load(CART, cart((('123', 1), ('456', 2))))
+        snapshot = self.run_page()
+        self.assertEqual(snapshot['quote'], {'total_minor': 24300, 'products_minor': 24300})
+        self.assertEqual(snapshot['lines'], [
+            {'sku': '123', 'variant': '123', 'title': 'Ластик 123', 'quantity': 1,
+             'unit_minor': 8100, 'line_minor': 8100},
+            {'sku': '456', 'variant': '456', 'title': 'Ластик 456', 'quantity': 2,
+             'unit_minor': 8100, 'line_minor': 16200},
+        ])
+        args = {'sku': '456', 'account': snapshot['account'], 'fingerprint': snapshot['fingerprint']}
+        self.assertEqual(self.run_page('increment', **args, remaining_minor=8099), LIMIT)
+        self.assert_refused('increment', **{**args, 'fingerprint': '0' * 64})
+        self.assertEqual(self.run_page('increment', **args, remaining_minor=8100), {'clicked': True})
+        self.assertEqual(self.report_clicks(), ['plus-456'])
+
+    def test_ordinary_price_is_bound_to_discount_and_non_card_total(self):
+        self.load(CART, cart())
+        self.page.evaluate("""()=>{
+          const widget=name=>document.querySelector(`[id^="state-${name}-"]`);
+          const split=JSON.parse(widget('cartSplit').dataset.state);
+          const columns=split.cartItems[0].product.priceColumn;
+          columns[0].prices.elements[0].priceStyle={styleType:'SECOND_LVL'};
+          columns.unshift({prices:{elements:[{priceStyle:{styleType:'CARD_PRICE'},price:[{text:'78 ₽'},{icon:'card'}]}]}});
+          widget('cartSplit').dataset.state=JSON.stringify(split);
+          document.querySelector('.checkout_s2').insertAdjacentHTML('beforebegin',
+            '<div class="checkout_s2"><span class="c36_0_2-a1">78 ₽</span></div>');
+          const total=JSON.parse(widget('total').dataset.state);
+          total.summary.prices[0].right.price='190 ₽';
+          total.summary.prices.push({left:{title:'Скидка'}});
+          total.summary.footer.price='78 ₽';
+          total.summary.footerPrices=[{left:{title:{text:'Другие способы оплаты'}},right:{price:{text:'81 ₽'}}}];
+          widget('total').dataset.state=JSON.stringify(total);
+          document.querySelector('.checkout_g2a').textContent='190 ₽';
+          document.querySelector('.checkout_a8g').textContent='78 ₽';
+          document.querySelector('[data-widget=total]').insertAdjacentHTML('beforeend',
+            '<span class="checkout_a2g">Скидка</span><span class="checkout_g2a">- 109 ₽</span>'+
+            '<span class="tsBodyControl400Small">81 ₽</span><button>Информация</button>');
+        }""")
+        snapshot = self.run_page()
+        self.assertEqual(snapshot['quote']['total_minor'], 8100)
+        self.assertEqual(snapshot['lines'][0]['unit_minor'], 8100)
+        self.page.locator('.checkout_g2a').last.evaluate("n=>n.textContent='- 110 ₽'")
+        self.assert_refused()
+
+    def test_booking_cannot_be_mistaken_for_an_empty_or_regular_cart(self):
+        self.load(CART, cart(booking=True))
+        self.assert_refused()
+        self.load(CART, cart(()))
+        inspected = self.run_page()
+        self.assertTrue(inspected['empty'])
+        self.assertEqual(inspected['lines'], [])
+        self.assertIsNone(inspected['quote'])
+        self.page.locator('a[data-widget=headerIcon]').evaluate("n=>n.innerText='Корзина 1'")
+        self.assert_refused()
+
+    def test_cart_requires_matching_selection_identity_totals_and_bounds(self):
+        for change in (
+            """document.querySelector('.checkout_w0').insertAdjacentHTML('beforeend','<a href="/product/999/">Другое</a>')""",
+            "document.querySelector('.checkout_w0 input[type=checkbox]').checked=false",
+            "document.querySelector('.checkout_w0 input[type=checkbox]').indeterminate=true",
+            "document.querySelector('.checkout_w0 input[type=text]').value='2'",
+            "document.querySelector('.checkout_w7 img').src='https://ir.ozone.ru/other.jpg'",
+            "document.querySelector('.checkout_a8g').textContent='79 ₽'",
+            "document.querySelector('.checkout_a2g').textContent='Товары (0)'",
+        ):
+            with self.subTest(change=change):
+                self.load(CART, cart())
+                self.page.evaluate(change)
+                self.assert_refused()
+        self.load(CART, cart(tuple((str(100 + index), 1) for index in range(6))))
+        self.assert_refused()
+        self.load(CART, cart((('123', 6), ('456', 5))))
+        self.assert_refused()
+
+    def test_increment_cannot_click_unproven_or_covered_controls(self):
+        for change in (
+            "document.querySelector('[data-mutation=plus-123] path').setAttribute('d','M1 2H4')",
+            "document.querySelector('[data-mutation=plus-123]').disabled=true",
+            "document.querySelector('[data-mutation=plus-123]').setAttribute('form','elsewhere')",
+            "document.body.insertAdjacentHTML('beforeend','<div style=\"position:fixed;inset:0;z-index:999\"></div>')",
+        ):
+            with self.subTest(change=change):
+                self.load(CART, cart())
+                snapshot = self.run_page()
+                self.page.evaluate(change)
+                self.assert_refused('increment', sku='123', account=snapshot['account'],
+                                    fingerprint=snapshot['fingerprint'])
+
+    def test_canonical_pdp_add_uses_ordinary_price_and_exact_sku(self):
+        self.load(CART, cart())
+        account = self.run_page()['account']
+        self.load(PRODUCT + '?sh=01234567_-', product())
+        args = {'url': PRODUCT, 'sku': '123', 'account': account, 'quantity': 1, 'previousQuantity': 1}
+        self.assertEqual(self.run_page('add', **args, remaining_minor=8000), LIMIT)
+        self.assert_refused('add', **{**args, 'previousQuantity': 0})
+        self.assert_refused('add', **{**args, 'account': '0' * 64})
+        self.assert_refused('add', **args, notAfter=0)
+        self.assertEqual(self.run_page('add', **args, remaining_minor=8100), {
+            'clicked': True, 'variant': '123', 'title': 'Ластик 123', 'unit_minor': 8100,
+        })
+        self.assertEqual(self.report_clicks(), ['normal-add'])
+
+    def test_pdp_refuses_other_redirect_modes_variants_and_stale_offer(self):
+        self.load(CART, cart())
+        args = {'url': PRODUCT, 'sku': '123', 'account': self.run_page()['account'],
+                'quantity': 1, 'previousQuantity': 1}
+        for query in ('?miniapp=supermarket', '?sh=01234567_-&sh=abcdefghij'):
+            self.load(PRODUCT + query, product())
+            self.assert_refused('add', **args)
+        for content in (
+            product() + '<div data-widget="webAspects">Цвет</div>',
+            product().replace('Артикул: 123', 'Артикул: 345'),
+            product().replace('class="pdp_bi3">81', 'class="pdp_bi3">78'),
+            product().replace('Учебный пункт выдачи', 'Другой учебный пункт выдачи'),
+            product().replace('eraser-123/', 'another-123/'),
+        ):
+            self.load(PRODUCT, content)
+            self.assert_refused('add', **args)
+
+
+if __name__ == '__main__':
+    unittest.main()

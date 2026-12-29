@@ -43,7 +43,7 @@ bash scripts/check-browser.sh
 .\.venv\Scripts\python.exe scripts/check-browser.py
 ```
 
-`check-browser.py` запускает все пять проверок из каталога проекта. Обёртка
+`check-browser.py` запускает все браузерные проверки из каталога проекта, включая корзины Ozon и AliExpress. Обёртка
 `check-browser.sh` по умолчанию выбирает `.venv/bin/python`. Можно задать
 `LOCALCART_PYTHON`, абсолютный `LOCALCART_TEST_CHROMIUM` и абсолютный
 `LOCALCART_EXTENSION_ROOT` (по умолчанию расширение в checkout). Последний нужен,

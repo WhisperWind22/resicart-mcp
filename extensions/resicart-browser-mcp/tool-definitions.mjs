@@ -28,8 +28,8 @@ const tool=(name,description,properties,required=[])=>{
  inputSchema:{type:'object',properties,required,additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}};
 };
 export const tools=Object.freeze([
- {...tool('prepare_browser_order','WRITES to an empty signed-in cart after separate local opt-in for this store. Only on explicit request for these exact recent product URLs and integer quantities, at most 10 units. Never submits. Review in the extension. Lavka, Wildberries and Yandex Market checkout and payment are manual. Marketplace limits cover the cart before delivery, not the eventual checkout price. Wildberries requires a single variant. On failure inspect cart; do not retry.',{
-  store:{type:'string',enum:['vkusvill','lavka','wildberries','yandex_market']},
+ {...tool('prepare_browser_order','WRITES to a signed-in cart after separate local opt-in. Empty cart by default. Ozon, AliExpress RU, Wildberries and Yandex Market allow new SKUs alongside a locally approved unchanged cart. Never retry, edit existing rows or change selection. WB main shop only. Only on explicit request for these exact recent product URLs and integer quantities, at most 10 units. Never submits. Review in the extension. Checkout and payment are manual on marketplaces and Lavka. Marketplace limits cover the cart before delivery, not the eventual checkout price. Wildberries requires a single variant. On failure inspect cart; do not retry.',{
+  store:{type:'string',enum:['vkusvill','lavka','wildberries','yandex_market','ozon','aliexpress']},
   items:{type:'array',minItems:1,maxItems:5,items:{type:'object',additionalProperties:false,required:['url','quantity'],properties:{url:product,quantity:{type:'integer',minimum:1,maximum:10}}}}
  },['store','items']),annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}},
  tool('localcart_echo','Connectivity check; no shop access.',{text:string},['text']),

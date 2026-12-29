@@ -1,5 +1,5 @@
 const MAX_LIMIT_MINOR=1_000_000;
-const cartOnlyStores=new Set(['wildberries','yandex_market']);
+const cartOnlyStores=new Set(['wildberries','yandex_market','ozon','aliexpress']);
 const integers=new Intl.NumberFormat('ru-RU');
 const dates=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'medium'});
 const money=minor=>`${integers.format(BigInt(minor)/100n)},${String(minor%100).padStart(2,'0')} ₽`;
@@ -60,6 +60,9 @@ export function mountOrderUI(document,control){
  const details=get('details'),lines=get('lines'),quote=get('quote'),review=get('review');
  const amount=get('amount'),amountHelp=get('amount-help'),amountLabel=get('amount-label'),submit=get('submit'),handoff=get('handoff'),cancel=get('cancel');
  const unknown=get('unknown'),checked=get('checked'),resolve=get('resolve');
+ const existing=get('existing');
+ let existingApproved=false;
+ function resetExisting(){existing.checked=false;existingApproved=false;}
  let store=selector.value;
  let current=null,shown='',mutation=null,revision=0,polling=null,closed=false,typed=null,acknowledged=false;
  let readError=false,handedOff=false;
@@ -79,6 +82,9 @@ export function mountOrderUI(document,control){
   const lavka=isLavka(),cartOnly=isCartOnly();
   get('lavka-help').hidden=!lavka;
   get('cart-help').hidden=!cartOnly;
+  get('existing-options').hidden=!cartOnly;
+  get('wb-help').hidden=store!=='wildberries';
+  get('empty-rule').textContent=cartOnly?'По умолчанию нужна пустая корзина.':'Нужна пустая корзина.';
   get('vkusvill-help').hidden=!canSubmit();
   get('cap-label').textContent=cartOnly?'Лимит суммы корзины без доставки, ₽ (до 10 000 ₽)'
    :'Лимит итоговой суммы за один заказ, ₽ (до 10 000 ₽)';
@@ -97,7 +103,7 @@ export function mountOrderUI(document,control){
   if(!current?.quote){lines.replaceChildren();quote.replaceChildren();details.hidden=true;return;}
   const q=current.quote,lavka=isLavka(),cartOnly=isCartOnly();
   lines.replaceChildren(...current.lines.map(line=>{
-   const row=document.createElement('tr'),values=[line.title,line.sku];
+   const row=document.createElement('tr'),values=[line.existing?'Уже в корзине: '+line.title:line.title,line.sku];
    if(lavka)values.push(line.amount);
    values.push(line.quantity,money(line.unit_minor),money(line.line_minor));
    row.append(...values.map(value=>cell('td',value)));
@@ -129,12 +135,15 @@ export function mountOrderUI(document,control){
   const key=store+':'+status+':'+(current?.nonce??'')+':'+(current?.expires??'')+':'+(current?.limit_minor??'');
   if(key!==shown){shown=key;resetConfirmation();renderQuote();}
   const message=(statusMessage(status==='idle'&&handedOff?'handed_off':status)??'Состояние заказа пока не доступно.')+(current?current.limit_minor>0
-   ?` Лимит: ${money(current.limit_minor)}.`:' Подготовка заказов выключена.':'');
+   ?` Лимит: ${money(current.limit_minor)}.`:' Подготовка заказов выключена.':'')+
+   (isCartOnly()&&current?.limit_minor>0?(current.allow_existing?' Разрешено добавлять к проверенной корзине.':' Только пустая корзина.'):'');
   if(state.textContent!==message)state.textContent=message;
   const enabled=active()&&!mutation&&!!current;
   const allowLimit=enabled&&['idle','failed'].includes(status)&&!current.nonce;
   const n=minorAmount(cap.value);
   cap.disabled=!allowLimit;
+  existing.disabled=!isCartOnly()||!allowLimit;
+  if(existing.disabled)resetExisting();
   enable.disabled=!allowLimit||!(n>0&&n<=MAX_LIMIT_MINOR);
   const enableText=current?.limit_minor>0?'Установить новый лимит':'Разрешить подготовку заказа';
   if(enable.textContent!==enableText)enable.textContent=enableText;
@@ -195,9 +204,12 @@ export function mountOrderUI(document,control){
  }
  const trusted=(event,button)=>event?.isTrusted&&active()&&!mutation&&!button.disabled;
  cap.oninput=render;
+ existing.onchange=event=>{existingApproved=trusted(event,existing)&&existing.checked;};
  enable.onclick=event=>{
   const limit_minor=minorAmount(cap.value);
-  if(trusted(event,enable)&&limit_minor>0&&limit_minor<=MAX_LIMIT_MINOR)return act('order-limit',{limit_minor});
+  if(!trusted(event,enable)||!(limit_minor>0&&limit_minor<=MAX_LIMIT_MINOR))return;
+  const allow=isCartOnly()&&existingApproved&&existing.checked&&!existing.disabled;
+  return act('order-limit',allow?{limit_minor,allow_existing:true}:{limit_minor});
  };
  revoke.onclick=event=>{if(trusted(event,revoke))return act('order-limit',{limit_minor:0});};
  amount.oninput=event=>{typed=event?.isTrusted?minorAmount(amount.value):null;render();};
@@ -212,7 +224,7 @@ export function mountOrderUI(document,control){
  cancel.onclick=event=>{if(trusted(event,cancel))return act('order-cancel',{nonce:current.nonce});};
  checked.onchange=event=>{acknowledged=event?.isTrusted&&checked.checked;render();};
  resolve.onclick=event=>{if(trusted(event,resolve)&&acknowledged&&checked.checked)return act('order-resolve',{nonce:current.nonce});};
- function clear(){revision++;current=null;handedOff=false;cap.value='';resetConfirmation();setError('');readError=false;render();}
+ function clear(){revision++;current=null;handedOff=false;cap.value='';resetExisting();resetConfirmation();setError('');readError=false;render();}
  selector.onchange=()=>{
   const next=selector.value;
   if(next===store||(next!=='vkusvill'&&next!=='lavka'&&!cartOnlyStores.has(next)))return;

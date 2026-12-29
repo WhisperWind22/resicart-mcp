@@ -29,6 +29,22 @@ test('Lavka preparation accepts only current observed product links, never a che
  assert.equal((await call('prepare_browser_order',item)).result.structuredContent.error,'PRODUCT_REFERENCE_EXPIRED');
  assert.equal(count,1);
 });
+for(const [store,url] of [['ozon','https://www.ozon.ru/product/fixture-123/'],['aliexpress','https://aliexpress.ru/item/123456789.html']]){
+ test(`${store}: only a fresh product reference can reach preparation; chat cannot opt into existing carts`,async()=>{
+  const adapter=new BrowserAdapter({extension:{inIncognitoContext:false}},[store],{clock:()=>5});
+  const received=[];
+  adapter.orders=new Map([[store,{prepare:async lines=>{received.push(lines);return {state:'review_required',store};}}]]);
+  const m=new MCP(adapter),items=[{url,quantity:1}];
+  const call=(extra={})=>m.handle(rpc('tools/call',{name:'prepare_browser_order',arguments:{store,items,...extra}}));
+  assert.equal((await call()).result.structuredContent.error,'PRODUCT_REFERENCE_EXPIRED');
+  adapter.refs.set(store+'|'+url,10);
+  for(const extra of [{allow_existing:true},{limit_minor:1},{items:[{...items[0],allow_existing:true}]}])
+   assert.equal((await call(extra)).error.code,-32602);
+  assert.deepEqual(received,[]);
+  assert.deepEqual((await call()).result.structuredContent,{state:'review_required',store});
+  assert.deepEqual(received,[items]);
+ });
+}
 test('address and format selection are disclosed as actions, ordinary searches remain read-only',async()=>{
  const m=new MCP({status:async()=>({}),execute:async()=>({})});
  const r=await m.handle(rpc('initialize',{protocolVersion:'2025-11-25'}));

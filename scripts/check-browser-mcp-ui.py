@@ -52,6 +52,7 @@ async def main():
             product_path = '/goods/fixture-salt-125/'
             member = '<header><a class="HeaderSubMenuPersonalAuth__Link">Profile</a><span class="js-clipboard-copy-usermenu" data-copy-text="ABC1234"></span></header>'
             marketplace_mode = False
+            wb_other_seller = False
             disconnect_poll = None
             disconnected = asyncio.Event()
             # tabs.create can start navigation before Playwright attaches to the page.
@@ -197,16 +198,24 @@ async def main():
                     marketplace_events.append(url)
                     return await respond()
                 if url == market_origin+'/my/cart':
-                    body = '<div data-zone-name="CartEmpty" data-baobab-name="emptyCart">Корзина пуста</div>'
+                    body = '''<div data-auto="cartItem-2">
+                      <div data-zone-name="productSnippet" data-zone-data='{"price":150,"wareId":"initial-offer"}'>
+                      <a data-auto="galleryLink" href="/card/fixture-cup/1000000002?do-waremd5=initial-offer">Photo</a>
+                      <span data-auto="snippet-title">Fixture cup</span><input type="checkbox" aria-label="Отметить товар" checked>
+                      <span data-auto="snippet-price-current">150 ₽</span>
+                      <div data-zone-name="amountSelect"><input type="number" value="1"></div></div></div>'''
+                    qty, regular, discounted = 1, 150, 150
                     if market_origin+'/fixture-add' in marketplace_events:
-                        body = '''<div data-auto="cartItem-1">
+                        qty, regular, discounted = 2, 2350, 2250
+                        body += '''<div data-auto="cartItem-1">
                           <div data-zone-name="productSnippet" data-zone-data='{"price":2200,"wareId":"fixture_0123456789-xYZ"}'>
                           <a data-auto="galleryLink" href="/card/fixture-kettle/1000000001?do-waremd5=fixture_0123456789-xYZ">Photo</a>
                           <span data-auto="snippet-title">Fixture kettle</span><input type="checkbox" aria-label="Отметить товар" checked>
                           <span data-auto="snippet-price-current">2 100 ₽</span>
                           <div data-zone-name="amountSelect"><input type="number" value="1"></div></div></div>
-                          <span data-auto="summaryLine">1 товар 2 200 ₽</span>
-                          <span data-auto="total-price">2 100 ₽</span><span data-auto="total-price-without-card">2 200 ₽</span>
+                          '''
+                    body += f'''<span data-auto="summaryLine">{qty} {'товар' if qty==1 else 'товара'} {regular} ₽</span>
+                          <span data-auto="total-price">{discounted} ₽</span><span data-auto="total-price-without-card">{regular} ₽</span>
                           <button data-auto="checkoutButton" onclick="fetch('/buy')">К оформлению</button>'''
                     return await respond(market_header+'<main>'+body+'</main>',html=True)
                 if url == wb_origin+'/lk/basket':
@@ -214,15 +223,25 @@ async def main():
                     body = '<div class="emptyBasket"><div class="basket-page__basket-empty basket-empty"><h1>В корзине пока пусто</h1></div></div>'
                     if filled:
                         body = '''<div class="basketItemsInStockList--x"><article class="j-b-basket-item" data-basket-item-id="789">
-                          <a class="goodInfoTitle--x" href="/catalog/456/detail.aspx"><span class="goodInfoName--x">Fixture shirt</span></a>
+                          <a class="goodInfoTitle--x" href="/catalog/456/detail.aspx?size=789"><span class="goodInfoName--x">Fixture shirt</span></a>
                           <span class="mo-input-count"><input value="1"></span>
                           <span class="listItemPriceWallet--x">1200 ₽</span></article></div>
                           <div class="basketSummary--x"><button data-testid="basket-checkout-button"
                           onclick="fetch('/buy')">К оформлению 1 200 ₽</button></div>'''
-                    return await respond(wb_header.format(badge='<span class="navbar-pc__notify">1</span>' if filled else '')+
+                    if wb_other_seller:
+                        primary = '<div class="tabCounter--x">1</div>' if filled else ''
+                        body = f'''<div class="tabsMenu--fixture">
+                            <div data-testid="basket-tab-main" class="selected--fixture"><div class="tabHeader--x">
+                            <span class="tabTitle--x">Магазин</span>{primary}</div></div>
+                            <div data-testid="basket-tab-shop"><div class="tabHeader--x"><span class="tabTitle--x">Другой продавец</span>
+                            <div class="tabCounter--x">1</div></div></div></div>''' + body
+                    count = int(filled)+int(wb_other_seller)
+                    return await respond(wb_header.format(badge=f'<span class="navbar-pc__notify">{count}</span>' if count else '')+
                         '<main><div class="basket-page is-login">'+body+'</div></main>',html=True)
                 if url == wb_origin+'/catalog/456/detail.aspx':
-                    return await respond(wb_header.format(badge='')+'''<main><article class="product-page" data-testid="456">
+                    return await respond(wb_header.format(badge='<span class="navbar-pc__notify">1</span>')+'''<main><article class="product-page" data-testid="456">
+                        <a data-testid="product-header-reviews" href="/catalog/456/feedbacks?size=789">Отзывы</a>
+                        <a data-testid="product-header-questions" href="/catalog/456/questions?size=789">Вопросы</a>
                         <span data-testid="cardId">456</span><div class="productHeaderWrap--x"><h2>Fixture shirt</h2></div>
                         <div class="sizesAndColors--x" style="height:8px"></div><span data-testid="product-price-wallet">1 200 ₽</span>
                         <button type="button" data-testid="add-to-basket-button" aria-label="Добавить в корзину"
@@ -488,13 +507,16 @@ async def main():
                 '<div class="tabsMenu--x"><span class="tabTitle--x">Магазин</span><span class="tabTitle--x">Продавец 1</span></div>')""")
             assert (await inspect_wb())['error']=='ORDER_PAGE_UNAVAILABLE'
             await wb_probe.close()
+            wb_other_seller = True
             for shop, item, cart_url, subtotal in [
-                ('yandex_market', market_item, 'https://market.yandex.ru/my/cart', '2 200,00'),
+                ('yandex_market', market_item, 'https://market.yandex.ru/my/cart', '2 350,00'),
                 ('wildberries', replies[5]['resp_json']['result']['structuredContent']['items'][0],
                  'https://www.wildberries.ru/lk/basket', '1 200,00'),
             ]:
                 await page.bring_to_front()
                 await page.select_option('#order-store', shop)
+                await expect(page.locator('#order-existing')).not_to_be_checked()
+                await page.check('#order-existing')
                 await page.fill('#order-cap', '2500')
                 await page.click('#order-enable',timeout=5000)
                 await expect(page.locator('#order-revoke')).to_be_enabled(timeout=9000)
@@ -504,7 +526,11 @@ async def main():
                 await wait_replies(seq)
                 assert replies[-1]['resp_json']['result']['structuredContent']=={'state':'review_required','store':shop}, replies[-1]
                 await expect(page.locator('#order-details')).to_contain_text(item['name'],timeout=6000)
-                await expect(page.locator('#order-details')).to_contain_text(subtotal)
+                await expect(page.locator('#order-quote')).to_contain_text(subtotal)
+                if shop=='yandex_market':
+                    await expect(page.locator('#order-lines')).to_contain_text('Уже в корзине: Fixture cup')
+                else:
+                    await expect(page.locator('#order-lines')).not_to_contain_text('Другой продавец')
                 await expect(page.locator('#order-submit')).to_be_hidden()
                 await expect(page.locator('#order-amount')).to_be_hidden()
                 await expect(page.locator('#order-handoff')).to_have_text('Открыть корзину')
@@ -515,7 +541,9 @@ async def main():
                 await target.wait_for_function('document.visibilityState==="visible"',timeout=10000)
                 assert target.url==cart_url
                 if shop=='wildberries':
-                    await target.locator('.j-b-basket-item a').evaluate("a=>a.href+='?size=234'")
+                    await target.reload()
+                    assert (await inspect_wb())['external_count']==1
+                    await target.locator('.j-b-basket-item a').evaluate("a=>a.search='?size=234'")
                     assert (await inspect_wb())['error']=='ORDER_PAGE_UNAVAILABLE'
             assert marketplace_events==['https://market.yandex.ru/fixture-add','https://www.wildberries.ru/fixture-add']
             await page.bring_to_front()

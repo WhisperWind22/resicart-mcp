@@ -10,6 +10,8 @@ SCRIPTS = Path(__file__).resolve().parent
 HARNESSES = (
     'check-browser-mcp-dom.py',
     'check-browser-mcp-ui.py',
+    'check-ozon-order.py',
+    'check-aliexpress-order.py',
     'check-browser-parity-dom.py',
     'check-browser-parity-ui.py',
     'check-browser-product-accuracy-dom.py',
@@ -27,7 +29,7 @@ def main() -> int:
             return 1
         if result.returncode:
             return result.returncode if result.returncode > 0 else 128 - result.returncode
-    print('All five offline browser harnesses passed; no live shop or permission-dialog check.')
+    print(f'All {len(HARNESSES)} offline browser harnesses passed; no live shop or permission-dialog check.')
     return 0
 
 
