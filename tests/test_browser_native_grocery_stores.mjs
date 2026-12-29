@@ -174,10 +174,10 @@ test('only guest grocery stores keep validated public offer snapshots', async ()
     const result = await adapter.execute('search_browser_products', {store, query: 'молоко'});
     assert.equal(result.items[0].url, url);
   }
-  assert.deepEqual(adapter.groceryOffers, new Map(['magnit', 'lenta', 'auchan', 'metro'].map(store => [
+  assert.deepEqual(adapter.groceryOffers, new Map(['vkusvill', 'magnit', 'lenta', 'auchan', 'metro'].map(store => [
     `${store}|${examples[store].products[0]}`,
     {
-      name: 'Молоко 1 л',
+      name: 'Молоко 1 л', pack: {unit: 'ml', amount: 1000},
       price_text: '89 ₽',
       prices: [{amount: 89, currency: 'RUB', kind: 'unknown', condition_text: null, unit: null, source: 'visible_dom'}],
     },

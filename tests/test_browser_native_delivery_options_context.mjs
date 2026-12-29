@@ -99,5 +99,8 @@ test('Fresh verifies stock only with the same addressed native courier quote and
   assert.equal(item.stock_verified,positive,quote);
   assert.equal(item.delivery.stock_verified,positive,quote);
   assert.equal(item.delivery.quote_address_status,quote==='other_corpus'?'mismatch':['match','generic_option'].includes(quote)?'match':'unverified',quote);
+  const comparison=await a.execute('compare_browser_products',{store,urls:[url],expected_address:address});
+  assert.equal(comparison.items[0].delivery.quote_address_status,item.delivery.quote_address_status,quote);
+  assert.equal(comparison.items[0].stock_verified,positive,quote);
  }
 });

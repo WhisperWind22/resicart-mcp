@@ -1,7 +1,7 @@
 /** Bound public observations, not proof of checkout, address or variant availability. */
-import {plain,text,fail,productURL,productIdentity} from './schema.mjs';
+import {plain,text,fail,productURL,productIdentity,guestGroceryStores} from './schema.mjs';
 import {publicImageURL} from './product-image.mjs';
-import {normalizeObservedPrices} from './price-observations.mjs';
+import {normalizeObservedPrices,ordinaryVisiblePriceMinor} from './price-observations.mjs';
 const str=(v,n)=>text(v,n)?v:null;
 export const productName=v=>text(v,300)&&!/^\s*[0-5](?:[.,]\d{1,2})?(?:\s*\/\s*5)?\s*$/.test(v);
 export function imageList(store,values,max=['ozon','wildberries','lamoda'].includes(store)?30:8){
@@ -32,14 +32,67 @@ function deliveryFields(store,row){
  return {...unknown,status:'observed',scope:'current_product_page',product_sku:value.product_sku,to_text:value.to_text??null,ships_from_text:value.ships_from_text??null,address_note_text:value.address_note_text??null,summary_text:value.summary_text??null,stock_note_text:value.stock_note_text??null,options,
   ...(caption(value.minimum_order_text)?{minimum_order_text:value.minimum_order_text}:{})};
 }
-function variantFields(row){
+const packNumber=String.raw`(?:(?:\d{1,3}(?:\s\d{3})+|\d+)(?:[.,]\d+)?|\.\d+)`;
+const packCountUnit=String.raw`(?:штук[аи]?|шт|упаков(?:ка|ки|ок)|уп|бутыл(?:ка|ки|ок)|бут|бан(?:ка|ки|ок)|пакет(?:а|ов|ик(?:а|ов)?)?|саше)\.?`;
+const multiply='[×xх*]';
+const packPattern=new RegExp(
+ String.raw`(?<![\p{L}\p{N}]|\d[.,])(?:(?<before>\d+)\s*(?:${packCountUnit}\s*)?(?:${multiply}\s*|по\s+))?`+
+ String.raw`(?<amount>${packNumber})\s*(?:(?<kg>кг|килогр\.?|килограмм(?:а|ов)?|kg)|(?<g>гр?\.?|грамм(?:а|ов)?|gr?)|`+
+ String.raw`(?<ml>мл|миллилитр(?:а|ов)?|ml)|(?<l>л|литр(?:а|ов)?|l))`+
+ String.raw`(?:\.?\s*${multiply}\s*(?<after>\d+)(?:\s*${packCountUnit})?)?(?![\p{L}\p{N}]|[.,]\d)`,'giu');
+const separateCount=new RegExp(String.raw`\d+\s*${packCountUnit}(?![\p{L}\p{N}])`,'iu');
+const uncertainPack=/(?<!\p{L})(?:весов[а-яё]+|на\s+развес|в\s+ассортименте|переменный\s+вес|вес\s+может\s+отличаться)(?!\p{L})/iu;
+const uncertainBefore=/(?:(?<!\p{L})(?:от|до|около|примерно|приблизительно|ориентировочно|более|менее|порядка|минимум|максимум|по)|\d[\d.,\s]*(?:[-‐‑‒–—−/\\+,’']|или|и|до|:)|[~≈∼<>≤≥±×*+/\\]|\d\s*[xх]|\d)\s*[(\[]?\s*$|(?:^|[\s([])[-−]$/iu;
+const uncertainAfter=/^\s*\.?\s*\)?\s*[(\[]?\s*(?:[/\\+~≈∼<>≤≥±×*]|[xх](?!\p{L})|[-‐‑‒–—−:]\s*\d|(?:до|или|и)\s+\d|,\s*\d+(?:[.,]\d+)?\s*$)/iu;
+function titlePack(name){
+ if(!text(name,300)||uncertainPack.test(name))return null;
+ let pack=null,end=0,multiple=false;
+ for(const match of name.matchAll(packPattern)){
+  const {amount,before,after,g,kg,l}=match.groups;
+  if(before&&after)return null;
+  const gap=name.slice(end,match.index);
+  if(pack?(multiple||before||after||!/^\s*,\s*$/u.test(gap)):(uncertainBefore.test(gap)||separateCount.test(gap)))return null;
+  const scale=kg||l?3:0;
+  const [whole,fraction='']=amount.replace(/\s/gu,'').split(/[.,]/u);
+  const decimal=fraction.replace(/0+$/u,''),count=Number(before??after??1);
+  if(!Number.isSafeInteger(count)||count<=0)return null;
+  let total;
+  if(decimal.length<=scale)total=Number(whole+decimal.padEnd(scale,'0'))*count;
+  else{
+   // Individual pieces can use sub-gram/ml values, but the whole pack must be integral.
+   const divisor=10n**BigInt(decimal.length-scale);
+   const numerator=BigInt(whole+decimal)*BigInt(count);
+   if(numerator%divisor!==0n)return null;
+   total=Number(numerator/divisor);
+  }
+  const unit=g||kg?'g':'ml';
+  if(!Number.isSafeInteger(total)||total<=0)return null;
+  if(pack&&(pack.unit!==unit||pack.amount!==total))return null;
+  pack??={unit,amount:total};
+  multiple=!!(before||after);
+  end=match.index+match[0].length;
+ }
+ const tail=name.slice(end);
+ return pack&&!uncertainAfter.test(tail)&&!separateCount.test(tail)?pack:null;
+}
+
+// Calculate in integer minor units; Number arithmetic can lose exact half ties.
+export function pricePerBaseMinor(unit_minor,pack){
+ if(!Number.isSafeInteger(unit_minor)||unit_minor<0||
+  !['g','ml'].includes(pack?.unit)||!Number.isSafeInteger(pack.amount)||pack.amount<=0)return null;
+ const amount=BigInt(pack.amount);
+ const minor=Number((BigInt(unit_minor)*1000n+amount/2n)/amount);
+ return Number.isSafeInteger(minor)?minor:null;
+}
+
+function variantFields(row,image_urls){
  const v=row.selected_variant;
  if(!plain(v)||!text(v.id,80)||!/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(v.id)||
     !['visible_dom','ozon_web_aspects'].includes(v.source)||!text(v.label,170)||
     ![v.size,v.color].every(s=>s===null||text(s,80))||!(v.size||v.color))return {};
  return {selected_variant:{id:v.id,label:v.label,size:v.size,color:v.color,source:v.source},
   price_variant_id:row.price_source==='visible_dom'&&text(row.price_text,180)&&row.price_variant_id===v.id?v.id:null,
-  image_variant_id:Array.isArray(row.image_urls)&&row.image_urls.length&&row.image_variant_id===v.id?v.id:null};
+  image_variant_id:image_urls.length&&row.image_variant_id===v.id?v.id:null};
 }
 export function productFields(store,row){
  const source=['visible_dom','json_ld'].includes(row.price_source)?row.price_source:null;
@@ -47,9 +100,16 @@ export function productFields(store,row){
  const characteristics=Array.isArray(row.characteristics)?row.characteristics.slice(0,40).filter(x=>plain(x)&&text(x.name,100)&&text(x.value,400)).map(x=>({name:x.name,value:x.value})):[];
  const rating=plain(row.rating)&&typeof row.rating.value==='number'&&Number.isFinite(row.rating.value)&&row.rating.value>=0&&row.rating.value<=5?
   {value:row.rating.value,count:Number.isSafeInteger(row.rating.count)&&row.rating.count>=0&&row.rating.count<=1e9?row.rating.count:null,scope:'unknown',source:row.rating.source==='json_ld'?'json_ld':'page_observation'}:null;
- return {sku:productIdentity(store,row.url),brand:str(row.brand,100),price_source:source,price_candidates,...variantFields(row),
+ const image_urls=imageList(store,row.image_urls);
+ // A product title has no explicit selected-variant binding, even if its price
+ // or gallery is independently bound. Never use it to normalize a variant price.
+ const pack=guestGroceryStores.includes(store)&&row.selected_variant==null&&row.price_variant_id==null&&row.image_variant_id==null?titlePack(row.name):null;
+ const unit_minor=pack&&source==='visible_dom'&&text(row.price_text,180)?ordinaryVisiblePriceMinor(row.price_text,price_candidates):null;
+ const price_per_base_minor=unit_minor===null?null:pricePerBaseMinor(unit_minor,pack);
+ return {sku:productIdentity(store,row.url),brand:str(row.brand,100),price_source:source,price_candidates,...variantFields(row,image_urls),
   prices:normalizeObservedPrices(store==='ozon_fresh'?'ozon':store,price_candidates),
-  delivery:deliveryFields(store,row),image_urls:imageList(store,row.image_urls),description:str(row.description,12000),
+  ...(pack?{pack}:{}),...(price_per_base_minor!==null?{price_per_base_minor}:{}),
+  delivery:deliveryFields(store,row),image_urls,description:str(row.description,12000),
   ...(text(row.description,12000)&&['visible_dom','json_ld'].includes(row.description_source)?{description_source:row.description_source,description_truncated:row.description_truncated===true}:{}),characteristics,rating,
   variant_verified:false,stock_verified:false,...(store==='ozon_fresh'?{fresh_offer:freshOffer(row),fresh_channel_verified:true,fresh_membership_source:row.fresh_membership_source==='native_product_offer'?'native_product_offer':'native_catalog_offer'}:{})};
 }

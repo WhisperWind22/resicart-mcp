@@ -30,13 +30,18 @@ const tool=(name,description,properties,required=[])=>{
  ...(productTools.has(name)||imageTools.has(name)?{_meta:galleryMeta}:{}),
  inputSchema:{type:'object',properties,required,additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}};
 };
+const groceryList={
+ store:{type:'string',enum:guestGroceryStores},
+ payment:{type:'string',enum:['ordinary','store_card'],default:'ordinary',description:'store_card only for Lenta when explicitly requested (С Картой №1).'},
+ items:{type:'array',minItems:1,maxItems:20,items:{type:'object',additionalProperties:false,required:['url','quantity'],properties:{url:product,quantity:{type:'integer',minimum:1,maximum:99}}}}
+};
+const goodsBudget={type:'integer',minimum:0,maximum:1000000000};
 export const tools=Object.freeze([
- tool('plan_grocery_list','Estimate a shopping list from public catalog observations in this connection (last 10 min). No sign-in, store request or cart change. Use exact recent URLs from one store, quantity in whole packs. Budget and prices in kopecks, excluding delivery. If any price is unclear, only known_goods_minor is available. Prices, stock and checkout are not guaranteed.',{
-  store:{type:'string',enum:guestGroceryStores},
-  payment:{type:'string',enum:['ordinary','store_card'],default:'ordinary',description:'Use store_card only for Lenta when explicitly requested (С Картой №1). No fallback between payment conditions.'},
-  items:{type:'array',minItems:1,maxItems:20,items:{type:'object',additionalProperties:false,required:['url','quantity'],properties:{url:product,quantity:{type:'integer',minimum:1,maximum:99}}}},
-  max_goods_minor:{type:'integer',minimum:0,maximum:1000000000}
- },['store','items']),
+ tool('plan_grocery_list','Estimate whole packs from exact URLs observed in this connection within 10 min. Kopecks, no delivery. Unknown price: partial sum only. No shop request or cart change.',{...groceryList,max_goods_minor:goodsBudget},['store','items']),
+ tool('compare_grocery_lists','Compare 2–5 stores. Align equivalent products by position, using recent URLs. Kopecks excluding delivery. No automatic substitutions or cart changes. Ranking requires matching pack totals and known prices.',{
+  lists:{type:'array',minItems:2,maxItems:5,items:{type:'object',properties:groceryList,required:['store','items'],additionalProperties:false}},
+  max_goods_minor:goodsBudget,detail
+ },['lists']),
  tool('list_browser_order_variants','Read exact public option IDs for a recent marketplace product URL. Optional variant_id probes a user-selected size or offer ID. No guessing: only options verified on this page are listed. Other colors may need a separate product URL. Does not add or guarantee stock.',{
   store:marketplace,url:product,variant_id:variantId
  },['store','url']),
@@ -63,9 +68,11 @@ export const tools=Object.freeze([
  tool('browser_capabilities','Feature matrix, not live status.',{}),
  tool('get_product','Ozon card by recent URL/SKU. Use detail=full for longer descriptions.',{product},['product']),
  tool('get_fashion_product','Fashion card by recent URL/SKU. Variant when observed. Use detail=full for longer descriptions.',{store:fashionStore,product},['store','product']),
- tool('compare_browser_products','Compare recent references in one store. Per-item errors.',{store,urls:products},['store','urls']),
+ tool('compare_browser_products','Compare recent products. Optional expected_address checks each Ozon, Fresh or Lavka quote without changing the address.',{store,urls:products,expected_address:string},['store','urls']),
  tool('compare_products','Compare Ozon/Fresh references. Preserve Fresh URLs; numeric SKUs prefer Ozon. Per-item errors.',{products},['products']),
- tool('get_browser_reviews','Partial public reviews. Ozon/Fresh support fixed-limit cursor and bounded scroll. AliExpress opens reviews; others read loaded rows. Variant unknown.',{store,url:product,limit,cursor:string},['store','url']),
+ tool('get_browser_reviews','Partial reviews, variant unknown. Custom sort or photos_only uses only loaded reviews, not site ordering. Default Ozon/Fresh may scroll.',{
+  store,url:product,limit,cursor:string,sort:{type:'string',enum:['observed','rating_asc','rating_desc','photos_first']},photos_only:{type:'boolean'}
+ },['store','url']),
  tool('view_browser_review_images','Photos by review_ref from get_browser_reviews in the same document within 10 minutes. Variant unknown.',{store,review_ref:string,limit:imageLimit},['store','review_ref']),
  tool('get_reviews','Partial Ozon reviews by recent URL/SKU with bounded scrolling.',{product,limit},['product']),
  tool('get_store_reviews','Loaded reviews by recent URL/SKU. Ozon/Fresh may scroll. No sorting or variant guarantee.',{store,product,limit},['store','product']),
@@ -81,10 +88,11 @@ export const tools=Object.freeze([
  tool('get_ozon_delivery_selection','Inspect whether a native Ozon courier address is selected. Optional expected_address checks an exact building. Never changes the address.',{expected_address:string}),
  tool('get_search_filters','Discover visible Ozon filters; only options with option_ref may be toggled.',{query:string},['query']),
  {...tool('apply_ozon_filter','Toggle one checkbox or select one radio from the latest get_search_filters. Reuse only fresh returned refs. Do not repeat an uncertain change.',{search_ref:string,option_ref:string,limit},['search_ref','option_ref']),annotations:{...formatAction,idempotentHint:false}},
- tool('search_marketplaces','Compare up to 30 loaded cards per selected store. Sort locally; popularity uses review count. Samokat searches only the open catalog by name. Prices are observations, not checkout quotes.',{
-  stores:{type:'array',minItems:1,maxItems:8,items:store},query:string,limit,
-  sort:{type:'string',enum:['relevance','price','rating','popularity']},payment:{type:'string',enum:['ordinary','store_card','wallet','subscription']},
-  max_price:{type:'integer',minimum:1,maximum:100000000},min_rating:{type:'number',minimum:0,maximum:5}
+ tool('search_marketplaces','Local filters and cursor over up to 30 cards/store. Repeat query and ordered stores. Prices in RUB. unit_price needs pack_unit g or ml. Samokat: open catalog only.',{
+  stores:{type:'array',minItems:1,maxItems:8,items:store},query:string,limit,cursor:string,
+  min_price:{type:'number',minimum:0,maximum:100000000},min_reviews:{type:'integer',minimum:0,maximum:1000000000},brand:{...string,maxLength:100},pack_unit:{type:'string',enum:['g','ml']},
+  sort:{type:'string',enum:['relevance','price','price_desc','unit_price','rating','popularity']},payment:{type:'string',enum:['ordinary','store_card','wallet','subscription']},
+  max_price:{type:'number',minimum:0.01,maximum:100000000},min_rating:{type:'number',minimum:0,maximum:5}
  },['stores','query']),
  tool('get_fashion_status','Local fashion connections, not merchant login.',{}),
  tool('get_grocery_status','Local grocery connections, not merchant login.',{}),

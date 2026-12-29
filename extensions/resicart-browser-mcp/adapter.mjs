@@ -14,7 +14,7 @@ import {abort,lavkaFormat,lavkaSearchFormat,pageClass,validatePageResult} from '
 import {inspectDeliveryAddress,changeAddress} from './browser-delivery.mjs';
 import {BrowserTabs,tabAcquisitions,expireIdleTab} from './browser-tabs.mjs';
 import {nextSearch,searchNavigation} from './browser-search.mjs';
-import {nextReviews,readReviewImages,collectReviews} from './browser-reviews.mjs';
+import {nextReviews,readReviewImages,collectReviews,localReviewOptions} from './browser-reviews.mjs';
 
 export {expireIdleTab,validatePageResult};
 const wait=(ms,signal)=>new Promise((resolve,reject)=>{
@@ -59,7 +59,7 @@ export class BrowserAdapter extends BrowserTabs{
   if(api.extension?.inIncognitoContext!==false)fail('WRONG_PAGE');
   this.api=api;this.stores=selected(stores);this.onState=onState;this.sleep=sleep;this.clock=clock;
   this.imageFetcher=imageFetcher;this.navigationTargets=new Map();this.deliveryContexts=new DeliveryContext();this.deliveryObserved=new Set();this.images=new Map();this.reviews=new ReviewState({clock});this.reviewSnapshots=new Map();this.searches=new SearchState({clock});this.searchSnapshots=new Map();
-  this.tabs=new Map();this.states=new Map();this.refs=new Map();this.groceryOffers=new Map();this.busy=false;this.closed=false;this.stages=new Map();this.failures=new Map();this.readDiagnostics=new Map();this.lavkaQuery=null;
+  this.marketSnapshots=new Map();this.tabs=new Map();this.states=new Map();this.refs=new Map();this.groceryOffers=new Map();this.busy=false;this.closed=false;this.stages=new Map();this.failures=new Map();this.readDiagnostics=new Map();this.lavkaQuery=null;
  }
  state(id,code){this.states.set(id,code);try{this.onState({store:id,code});}catch{}}
  async permitted(id){if(this.closed)fail('STOPPED');if(!this.stores.includes(id))fail('STORE_NOT_CONNECTED');if(!await this.api.permissions.contains(permissions([id])))fail('STORE_PERMISSION_REQUIRED');}
@@ -139,8 +139,9 @@ export class BrowserAdapter extends BrowserTabs{
  rememberGroceryOffers(id,items){
   if(!guestGroceryStores.includes(id))return;
   // Keep only the validated public offer fields, detached from returned cards.
-  for(const {url,name,price_text,prices} of items)
-   this.groceryOffers.set(id+'|'+url,{name,price_text,prices:prices.map(price=>({...price}))});
+  for(const {url,name,price_text,prices,pack,storefront} of items)
+   this.groceryOffers.set(id+'|'+url,{name,price_text,prices:prices.map(price=>({...price})),
+    ...(pack?{pack:{...pack}}:{}),...(storefront?{storefront:{...storefront}}:{})});
  }
  #deleteProductReference(key){
   this.refs.delete(key);this.images.delete(key);this.navigationTargets.delete(key);this.groceryOffers.delete(key);
@@ -186,6 +187,7 @@ export class BrowserAdapter extends BrowserTabs{
  invalidateReviews(id){this.reviews.invalidate(id);this.reviewSnapshots.delete(id);}
  invalidateSearch(id){if(id==='ozon')this.filterSnapshot=null;this.searches.invalidate(id);this.searchSnapshots.delete(id);}
  invalidateDeliveryReferences(id){
+  for(const [key,snapshot] of this.marketSnapshots)if(snapshot.binding.stores.includes(id))this.marketSnapshots.delete(key);
   for(const map of [this.refs,this.images,this.navigationTargets,this.groceryOffers])for(const key of map.keys())if(key.startsWith(id+'|'))map.delete(key);
   this.invalidateSearch(id);this.invalidateReviews(id);
   if(id==='lavka')this.lavkaQuery=null;
@@ -208,7 +210,7 @@ export class BrowserAdapter extends BrowserTabs{
   if(context.changed)this.invalidateDeliveryReferences(id);
   return context;
  }
- close(){for(const id of this.stores){this.invalidateReviews(id);this.invalidateSearch(id);}this.closed=true;this.refs.clear();this.images.clear();this.navigationTargets.clear();this.groceryOffers.clear();this.readDiagnostics.clear();this.deliveryContexts.close();this.deliveryObserved.clear();}
+ close(){for(const id of this.stores){this.invalidateReviews(id);this.invalidateSearch(id);}this.closed=true;this.marketSnapshots.clear();this.refs.clear();this.images.clear();this.navigationTargets.clear();this.groceryOffers.clear();this.readDiagnostics.clear();this.deliveryContexts.close();this.deliveryObserved.clear();}
  // Preview the rows of this exact observation, without opening PDPs or extending references.
  async previews(data,signal){
   const timeout=AbortSignal.timeout(3500),bound=signal?AbortSignal.any([signal,timeout]):timeout;
@@ -277,7 +279,7 @@ export class BrowserAdapter extends BrowserTabs{
   if(args.store==='ozon_fresh'&&!['search_browser_products','read_browser_catalog','get_browser_product','view_browser_product_image','view_browser_product_images','compare_browser_products','get_browser_delivery_context','get_browser_reviews','view_browser_review_images'].includes(name))fail('FRESH_OPERATION_UNSUPPORTED');
   if(this.busy)fail('BROWSER_REQUEST_FAILED');
   if(name!=='get_browser_delivery_operation'&&['CHALLENGE_REQUIRED','LOGIN_REQUIRED'].includes(this.states.get(args.store)))fail(this.states.get(args.store));
-  if(args.expected_address!==undefined&&(!['get_browser_delivery_context','get_browser_product'].includes(name)||
+  if(args.expected_address!==undefined&&(!['get_browser_delivery_context','get_browser_product','compare_browser_products'].includes(name)||
    !['ozon','ozon_fresh','lavka'].includes(args.store)||!addressQuery(args.expected_address)||!canonicalDeliveryBuilding(args.expected_address)))fail('INVALID_ARGUMENTS');
   if(args.limit!==undefined&&(!Number.isSafeInteger(args.limit)||args.limit<1||args.limit>30))fail('INVALID_ARGUMENTS');
   if(name==='set_lavka_format'&&(args.store!=='lavka'||!lavkaFormat(args.lavka_format)))fail('INVALID_ARGUMENTS');
@@ -327,7 +329,7 @@ export class BrowserAdapter extends BrowserTabs{
       await this.permitted(store);
       if(['CHALLENGE_REQUIRED','LOGIN_REQUIRED'].includes(this.states.get(store)))fail(this.states.get(store));
       if(!revisions.has(store))revisions.set(store,this.deliveryContexts.revision(store));
-      const result=await this.read('get_browser_product',{store,url},{signal,operationDeadline:deadline});
+      const result=await this.read('get_browser_product',{store,url,expected_address:args.expected_address},{signal,operationDeadline:deadline});
       sameDelivery();items.push({...result.items[0],store});
      }catch(e){
       // A partial batch must never retain prices from an invalidated context.
@@ -586,6 +588,8 @@ export class BrowserAdapter extends BrowserTabs{
    // Fashion product pages can still hydrate after the short generic read budget.
    // Keep waiting only inside the original shared navigation deadline.
    const ozonReviews=kind==='reviews'&&['ozon','ozon_fresh'].includes(id);
+   const localReviews=kind==='reviews'&&localReviewOptions(args);
+   const reviewLimit=localReviews?150:30;
    const aliReviews=kind==='reviews'&&id==='aliexpress';
    const lavkaReads=formatSelection?.changed?Math.ceil(35000/400):24;
    let maxReads=lavkaUI?lavkaReads:['aliexpress','lamoda'].includes(id)||id==='wildberries'&&kind==='product'||ozonReviews?32:8;
@@ -626,7 +630,7 @@ export class BrowserAdapter extends BrowserTabs{
     if(['catalog','filters'].includes(readKind)&&!catalogURL(id,before.url))fail('WRONG_PAGE');
     if(kind==='delivery'&&!catalogURL(id,before.url)&&!sameProductURL(id,before.url,before.url))fail('WRONG_PAGE');
     let evaluated;
-    try{evaluated=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',...pageScript({store:id,kind:readKind,limit:redirectedSearch?1:name==='search_browser_products'&&scrollStores.has(id)?500:kind==='reviews'||name==='search_browser_products'?30:limit,expectedURL:before.url,...(name==='search_browser_products'&&scrollStores.has(id)&&!redirectedSearch?{searchCollection:true}:{}),...(lavkaUI||freshSearch?{expectedQuery:args.query}:{}),...(settleFreshSearch?{settleFreshSearch}:{}),...(['product','reviews'].includes(readKind)?{diagnostics:true}:{}),...(kind==='reviews'?{...(ozonReviews?{reviewCollection:true}:{})}:{})})});}
+    try{evaluated=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',...pageScript({store:id,kind:readKind,limit:redirectedSearch?1:name==='search_browser_products'&&scrollStores.has(id)?500:kind==='reviews'?reviewLimit:name==='search_browser_products'?30:limit,expectedURL:before.url,...(name==='search_browser_products'&&scrollStores.has(id)&&!redirectedSearch?{searchCollection:true}:{}),...(lavkaUI||freshSearch?{expectedQuery:args.query}:{}),...(settleFreshSearch?{settleFreshSearch}:{}),...(['product','reviews'].includes(readKind)?{diagnostics:true}:{}),...(kind==='reviews'?{...(ozonReviews?{reviewCollection:true}:{})}:{})})});}
     catch{fail('BROWSER_REQUEST_FAILED');}
     abort(signal);if(this.closed)fail('STOPPED');
     const r=evaluated?.find(x=>x.frameId===0)?.result;
@@ -789,7 +793,7 @@ export class BrowserAdapter extends BrowserTabs{
       await this.sleep(Math.min(200,deliveryPrepareUntil-this.clock()),signal);continue;
      }
     }
-    if(ozonReviews&&r?.error==='REVIEWS_NOT_OBSERVED'&&attempt<maxReads-1){
+    if(ozonReviews&&!localReviews&&r?.error==='REVIEWS_NOT_OBSERVED'&&attempt<maxReads-1){
      const ui=diagnostic.review_ui;
      if(!ui||!['loading','interactive','complete'].includes(ui.document_ready)||!['hidden','visible'].includes(ui.document_visibility))fail('REVIEWS_NOT_OBSERVED');
      if(!reviewDispatchStarted&&ui.document_ready==='complete'&&ui.score_candidate_count===1){
@@ -860,15 +864,16 @@ export class BrowserAdapter extends BrowserTabs{
      }
     }
     if(['reviews','delivery','filters'].includes(kind)){
-     const batch=ozonReviews?await collectReviews(this,id,{frame:evaluated.find(x=>x.frameId===0),tab:before,limit,signal,deadline}):null;
+     const reviewOptions={sort:args.sort,photos_only:args.photos_only};
+     const batch=ozonReviews?await collectReviews(this,id,{frame:evaluated.find(x=>x.frameId===0),tab:before,limit,signal,deadline,...reviewOptions}):null;
      const reviewResult=batch?.result??r;
-     const data=supplementalResult(id,reviewResult,before.url,kind,kind==='reviews'&&ozonReviews?500:kind==='reviews'?30:limit,ozonReviews?500:150);
+     const data=supplementalResult(id,reviewResult,before.url,kind,kind==='reviews'&&ozonReviews?500:kind==='reviews'?reviewLimit:limit,ozonReviews?500:150);
      if(kind==='reviews'){
       if(!sameProductURL(id,data.product_url,id==='aliexpress'?aliReviewProduct(target):target))fail('PAGE_CHANGED');
       if(diagnostic.review_action?.attempted===true&&diagnostic.review_action.outcome==='unknown')diagnostic.review_action.outcome='observed';
       const context=crypto.randomUUID(),{reviews,returned,...metadata}=data;
-      this.reviewSnapshots.set(id,{context,tabID:before.id,documentURL:before.url,documentId:batch?.documentId??evaluated?.find(x=>x.frameId===0)?.documentId??null,fingerprint:batch?.fingerprint??JSON.stringify(reviewResult.reviews),metadata,...(batch?{limit,navigation:batch.navigation,seen:new Set(reviews.map(x=>x.review_id).filter(Boolean))}:{})});
-      const page=this.reviews.registerPage({store:id,productURL:data.product_url,context,reviews,limit,...(batch?{canLoadMore:batch.canLoadMore,continuation_limited:batch.limited}:{})});
+      this.reviewSnapshots.set(id,{context,readLimit:reviewLimit,tabID:before.id,documentURL:before.url,documentId:batch?.documentId??evaluated?.find(x=>x.frameId===0)?.documentId??null,fingerprint:batch?.fingerprint??JSON.stringify(reviewResult.reviews),metadata,...(batch?{limit,navigation:batch.navigation,seen:new Set(reviews.map(x=>x.review_id).filter(Boolean))}:{})});
+      const page=this.reviews.registerPage({store:id,productURL:data.product_url,context,reviews,limit,...reviewOptions,...(batch?{canLoadMore:batch.canLoadMore,continuation_limited:batch.limited}:{})});
       this.state(id,'READ');return {...metadata,...page};
      }
      if(kind==='delivery'&&['ozon','ozon_fresh','lavka'].includes(id)){

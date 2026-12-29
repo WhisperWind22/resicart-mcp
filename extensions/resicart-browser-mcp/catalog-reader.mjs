@@ -79,6 +79,7 @@ function readCatalogPage({expectedURL,store,kind,limit},spec){
     if(!unit)return null;
     if(!/^\/\s*шт\.?$/iu.test(unit))text+=' '+unit;
    }
+   if(store==='vkusvill')text=text.replace(/^(.*₽)\s*\/шт\.?$/iu,'$1');
    if(store==='eapteka')text=text.replace(/^Цена (?=\d)/u,'');
    if(!text||!/[0-9]/u.test(text))continue;
    // Do not invent a currency for bare numbers, infer discounts or split ranges.
@@ -87,9 +88,28 @@ function readCatalogPage({expectedURL,store,kind,limit},spec){
   return values.size===1?values.values().next().value:null;
  }
  const items=[],seen=new Set();
- function add(url,name,price){
+ function storefront(root){
+  const pdp=kind==='product';
+  const selector=store==='vkusvill'?(pdp?'.Product__headWeightQ .ProductLkRest':'.ProductCard__Rest'):
+   !pdp?null:store==='lenta'?'lu-availability-product-detail .count':
+   store==='auchan'?'[class*="styles_productInfo_addToCartQtyInStock__"] [class*="styles_qtyInStock_text__"]':
+   store==='metro'?'.product-page-prices-and-buttons__store-availability .product-availability-status.gf-modified':null;
+  const labels=selector?new Set(nodes(root,selector).map(el=>clean(el.innerText,80))):null;
+  const label=labels?.size===1?labels.values().next().value:'';
+  const count=label.match(/^В наличии ([1-9]\d{0,5}) шт\.?$/iu);
+  const stock=count?'count':/^(В наличии: много|Товара много)$/iu.test(label)?'many':
+   /^Нет в наличии$/iu.test(label)?'unavailable':null;
+  const needsAddress=pdp&&store==='auchan'&&nodes(root,'[class*="styles_specifyDeliveryAddressAlert_text__"]')
+   .some(el=>/укажите (?:ваш )?адрес/iu.test(clean(el.innerText)));
+  return stock||needsAddress?{storefront:{stock,units:count?Number(count[1]):null,needs_address:needsAddress}}:{};
+ }
+ function add(url,name,price,root){
   if(!name||!url||seen.has(url))return;
-  seen.add(url);items.push({url,name,price_text:price,price_source:price?'visible_dom':null,
+  if(store==='vkusvill')name=clean(name.replace(/&nbsp;/gi,' '));
+  if(!name)return;
+  const brands=kind==='catalog'?nodes(root,'[itemprop="brand"],[data-testid="product-brand"]'):[];
+  const brand=brands.length===1?clean(brands[0].innerText,100):'';
+  seen.add(url);items.push({url,name,...(brand?{brand}:{}),...storefront(root),price_text:price,price_source:price?'visible_dom':null,
    price_candidates:price?[{text:price,source:'visible_dom'}]:[]});
  }
  if(kind==='product'){
@@ -104,7 +124,7 @@ function readCatalogPage({expectedURL,store,kind,limit},spec){
    const root=headings[0].closest('[itemtype$="/Product"]');
    const price=spec.pdpPrice?priceText(document,spec.pdpPrice):
     root&&priceText(root,'[itemprop="offers"] [itemprop="price"]',root);
-   if(price||root&&headings[0].matches('[itemprop="name"]'))add(canonical(page.href),name,price);
+   if(price||root&&headings[0].matches('[itemprop="name"]'))add(canonical(page.href),name,price,document);
   }
  }else{
   const cards=document.querySelectorAll(spec.card);
@@ -125,7 +145,7 @@ function readCatalogPage({expectedURL,store,kind,limit},spec){
     }
    }
    if(labels.size!==1)continue;
-   add(url,labels.values().next().value,priceText(card,spec.price));
+   add(url,labels.values().next().value,priceText(card,spec.price),card);
   }
  }
  if(location.href!==expectedURL)return {error:'PAGE_CHANGED'};

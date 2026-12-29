@@ -3,11 +3,27 @@ import {text,store as knownStore,productURL as canonicalProduct,fail} from './sc
 import {normalizeReview} from './observations.mjs';
 const TTL=600000,MAX_PAGES=20,MAX_REFS=500,MAX_ROWS=500,MAX_CURSORS=500;
 const limits=new Set(['REVIEW_NO_NEW_ITEMS','REVIEW_BUFFER_LIMIT','REVIEW_LOAD_LIMIT','REVIEW_SCAN_LIMIT']);
+const reviewSorts=new Set(['observed','rating_asc','rating_desc','photos_first']);
 const clone=value=>structuredClone(value);
 const identity=review=>review.review_id?'id:'+review.review_id:'text:'+JSON.stringify([review.text,review.date_text??null]);
 function normalized(store,review){
  const row=normalizeReview(store,review);
  return row?{...row,review_id:row.review_id?.trim()?row.review_id:null,review_ref:null}:null;
+}
+
+export function localReviewOptions({sort='observed',photos_only=false}){
+ if(!reviewSorts.has(sort)||typeof photos_only!=='boolean')fail('INVALID_ARGUMENTS');
+ return sort!=='observed'||photos_only;
+}
+
+function sortReviews(rows,sort){
+ if(sort==='observed')return;
+ if(sort==='photos_first'){
+  rows.sort((a,b)=>Number(b.image_urls.length>0)-Number(a.image_urls.length>0));
+  return;
+ }
+ const direction=sort==='rating_asc'?1:-1;
+ rows.sort((a,b)=>a.rating===b.rating?0:a.rating===null?1:b.rating===null?-1:direction*(a.rating-b.rating));
 }
 
 export class ReviewState{
@@ -26,16 +42,17 @@ export class ReviewState{
   knownStore(store);if(!text(context,2000)||!Number.isInteger(limit)||limit<1||limit>30)fail('INVALID_ARGUMENTS');
   return {store,productURL:canonicalProduct(store,productURL),context,limit};
  }
- registerPage({store,productURL,context,reviews,limit,canLoadMore=false,continuation_limited=null}){
+ registerPage({store,productURL,context,reviews,limit,canLoadMore=false,continuation_limited=null,sort='observed',photos_only=false}){
+  const local=localReviewOptions({sort,photos_only});
   const b=this.binding(store,productURL,context,limit);if(!Array.isArray(reviews)||reviews.length>MAX_ROWS||typeof canLoadMore!=='boolean'||continuation_limited!==null&&!limits.has(continuation_limited)||continuation_limited!==null&&canLoadMore)fail('INVALID_ARGUMENTS');this.purge();
-  const native=canLoadMore||continuation_limited!==null;
+  const native=!local&&(canLoadMore||continuation_limited!==null),buffered=local||native;
   let state=this.contexts.get(store);
   if(state&&(state.productURL!==b.productURL||state.context!==context)){this.invalidate(store);state=null;}
   if(!state){state={productURL:b.productURL,context,until:this.clock()+TTL,seen:new Set()};this.contexts.set(store,state);}
   while(this.pages.size>=MAX_PAGES)this.dropPage(this.pages.keys().next().value);
   const pageKey=this.token('review_page_'),rows=[],initialSeen=new Set();
   for(const review of reviews){
-   const row=normalized(store,review);if(!row)continue;const {review_id}=row;
+   const row=normalized(store,review);if(!row||photos_only&&!row.image_urls.length)continue;const {review_id}=row;
    if(review_id&&state.seen.has(review_id)||native&&initialSeen.has(identity(row)))continue;
    if(native)initialSeen.add(identity(row));
    if(review_id){
@@ -46,11 +63,12 @@ export class ReviewState{
    }
    rows.push(row);
   }
-  if(native){
+  if(local)sortReviews(rows,sort);
+  if(buffered){
    let total=[...this.pages.values()].reduce((sum,page)=>sum+page.rows.length,0);
    for(const [key,page] of this.pages){if(total+rows.length<=MAX_ROWS)break;total-=page.rows.length;this.dropPage(key);}
   }
-  const page={...b,rows,until:state.until,...(native?{native:true,canLoadMore,limited:continuation_limited,pending:null,seen:initialSeen}:{})};this.pages.set(pageKey,page);
+  const page={...b,rows,until:state.until,sort,photos_only,local,...(native?{native:true,canLoadMore,limited:continuation_limited,pending:null,seen:initialSeen}:{})};this.pages.set(pageKey,page);
   return this.chunk(pageKey,0);
  }
  chunk(pageKey,offset){
@@ -61,12 +79,19 @@ export class ReviewState{
    if(this.cursors.size>=MAX_CURSORS){page.canLoadMore=false;page.limited='REVIEW_BUFFER_LIMIT';}
    else{next_cursor=this.token('review_cursor_');this.cursors.set(next_cursor,{page:pageKey,offset:offset+reviews.length,result:null,pending:false});}
   }
-  return clone({reviews,returned:reviews.length,next_cursor,complete:false,scope:'loaded_reviews_variant_unknown',...(page.native?{has_more:next_cursor!==null?true:null,continuation_limited:page.limited}:{} )});
+  return clone({reviews,returned:reviews.length,next_cursor,complete:false,scope:'loaded_reviews_variant_unknown',
+   ...(page.native?{has_more:next_cursor!==null?true:null,continuation_limited:page.limited}:{}),
+   ...(page.local?{sort:page.sort,photos_only:page.photos_only,
+    note:'Sort and filter apply only to the bounded snapshot of loaded review blocks; no further reviews are loaded. No full-history, exact-SKU, or purchase claim.'+
+     (page.photos_only?' No matching photos in this snapshot does not mean there are no reviews or review photos on the site.':'')}:{} )});
  }
- cursorBinding({store,productURL,cursor,limit,context}){
+ cursorBinding({store,productURL,cursor,limit,context,sort,photos_only}){
+  localReviewOptions({sort,photos_only});
   knownStore(store);if(!text(cursor,200)||!text(context,2000)||limit!==undefined&&(!Number.isInteger(limit)||limit<1||limit>30))fail('INVALID_ARGUMENTS');this.purge();
   const entry=this.cursors.get(cursor),page=entry&&this.pages.get(entry.page);
-  if(!page||page.store!==store||page.context!==context||limit!==undefined&&page.limit!==limit||productURL!==undefined&&canonicalProduct(store,productURL)!==page.productURL)fail('REVIEW_CURSOR_EXPIRED');
+  if(!page||page.store!==store||page.context!==context||limit!==undefined&&page.limit!==limit||
+   sort!==undefined&&sort!==page.sort||photos_only!==undefined&&photos_only!==page.photos_only||
+   productURL!==undefined&&canonicalProduct(store,productURL)!==page.productURL)fail('REVIEW_CURSOR_EXPIRED');
   return {entry,page};
  }
  next(args){

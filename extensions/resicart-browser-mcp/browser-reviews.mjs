@@ -3,6 +3,8 @@ import {readPage} from './page-reader.mjs';
 import {supplementalResult} from './observations.mjs';
 import {abort} from './browser-observations.mjs';
 import {checkDeliverySnapshot} from './browser-delivery.mjs';
+import {localReviewOptions} from './review-state.mjs';
+export {localReviewOptions};
 
 function reviewDocumentURL(){return location.href;}
 async function reviewSnapshot(adapter,id,code,signal){
@@ -10,7 +12,7 @@ async function reviewSnapshot(adapter,id,code,signal){
   try{
    abort(signal);await adapter.permitted(id);const before=await adapter.tab(id);
    if(before.id!==snapshot.tabID||before.url!==snapshot.documentURL||before.pendingUrl)fail(code);
-   const check=await adapter.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',func:snapshot.documentId?reviewDocumentURL:readPage,args:snapshot.documentId?[]:[{store:id,kind:'reviews',limit:snapshot.navigation?150:30,expectedURL:before.url,...(snapshot.navigation?{reviewCollection:true}:{})}]});
+   const check=await adapter.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',func:snapshot.documentId?reviewDocumentURL:readPage,args:snapshot.documentId?[]:[{store:id,kind:'reviews',limit:snapshot.readLimit??(snapshot.navigation?150:30),expectedURL:before.url,...(snapshot.navigation?{reviewCollection:true}:{})}]});
    abort(signal);const frame=check?.find(x=>x.frameId===0),after=await adapter.tab(id);
    if(after.id!==snapshot.tabID||after.url!==snapshot.documentURL||after.pendingUrl)fail(code);
    if(snapshot.documentId){if(frame?.documentId!==snapshot.documentId||frame.result!==snapshot.documentURL)fail(code);}
@@ -19,7 +21,8 @@ async function reviewSnapshot(adapter,id,code,signal){
    return snapshot;
   }catch(e){if(['STOPPED','STORE_PERMISSION_REQUIRED','STORE_NOT_CONNECTED'].includes(e?.message))throw e;adapter.invalidateReviews(id);fail(code);}
  }
-export async function collectReviews(adapter,id,{frame,tab,limit,seen=new Set(),signal,deadline}){
+export async function collectReviews(adapter,id,{frame,tab,limit,seen=new Set(),signal,deadline,sort,photos_only}){
+  const local=localReviewOptions({sort,photos_only});
   const documentId=frame?.documentId??null,url=tab.url,rows=new Map();let result=frame?.result,navigation=null,limited=null,scrolls=0;
   const key=row=>row.review_id||JSON.stringify([row.text,row.date_text]);
   const read=async()=>{
@@ -34,10 +37,13 @@ export async function collectReviews(adapter,id,{frame,tab,limit,seen=new Set(),
   while(true){
    const data=supplementalResult(id,result,url,'reviews',150);
    if(!sameProductURL(id,data.product_url,id==='ozon'?(ozonReviewProduct(url)??url):url))fail('PAGE_CHANGED');
-   for(const row of data.reviews)if(!seen.has(key(row))&&!rows.has(key(row)))rows.set(key(row),row);
+   for(const row of data.reviews){
+    const id=local&&!row.review_id?row:key(row);
+    if(!seen.has(id)&&!rows.has(id))rows.set(id,row);
+   }
    const nav=result.review_navigation;
    navigation=plain(nav)&&typeof nav.can_load_more==='boolean'&&typeof nav.scan_limited==='boolean'&&Number.isSafeInteger(nav.mounted_count)&&nav.mounted_count>=0&&nav.mounted_count<=150&&(nav.tail_id===null||text(nav.tail_id,128))?nav:null;
-   if(!navigation?.can_load_more)break;
+   if(local||!navigation?.can_load_more)break;
    if(navigation.scan_limited){limited='REVIEW_SCAN_LIMIT';break;}
    if(!documentId){limited='REVIEW_LOAD_LIMIT';break;}
    if(rows.size>=limit)break;
@@ -62,11 +68,12 @@ export async function collectReviews(adapter,id,{frame,tab,limit,seen=new Set(),
    }
    if(!changed){limited='REVIEW_NO_NEW_ITEMS';break;}
   }
-  return {result:{...result,reviews:[...rows.values()]},navigation,documentId,fingerprint:JSON.stringify(result.reviews),canLoadMore:!!navigation?.can_load_more&&!limited,limited};
+  return {result:{...result,reviews:[...rows.values()]},navigation,documentId,fingerprint:JSON.stringify(result.reviews),canLoadMore:!local&&!!navigation?.can_load_more&&!limited,limited};
  }
 export async function nextReviews(adapter,id,args,signal,deadline){
   adapter.stage(id,'review_cursor');const snapshot=await reviewSnapshot(adapter,id,'REVIEW_CURSOR_EXPIRED',signal);
-  const page=adapter.reviews.next({store:id,productURL:args.url,cursor:args.cursor,limit:args.limit,context:snapshot.context});
+  const binding={store:id,productURL:args.url,cursor:args.cursor,limit:args.limit,context:snapshot.context,sort:args.sort,photos_only:args.photos_only};
+  const page=adapter.reviews.next(binding);
   if(!page.needs_load_more)return {...snapshot.metadata,...page};
   const before=await adapter.tab(id);
   const values=await adapter.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',func:readPage,args:[{store:id,kind:'reviews',limit:150,expectedURL:before.url,reviewCollection:true,diagnostics:true}]});
@@ -75,7 +82,7 @@ export async function nextReviews(adapter,id,args,signal,deadline){
   const batch=await collectReviews(adapter,id,{frame,tab:before,limit:snapshot.limit,seen:snapshot.seen,signal,deadline});
   await reviewSnapshot(adapter,id,'REVIEW_CURSOR_EXPIRED',signal);
   const data=batch.result.reviews.length?supplementalResult(id,batch.result,before.url,'reviews',500,500):{reviews:[]};
-  const result=adapter.reviews.completeLoad({store:id,productURL:args.url,cursor:args.cursor,context:snapshot.context,limit:args.limit,reviews:data.reviews,canLoadMore:batch.canLoadMore,continuation_limited:batch.limited});
+  const result=adapter.reviews.completeLoad({...binding,reviews:data.reviews,canLoadMore:batch.canLoadMore,continuation_limited:batch.limited});
   snapshot.navigation=batch.navigation;snapshot.fingerprint=batch.fingerprint;
   for(const row of data.reviews)snapshot.seen.add(row.review_id||JSON.stringify([row.text,row.date_text]));
   return {...snapshot.metadata,...result};

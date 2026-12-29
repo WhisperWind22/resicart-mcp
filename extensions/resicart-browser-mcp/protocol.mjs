@@ -2,11 +2,12 @@ import {VERSION,plain,text,safeCode,groceryStores} from './schema.mjs';
 import {capabilities} from './capabilities.mjs';
 import {gallery,galleryHTML} from './product-gallery.mjs';
 import {tools,productTools,imageTools,statusTools,fashionStore,catalogLimit} from './tool-definitions.mjs';
-import {planGroceryList,searchMarkets} from './market-search.mjs';
+import {planGroceryList,compareGroceryLists,searchMarkets} from './market-search.mjs';
 export {tools};
 function validValue(s,v){
  if(s.type==='object')return validArgs(s,v);
  if(s.type==='string')return text(v,s.maxLength??2000)&&v.length>=(s.minLength??1)&&(!s.enum||s.enum.includes(v));
+ if(s.type==='boolean')return typeof v==='boolean';
  if(s.type==='number')return Number.isFinite(v)&&v>=s.minimum&&v<=s.maximum;
  if(s.type==='integer')return Number.isSafeInteger(v)&&v>=s.minimum&&v<=s.maximum;
  if(s.type==='array')return Array.isArray(v)&&v.length>=s.minItems&&v.length<=s.maxItems&&v.every(x=>validValue(s.items,x));
@@ -22,15 +23,20 @@ function briefCard(item){
   card.description=description.slice(0,600).toWellFormed();
   if(description.length>600)card.description_truncated=true;
  }
- if(delivery?.status==='not_observed'){
-  card.delivery={status:delivery.status,available:null,address_verified:false,stock_verified:false,selection_verified:false};
- }else if(delivery)card.delivery=delivery;
+ if(delivery?.status==='not_observed'&&!delivery.address_check)card.delivery={status:delivery.status,stock_verified:false,address_verified:false};
+ else if(delivery)card.delivery=delivery;
+ if(card.image_url===null)delete card.image_url;
+ if(card.price_source===null)delete card.price_source;
  if(price_candidates?.length&&!(price_candidates.length===1&&price_candidates[0].text===card.price_text))card.price_candidates=price_candidates;
  if(characteristics?.length){
   card.characteristics=characteristics.length>6?characteristics.slice(0,6):characteristics;
   if(characteristics.length>6)card.characteristics_truncated=true;
  }
- if(prices?.length)card.prices=prices;
+ if(prices?.length)card.prices=prices.map(({unit,condition_text,...p})=>{
+  if(unit)p.unit=unit;
+  if(condition_text)p.condition_text=condition_text;
+  return p;
+ });
  if(rating)card.rating=rating;
  if(brand)card.brand=brand;
  return card;
@@ -106,6 +112,7 @@ export class MCP{
     else if(params.name==='set_lavka_format')data=await this.adapter.execute('set_lavka_format',{store:'lavka',...args},options);
     else if(params.name==='get_ozon_delivery_selection')data=await this.adapter.execute('get_browser_delivery_context',{store:'ozon',...args},{signal});
     else if(params.name==='plan_grocery_list')data=await planGroceryList(this.adapter,args,signal);
+    else if(params.name==='compare_grocery_lists')data=await compareGroceryLists(this.adapter,args,signal);
     else if(params.name==='search_marketplaces')data=await searchMarkets(this.adapter,args,signal);
     else if(params.name==='apply_ozon_filter')data=await this.adapter.execute('apply_ozon_filter',{store:'ozon',...args},options);
     else if(params.name==='get_search_filters')data=await this.adapter.execute('get_browser_search_filters',{store:'ozon',query:args.query},{signal});

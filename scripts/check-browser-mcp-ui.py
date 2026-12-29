@@ -146,7 +146,7 @@ async def main():
                     if path == '/favicon.ico':
                         return await respond()
                     if path == '/search?q=salt':
-                        return await respond(f'''<div class="ProductCard"><a class="ProductCard__link" href="{product_path}">Fixture salt</a><span>50 ₽</span></div>''', html=True)
+                        return await respond(f'''<div class="ProductCard"><a class="ProductCard__link" href="{product_path}">Fixture salt 500&amp;nbsp;г</a><span itemprop="brand">Brand</span><span class="Price--label">50 ₽ /шт</span><div class="ProductCard__Rest">В наличии 3 шт</div></div>''', html=True)
                     if path == product_path:
                         return await respond(member + '''<header><span class="_cart-empty">Empty</span></header>
                             <script type="application/ld+json">{"@type":"Product","sku":125,"offers":{"url":"https://vkusvill.ru/goods/fixture-salt-125/","seller":{"@type":"Organization","name":"ВкусВилл"}}}</script>
@@ -655,6 +655,12 @@ async def main():
                 return replies[-1]['resp_json']['result']['structuredContent']
             local_only=await grocery_call('plan_grocery_list','magnit',items=[{'url':milk['url'],'quantity':1}])
             assert local_only['error']=='PRODUCT_REFERENCE_EXPIRED'
+            vv=await grocery_call('search_browser_products','vkusvill',query='salt')
+            offer=vv['items'][0]
+            assert offer['price_per_base_minor']==10000 and offer['storefront']['units']==3
+            assert offer['brand']=='Brand'
+            estimate=await grocery_call('plan_grocery_list','vkusvill',items=[{'url':offer['url'],'quantity':4}])
+            assert estimate['goods_minor']==20000 and estimate['items'][0]['stock_warning']=='insufficient_displayed'
             for shop,expected in [('magnit',15998),('lenta',None),('metro',None)]:
                 found=await grocery_call('search_browser_products',shop,query='milk')
                 lines=[{'url':found['items'][0]['url'],'quantity':2}]
