@@ -174,7 +174,7 @@ async def main():
                 market_card = '/card/fixture-kettle/1000000001'
                 market_product_url = 'https://market.yandex.ru' + market_card
                 market_offer_url = market_product_url + '?do-waremd5=fixture_0123456789-xYZ'
-                if url in ('https://market.yandex.ru/favicon.ico', 'https://magnit.ru/favicon.ico'):
+                if url in ('https://market.yandex.ru/favicon.ico', 'https://magnit.ru/favicon.ico','https://lenta.com/favicon.ico','https://online.metro-cc.ru/favicon.ico'):
                     await respond()
                     return
                 market_search_url = 'https://market.yandex.ru/search?text=kettle'
@@ -267,6 +267,20 @@ async def main():
                         <div data-auto="main"><div data-zone-name="productSnippet"><div data-zone-name="price">
                         <span data-auto="snippet-price-current">2 100 ₽</span></div></div></div></main>''', html=True)
                     return
+                if url == 'https://lenta.com/search/milk/':
+                    await respond(''.join(f'''<article class="product-card">
+                        <a href="/product/milk-{i}/" class="lu-product-card-name">Milk {i}</a>
+                        <lu-product-card-footer><span class="product-with-card">{label}</span>
+                        <div class="product-price"><div class="main-price"><div class="view-price-main">
+                        <span class="view-price-rubles">99</span><span class="view-price-kopecks">{decimal}</span><span class="view-price-currency">₽</span>
+                        </div></div><s>149 ₽</s></div></lu-product-card-footer></article>'''
+                        for i,label,decimal in [(123,'С Картой №1','09'),(124,'По подписке','09'),(125,'С Картой №1','9')]), html=True)
+                    return
+                if url == 'https://online.metro-cc.ru/search?q=milk':
+                    await respond('''<article class="product-card"><a href="/products/milk-1" class="product-card-name__text">Milk</a>
+                        <div class="product-unit-prices__actual"><span class="product-price__sum">150 <span class="currency-symbol ruble-PT">д</span></span>
+                        <span class="product-price__unit">/кг</span></div></article>''',html=True)
+                    return
                 if url == 'https://magnit.ru/search?term=milk':
                     await respond('''<article class="unit-catalog-product-preview">
                         <a href="/product/123-milk?tracking=fixture" class="unit-catalog-product-preview-title">Fixture milk</a>
@@ -328,7 +342,8 @@ async def main():
             milk = json.loads(await page.locator('#test-result').inner_text())['items'][0]
             assert milk['url'] == 'https://magnit.ru/product/123-milk'
             assert milk['prices'][0]['amount'] == 79.99
-            await new_store.uncheck()
+            for title in ('Лента','METRO'):
+                await page.get_by_role('checkbox', name=title, exact=True).check()
             await page.get_by_role('checkbox', name='ВкусВилл', exact=True).check()
             key='fixture-personal-runtime-key-not-real'
             await page.locator('#tunnel-id').fill('tunnel_'+'a'*32)
@@ -633,6 +648,25 @@ async def main():
             await page.bring_to_front()
             await page.select_option('#order-store', 'vkusvill')
             await expect(page.locator('#order-unknown')).to_be_visible()
+            async def grocery_call(name,store,**fields):
+                n=len(replies)+1
+                queue.append(command(n,'tools/call',{'name':name,'arguments':{'store':store,**fields}}))
+                await wait_replies(n)
+                return replies[-1]['resp_json']['result']['structuredContent']
+            local_only=await grocery_call('plan_grocery_list','magnit',items=[{'url':milk['url'],'quantity':1}])
+            assert local_only['error']=='PRODUCT_REFERENCE_EXPIRED'
+            for shop,expected in [('magnit',15998),('lenta',None),('metro',None)]:
+                found=await grocery_call('search_browser_products',shop,query='milk')
+                lines=[{'url':found['items'][0]['url'],'quantity':2}]
+                draft=await grocery_call('plan_grocery_list',shop,items=lines,max_goods_minor=20000)
+                assert draft['goods_minor']==expected and draft['cart_changed'] is False
+                assert draft['within_budget'] is (True if expected else None)
+                if shop=='lenta':
+                    assert [i['price_text'] for i in found['items']]==['99,09 ₽ С Картой №1',None,None]
+                    card=await grocery_call('plan_grocery_list',shop,items=lines,payment='store_card',max_goods_minor=19817)
+                    assert card['goods_minor']==19818 and card['within_budget'] is False
+                if shop=='metro':
+                    assert found['items'][0]['prices'][0]['unit']=='кг'
             # Hold an empty poll across disconnect to exercise cancellation.
             disconnect_poll = asyncio.get_running_loop().create_future()
             pending_poll = await asyncio.wait_for(disconnect_poll, timeout=5)

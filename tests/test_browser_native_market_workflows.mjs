@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {MCP} from '../extensions/resicart-browser-mcp/protocol.mjs';
 import {BrowserAdapter} from '../extensions/resicart-browser-mcp/adapter.mjs';
-import {comparisonPrice} from '../extensions/resicart-browser-mcp/market-search.mjs';
+import {comparisonPrice,planGroceryList} from '../extensions/resicart-browser-mcp/market-search.mjs';
+import {normalizeObservedPrices} from '../extensions/resicart-browser-mcp/price-observations.mjs';
 import {productFields} from '../extensions/resicart-browser-mcp/observations.mjs';
 import {searchURL,samePageURL} from '../extensions/resicart-browser-mcp/schema.mjs';
 
@@ -65,6 +66,109 @@ test('permission refusal on a later store prevents even the first request',async
  const adapter={permitted:async id=>{if(id==='lamoda')throw Error('STORE_PERMISSION_REQUIRED');},execute:async()=>{sent=true;}};
  const response=await call(adapter,'search_marketplaces',{query:'tea',stores:['ozon','lamoda']});
  assert.equal(response.result.structuredContent.error,'STORE_PERMISSION_REQUIRED');assert.equal(sent,false);
+});
+
+const groceryStore='magnit';
+const groceryURL=id=>`https://magnit.ru/product/${id}-fixture/`;
+const groceryArgs=(...items)=>({store:groceryStore,items});
+const groceryAdapter=({clock=()=>0,contains=async()=>true}={})=>
+ new BrowserAdapter({extension:{inIncognitoContext:false},permissions:{contains}},[groceryStore,'lenta'],{clock});
+function rememberGrocery(adapter,url,price_text,{store=groceryStore,until=600000,prices}={}){
+ const key=store+'|'+url;
+ adapter.refs.set(key,until);
+ adapter.groceryOffers.set(key,{name:'Товар',price_text,prices:prices??
+  normalizeObservedPrices(store,price_text?[{source:'visible_dom',text:price_text}]:[])});
+}
+
+test('grocery draft keeps exact pack arithmetic and budget comparisons offline',async()=>{
+ const adapter=groceryAdapter(),first=groceryURL(1),second=groceryURL(2);
+ rememberGrocery(adapter,first,'0,29 ₽');
+ rememberGrocery(adapter,second,'1 234,56 ₽');
+ const args=groceryArgs({url:first,quantity:3},{url:second,quantity:2});
+ assert.deepEqual(await planGroceryList(adapter,{...args,max_goods_minor:246999}),{
+  store:groceryStore,items:[
+   {url:first,name:'Товар',quantity:3,price_text:'0,29 ₽',unit_minor:29,line_minor:87},
+   {url:second,name:'Товар',quantity:2,price_text:'1 234,56 ₽',unit_minor:123456,line_minor:246912},
+  ],currency:'RUB',payment:'ordinary',known_goods_minor:246999,goods_minor:246999,within_budget:true,
+  delivery_minor:null,stock_verified:false,cart_changed:false,checkout_verified:false,
+ });
+ assert.equal((await planGroceryList(adapter,{...args,max_goods_minor:0})).within_budget,false);
+ assert.equal((await planGroceryList(adapter,args)).within_budget,null);
+});
+
+test('grocery draft rejects duplicate, unobserved, noncanonical, cross-store and expired references',async()=>{
+ let now=0;
+ const adapter=groceryAdapter({clock:()=>now}),url=groceryURL(1),alias=url.slice(0,-1),other=groceryURL(2);
+ const line={url,quantity:1},plan=(...items)=>planGroceryList(adapter,groceryArgs(...items));
+ rememberGrocery(adapter,alias,'100 ₽',{until:599999});
+ rememberGrocery(adapter,url,'100 ₽');
+ rememberGrocery(adapter,'https://lenta.com/product/fixture-1/','100 ₽',{store:'lenta'});
+ adapter.refs.set(groceryStore+'|'+other,600000); // URL alone does not establish a cached offer.
+ await assert.rejects(plan(line,line),{message:'INVALID_ARGUMENTS'});
+ for(const rejected of [alias,other,groceryURL(3),'https://lenta.com/product/fixture-1/']){
+  await assert.rejects(plan({url:rejected,quantity:1}),{message:'PRODUCT_REFERENCE_EXPIRED'});
+ }
+ now=600000;
+ await assert.rejects(plan(line),{message:'PRODUCT_REFERENCE_EXPIRED'});
+});
+
+test('grocery draft reports only the known subtotal for missing or nonordinary prices',async()=>{
+ const adapter=groceryAdapter(),url=groceryURL(1);
+ rememberGrocery(adapter,url,'2,90 ₽');
+ const unresolved=[
+  [null],['от 100 ₽'],['100–150 ₽'],['100 ₽/кг'],['100 ₽ за шт'],['100 ₽ по промокоду'],['100 ₽ с картой'],['100 ₽ старая цена'],
+  ['100 ₽',[{...price(100),source:'json_ld'}]],
+  ['100 ₽',[{...price(100),currency:'USD'}]],
+  ['100 ₽',[{...price(100,'regular'),condition_text:'по карте'}]],
+  ['100 ₽',[price(100),price(150)]],
+  ['100 ₽',[price(100),price(100)]],
+  ['100 ₽',[price(100),price(null)]],
+ ];
+ for(const [index,[caption,prices]] of unresolved.entries()){
+  const unknown=groceryURL(index+2);
+  rememberGrocery(adapter,unknown,caption,{prices});
+  const result=await planGroceryList(adapter,{...groceryArgs({url,quantity:3},{url:unknown,quantity:1}),max_goods_minor:100000});
+  assert.deepEqual(result.items[1],{url:unknown,name:'Товар',quantity:1,price_text:caption,unit_minor:null,line_minor:null},caption);
+  assert.equal(result.known_goods_minor,870,caption);
+  assert.equal(result.goods_minor,null,caption);
+  assert.equal(result.within_budget,null,caption);
+ }
+});
+
+test('grocery draft requires explicit Lenta Card №1 pricing and never fills gaps with ordinary prices',async()=>{
+ const adapter=groceryAdapter(),card='https://lenta.com/product/fixture-1/',regular='https://lenta.com/product/fixture-2/';
+ const cardPrice={...price(42.99,'store_card'),condition_text:'С Картой №1'};
+ rememberGrocery(adapter,card,'42,99 ₽ С Картой №1',{store:'lenta',prices:[cardPrice]});
+ rememberGrocery(adapter,regular,'60 ₽',{store:'lenta'});
+ const cardLine={url:card,quantity:2},regularLine={url:regular,quantity:1};
+ const args={store:'lenta',items:[cardLine],max_goods_minor:8598};
+ const ordinary=await planGroceryList(adapter,args);
+ assert.equal(ordinary.goods_minor,null);
+ const onCard=await planGroceryList(adapter,{...args,payment:'store_card'});
+ assert.equal(onCard.payment,'store_card');
+ assert.equal(onCard.goods_minor,8598);
+ assert.equal(onCard.within_budget,true);
+ const mixed=await planGroceryList(adapter,{...args,payment:'store_card',items:[cardLine,regularLine]});
+ assert.equal(mixed.items[1].unit_minor,null);
+ assert.equal(mixed.known_goods_minor,8598);
+ assert.equal(mixed.goods_minor,null);
+ assert.equal(mixed.within_budget,null);
+ rememberGrocery(adapter,card,'42,99 ₽ С Картой №1',{store:'lenta',prices:[cardPrice,price(60)]});
+ assert.equal((await planGroceryList(adapter,{...args,payment:'store_card'})).goods_minor,null);
+ await assert.rejects(planGroceryList(adapter,{...groceryArgs({url:groceryURL(1),quantity:1}),payment:'store_card'}),
+  {message:'INVALID_ARGUMENTS'});
+});
+
+test('grocery draft honors store permission and cancellation while permission is pending',async()=>{
+ const args=groceryArgs({url:groceryURL(1),quantity:1});
+ const denied=groceryAdapter({contains:async()=>false});
+ await assert.rejects(planGroceryList(denied,args),{message:'STORE_PERMISSION_REQUIRED'});
+ await assert.rejects(planGroceryList(denied,{...args,store:'metro'}),{message:'STORE_NOT_CONNECTED'});
+ const controller=new AbortController();
+ const cancelled=groceryAdapter({contains:async()=>{controller.abort();return true;}});
+ await assert.rejects(planGroceryList(cancelled,args,controller.signal),{message:'STOPPED'});
+ const stopped=groceryAdapter({contains:async()=>{stopped.closed=true;return true;}});
+ await assert.rejects(planGroceryList(stopped,args),{message:'STOPPED'});
 });
 
 test('a different size at the same URL invalidates photos even if the filenames do not change',async()=>{

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {searchURL} from '../extensions/resicart-browser-mcp/schema.mjs';
+import {BrowserAdapter} from '../extensions/resicart-browser-mcp/adapter.mjs';
 import { GROCERY_STORES } from '../extensions/resicart-browser-mcp/grocery-stores.mjs';
 
 const examples = {
@@ -96,3 +97,157 @@ for (const [id, fixture] of Object.entries(examples)) {
     }
   });
 }
+
+function adapterFixture(stores) {
+  const tabs = new Map();
+  let observe, now = 0;
+  const api = {
+    extension: {inIncognitoContext: false},
+    permissions: {contains: async () => true},
+    tabs: {
+      create: async options => {
+        const tab = {id: tabs.size + 1, status: 'complete', incognito: false, ...options};
+        tabs.set(tab.id, tab);
+        return {...tab};
+      },
+      get: async id => ({...tabs.get(id)}),
+      update: async (id, options) => ({...Object.assign(tabs.get(id), options)}),
+    },
+    scripting: {
+      executeScript: async ({target, args: [{kind}]}) => {
+        const url = tabs.get(target.tabId).url;
+        return [{frameId: 0, documentId: url, result: {page_url: url, items: observe(kind, url)}}];
+      },
+    },
+  };
+  return {
+    adapter: new BrowserAdapter(api, stores, {clock: () => now, sleep: async ms => { now += ms; }}),
+    rows: items => { observe = () => items; },
+    observe: reader => { observe = reader; },
+    advance: ms => { now += ms; },
+  };
+}
+
+function card(url, amount, name = 'Молоко 1 л') {
+  const price_text = `${amount} ₽`;
+  return {url, name, price_text, price_candidates: [{text: price_text, source: 'visible_dom'}]};
+}
+
+test('aborting after the DOM read cannot replace an earlier grocery price or repopulate a closed adapter', async () => {
+  for (const mode of ['cancel', 'cursor', 'close']) {
+    const {adapter, rows} = adapterFixture(['magnit']);
+    const [url, other] = [1, 2].map(n => `https://magnit.ru/product/${n}-milk`);
+    const args = {store: 'magnit', query: 'milk', limit: 1};
+    rows([card(url, 89), card(other, 105)]);
+    const first = await adapter.execute('search_browser_products', args);
+    if (mode === 'cursor') args.cursor = first.next_cursor;
+    const controller = new AbortController();
+    const {tabs, scripting} = adapter.api;
+    const read = scripting.executeScript, get = tabs.get;
+    rows([card(url, 1), card(other, 1)]);
+    scripting.executeScript = async request => {
+      const result = await read(request);
+      tabs.get = async id => {
+        if (mode === 'close') adapter.close();
+        else controller.abort();
+        return get(id);
+      };
+      return result;
+    };
+    await assert.rejects(adapter.execute('search_browser_products', args, {signal: controller.signal}), /STOPPED/);
+    const key = `magnit|${url}`;
+    assert.equal(adapter.groceryOffers.get(key)?.price_text, mode === 'close' ? undefined : '89 ₽');
+    assert.equal(adapter.refs.has(key), mode !== 'close');
+  }
+});
+
+test('only guest grocery stores keep validated public offer snapshots', async () => {
+  const {adapter, rows} = adapterFixture(Object.keys(examples));
+  for (const [store, {products: [url]}] of Object.entries(examples)) {
+    const row = card(`${url}?marker=private`, 89);
+    row.price_candidates = [
+      {text: '89 ₽', source: 'visible_dom', private: true},
+      {text: '1 ₽', source: 'private'},
+      {text: '2 ₽\u0000', source: 'visible_dom'},
+    ];
+    rows([{name: 'Некорректный адрес', url: new URL('/account', url).href}, {...row, description: 'Not an offer field'}]);
+    const result = await adapter.execute('search_browser_products', {store, query: 'молоко'});
+    assert.equal(result.items[0].url, url);
+  }
+  assert.deepEqual(adapter.groceryOffers, new Map(['magnit', 'lenta', 'auchan', 'metro'].map(store => [
+    `${store}|${examples[store].products[0]}`,
+    {
+      name: 'Молоко 1 л',
+      price_text: '89 ₽',
+      prices: [{amount: 89, currency: 'RUB', kind: 'unknown', condition_text: null, unit: null, source: 'visible_dom'}],
+    },
+  ])));
+  adapter.close();
+  assert.equal(adapter.groceryOffers.size, 0);
+});
+
+test('search continuation caches the latest read, not buffered prices returned to the caller', async () => {
+  const {adapter, rows} = adapterFixture(['magnit']);
+  const [one, two, three] = [1, 2, 3].map(n => `https://magnit.ru/product/${n}-moloko`);
+  const args = {store: 'magnit', query: 'молоко', limit: 1};
+  rows([card(one, 89), card(two, 90)]);
+  const first = await adapter.execute('search_browser_products', args);
+  const key = `magnit|${one}`;
+  const until = adapter.refs.get(key);
+
+  rows([{url: one, name: 'Молоко без цены'}, card(two, 109), card(three, 119)]);
+  const second = await adapter.execute('search_browser_products', {...args, cursor: first.next_cursor});
+  assert.equal(second.items[0].price_text, '90 ₽');
+  assert.deepEqual(adapter.groceryOffers.get(key), {name: 'Молоко без цены', price_text: null, prices: []});
+  assert.equal(adapter.groceryOffers.get(`magnit|${two}`).prices[0].amount, 109);
+  assert.equal(adapter.groceryOffers.get(`magnit|${three}`).prices[0].amount, 119);
+  assert.equal(adapter.refs.get(`magnit|${three}`), until);
+});
+
+test('catalog and a partial PDP comparison replace offers without sharing returned price objects', async () => {
+  const {adapter, rows, observe} = adapterFixture(['magnit']);
+  const [one, two] = [1, 2].map(n => `https://magnit.ru/product/${n}-moloko`);
+  const key = url => `magnit|${url}`;
+  const store = 'magnit';
+  rows([card(one, 89), card(two, 99)]);
+  await adapter.execute('search_browser_products', {store, query: 'молоко'});
+  rows([card(one, 109), card(two, 119)]);
+  const catalog = await adapter.execute('read_browser_catalog', {store});
+  catalog.items[0].prices[0].amount = 1;
+  catalog.items[0].prices.push({amount: 2});
+  assert.deepEqual(adapter.groceryOffers.get(key(one)).prices.map(price => price.amount), [109]);
+
+  observe((kind, url) => kind === 'product' && url === one
+    ? [{url: one, name: 'Молоко другого объёма', price_text: 'x'.repeat(181)}]
+    : [card(one, 3)]);
+  const partial = await adapter.execute('compare_browser_products', {store, urls: [one, two]});
+  assert.deepEqual(partial.items.map(item => item.url), [one]);
+  assert.deepEqual(partial.errors.map(({url, error}) => ({url, error})), [{url: two, error: 'PAGE_CHANGED'}]);
+  assert.deepEqual(adapter.groceryOffers.get(key(one)), {name: 'Молоко другого объёма', price_text: null, prices: []});
+  assert.equal(adapter.groceryOffers.get(key(two)).prices[0].amount, 119);
+});
+
+test('grocery offer snapshots leave with evicted and expired product references', async () => {
+  const {adapter, rows, advance} = adapterFixture(['magnit']);
+  const store = 'magnit';
+  const url = n => `https://magnit.ru/product/${n}-moloko`;
+  const key = n => `${store}|${url(n)}`;
+  rows([card(url(1), 89)]);
+  await adapter.execute('search_browser_products', {store, query: 'молоко'});
+  for (let start = 2; start <= 482; start += 30) {
+    advance(1);
+    rows(Array.from({length: 30}, (_, i) => card(url(start + i), 99)));
+    await adapter.execute('read_browser_catalog', {store, limit: 30});
+  }
+  assert.equal(adapter.groceryOffers.has(key(1)), false);
+  await assert.rejects(adapter.execute('get_browser_product', {store, url: url(1)}), /PRODUCT_REFERENCE_EXPIRED/);
+  assert.equal(adapter.groceryOffers.get(key(511)).prices[0].amount, 99);
+
+  advance(600000);
+  rows([card(url(512), 109)]);
+  await adapter.execute('read_browser_catalog', {store});
+  assert.deepEqual([...adapter.groceryOffers.keys()], [key(512)]);
+  advance(600000);
+  await assert.rejects(adapter.execute('get_browser_product', {store, url: url(512)}), /PRODUCT_REFERENCE_EXPIRED/);
+  assert.equal(adapter.groceryOffers.has(key(512)), false);
+});

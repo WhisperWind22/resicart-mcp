@@ -76,7 +76,7 @@ export const GROCERY_STORES = {
     card: '.lu-grid__item, .product-card',
     name: '.lu-product-card-name',
     price: '.product-price .main-price',
-    pdpPrice: 'lu-product-page-new .product-price .main-price:not(.product-card *, .lu-grid__item *)',
+    pdpPrice: 'lu-detail-card-price-block .product-price .main-price:not(.product-card *, .lu-grid__item *)',
   },
   auchan: {
     title: 'Ашан',

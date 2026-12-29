@@ -28,6 +28,7 @@ function visiblePrice(store,value,condition=''){
  let kind='unknown';
  if(store==='ozon'&&/^с (?:ozon )?картой$/u.test(label??''))kind='store_card';
  else if(store==='ozon'&&/^без (?:ozon )?карты$/u.test(label??''))kind='regular';
+ else if(store==='lenta'&&label==='с картой №1')kind='store_card';
  else if(store==='wildberries'&&/^с (?:wb|вб) кошельком$/u.test(label??''))kind='wallet';
  else if(store==='yandex_market'&&/^с (?:картой )?яндекс пэй$/u.test(label??''))kind='wallet';
  else if(label==='по промокоду')kind='promo';

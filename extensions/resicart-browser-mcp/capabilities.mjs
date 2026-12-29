@@ -23,6 +23,7 @@ export function capabilities(){
    ozon_fresh:'native supermarket search and per-offer SKU/schema proof; public PDP/photos; search buffer-only cursor; reviews in bounded batches; no verified stock/address',
    lavka_search:'current by default; set_lavka_format or search_grocery_products can select nearby or large. Native radio readback, query echo and format-specific product links; no generic submit'},
   stores:Object.keys(STORES),
+  grocery_list:'plan_grocery_list: Magnit, Lenta, Auchan and METRO. Estimate goods from recent public URLs without opening a cart. No login, delivery, availability or checkout verification.',
   cart_read:'read_browser_cart: once per explicitly shared snapshot in the current connection. All six order stores. Goods, known delivery and VkusVill packaging in kopecks. No address, payment or final checkout verification.',
   order_variants:'list_browser_order_variants: use only observed IDs for the exact recent URL; availability is not guaranteed.',
   cart_edit:'propose_browser_cart_edit: Ozon, AliExpress RU, Wildberries main shop, Yandex Market. One SKU, final quantity (0 removes). Local review and confirmation required. Delivery shown locally only when observed.',

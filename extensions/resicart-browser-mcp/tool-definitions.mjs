@@ -1,4 +1,4 @@
-import {STORES} from './schema.mjs';
+import {STORES,guestGroceryStores} from './schema.mjs';
 import {gallery} from './product-gallery.mjs';
 const string={type:'string',minLength:1,maxLength:200};
 const store={type:'string',enum:Object.keys(STORES)};
@@ -31,6 +31,12 @@ const tool=(name,description,properties,required=[])=>{
  inputSchema:{type:'object',properties,required,additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}};
 };
 export const tools=Object.freeze([
+ tool('plan_grocery_list','Estimate a shopping list from public catalog observations in this connection (last 10 min). No sign-in, store request or cart change. Use exact recent URLs from one store, quantity in whole packs. Budget and prices in kopecks, excluding delivery. If any price is unclear, only known_goods_minor is available. Prices, stock and checkout are not guaranteed.',{
+  store:{type:'string',enum:guestGroceryStores},
+  payment:{type:'string',enum:['ordinary','store_card'],default:'ordinary',description:'Use store_card only for Lenta when explicitly requested (С Картой №1). No fallback between payment conditions.'},
+  items:{type:'array',minItems:1,maxItems:20,items:{type:'object',additionalProperties:false,required:['url','quantity'],properties:{url:product,quantity:{type:'integer',minimum:1,maximum:99}}}},
+  max_goods_minor:{type:'integer',minimum:0,maximum:1000000000}
+ },['store','items']),
  tool('list_browser_order_variants','Read exact public option IDs for a recent marketplace product URL. Optional variant_id probes a user-selected size or offer ID. No guessing: only options verified on this page are listed. Other colors may need a separate product URL. Does not add or guarantee stock.',{
   store:marketplace,url:product,variant_id:variantId
  },['store','url']),

@@ -2,7 +2,8 @@
 import {GROCERY_STORES} from './grocery-stores.mjs';
 import {RETAIL_STORES} from './retail-stores.mjs';
 import {PHARMACY_STORES} from './pharmacy-stores.mjs';
-export const VERSION='0.4.51';
+export const VERSION='0.4.52';
+export const guestGroceryStores=['magnit','lenta','auchan','metro'];
 export const groceryStores=['lavka','ozon_fresh','samokat',...Object.keys(GROCERY_STORES)];
 export const STORES=Object.freeze({
  ozon_fresh:{title:'Ozon Fresh',hosts:['www.ozon.ru','ozon.ru'],root:'https://www.ozon.ru/category/supermarket-25000/?miniapp=supermarket',search:'/category/supermarket-25000/?miniapp=supermarket',query:'text',product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},

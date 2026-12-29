@@ -9,6 +9,15 @@ const id='tunnel_'+ 'a'.repeat(32);
 const config={tunnelId:id,apiKey:'test-local-key-not-real'};
 const rpc=(method,params={},id=1)=>({jsonrpc:'2.0',id,method,params});
 const command=(m=rpc('ping'))=>({request_id:'r1',shard_token:'opaque',command_type:'jsonrpc',channel:'main',jsonrpc:m});
+test('guest grocery plans reject supplied prices, cart commands and invalid quantities before reading a store',async()=>{
+ const m=new MCP({permitted:()=>assert.fail('invalid inputs may not access stores')});
+ const line={url:'https://magnit.ru/product/123-milk',quantity:1};
+ const call=extra=>m.handle(rpc('tools/call',{name:'plan_grocery_list',arguments:{store:'magnit',items:[line],...extra}}));
+ for(const extra of [{store:'ozon'},{submit:true},{payment:'wallet'},{max_goods_minor:-1},{items:[]},
+  {items:Array(21).fill(line)},{items:[{...line,price_text:'1 ₽'}]},...[0,0.5,100].map(quantity=>({items:[{...line,quantity}]}))]){
+  assert.equal((await call(extra)).error.code,-32602);
+ }
+});
 test('Lavka preparation accepts only current observed product links, never a checkout path or a remote confirmation',async()=>{
  let count=0;
  const a=new BrowserAdapter({extension:{inIncognitoContext:false}},['lavka'],{clock:()=>5});

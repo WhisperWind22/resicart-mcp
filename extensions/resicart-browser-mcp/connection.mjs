@@ -25,19 +25,21 @@ export class Connection{
   if(!this.creating)this.creating=(async()=>{if(!await this.exists())await this.api.offscreen.createDocument({url:'offscreen.html',reasons:['WORKERS'],justification:'Run the private MCP transport in a dedicated Worker independently of the settings tab.'});})().finally(()=>{this.creating=null;});
   await this.creating;
  }
- adapter(ids){
+ adapter(ids,session=this.session){
   ids=selected(ids);
-  if(!this.browser||this.browser.closed||JSON.stringify(ids)!==JSON.stringify(this.browser.stores)){
+  // Do not carry local test results or product references into a new tunnel.
+  if(session!==this.session||!this.browser||this.browser.closed||JSON.stringify(ids)!==JSON.stringify(this.browser.stores)){
    if(this.browser?.busy)fail('BROWSER_REQUEST_FAILED');
    this.browser?.close();this.browser=new this.Adapter(this.api,ids);
    this.browser.orders=this.orders;
+   this.session=session;this.client=null;
   }return this.browser;
  }
  async status(){
   const generation=this.generation;
   const host=await this.exists()?await this.host('status'):{active:false,code:'STOPPED'};
   if(generation!==this.generation||this.stopping&&host.active)fail('STOPPED');
-  if(host.active){this.session=host.session;this.adapter(host.stores);}
+  if(host.active){this.adapter(host.stores,host.session);}
   const remembered=await this.saved.view(),stores_status=this.browser&&!this.browser.closed?await this.browser.status():null;
   if(generation!==this.generation)fail('STOPPED');
   return {...host,code:host.active?host.code:this.restoreCode??remembered.code??host.code,remembered,stores_status};
@@ -61,7 +63,7 @@ export class Connection{
    if(host?.active){
     activeHost=true;
     if(ids&&(ids.length!==host.stores?.length||ids.some(id=>!host.stores.includes(id))))fail('BROWSER_REQUEST_FAILED');
-    this.session=host.session;this.adapter(host.stores);
+    this.adapter(host.stores,host.session);
     const slot=await this.activeSavedSlot(host);
     if(generation!==this.generation)fail('STOPPED');
     this.savedSlot=slot;
@@ -76,7 +78,7 @@ export class Connection{
    config=await this.saved.load(r);
    if(generation!==this.generation)fail('STOPPED');
    await this.ensureHost();if(generation!==this.generation)fail('STOPPED');
-   this.adapter(r.stores);this.session=crypto.randomUUID();this.savedSlot=r.slot;this.restoreCode=null;ownsHost=true;
+   this.adapter(r.stores,crypto.randomUUID());this.savedSlot=r.slot;this.restoreCode=null;ownsHost=true;
    await this.host('start',{config,stores:r.stores,session:this.session});config.apiKey='';
    if(generation!==this.generation){await this.host('stop');fail('STOPPED');}
    if(ids){await this.api.storage.local.set({browserMcpPreferences:{stores:r.stores,tunnelId:config.tunnelId}});if(generation!==this.generation)fail('STOPPED');}
@@ -116,7 +118,7 @@ export class Connection{
     const generation=this.generation,host=await this.host('status');
     if(generation!==this.generation)fail('STOPPED');
     if(host.active&&host.session===m.session){
-     this.session=host.session;this.adapter(host.stores);
+     this.adapter(host.stores,host.session);
      const slot=await this.activeSavedSlot(host);if(generation!==this.generation)fail('STOPPED');
      this.savedSlot=slot;
     }
@@ -179,7 +181,7 @@ export class Connection{
     if(m.remember===true){const r=await this.saved.remember(config,ids,()=>generation===this.generation,m.storage??'browser');this.savedSlot=r.slot;}
     else{await this.saved.disable();this.savedSlot=null;}
     if(generation!==this.generation)fail('STOPPED');
-    this.adapter(ids);this.session=crypto.randomUUID();ownsHost=true;await this.host('start',{config,stores:ids,session:this.session});config.apiKey='';
+    this.adapter(ids,crypto.randomUUID());ownsHost=true;await this.host('start',{config,stores:ids,session:this.session});config.apiKey='';
     if(generation!==this.generation){await this.host('stop');fail('STOPPED');}
     await this.api.storage.local.set({browserMcpPreferences:{stores:ids,tunnelId:config.tunnelId}});
     return this.status();

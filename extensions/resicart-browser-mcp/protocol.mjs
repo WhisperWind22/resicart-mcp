@@ -2,7 +2,7 @@ import {VERSION,plain,text,safeCode,groceryStores} from './schema.mjs';
 import {capabilities} from './capabilities.mjs';
 import {gallery,galleryHTML} from './product-gallery.mjs';
 import {tools,productTools,imageTools,statusTools,fashionStore,catalogLimit} from './tool-definitions.mjs';
-import {searchMarkets} from './market-search.mjs';
+import {planGroceryList,searchMarkets} from './market-search.mjs';
 export {tools};
 function validValue(s,v){
  if(s.type==='object')return validArgs(s,v);
@@ -105,6 +105,7 @@ export class MCP{
     else if(params.name==='find_lavka_address')data=await this.adapter.execute('set_browser_delivery_address',{store:'lavka',address:args.address,find:true},options);
     else if(params.name==='set_lavka_format')data=await this.adapter.execute('set_lavka_format',{store:'lavka',...args},options);
     else if(params.name==='get_ozon_delivery_selection')data=await this.adapter.execute('get_browser_delivery_context',{store:'ozon',...args},{signal});
+    else if(params.name==='plan_grocery_list')data=await planGroceryList(this.adapter,args,signal);
     else if(params.name==='search_marketplaces')data=await searchMarkets(this.adapter,args,signal);
     else if(params.name==='apply_ozon_filter')data=await this.adapter.execute('apply_ozon_filter',{store:'ozon',...args},options);
     else if(params.name==='get_search_filters')data=await this.adapter.execute('get_browser_search_filters',{store:'ozon',query:args.query},{signal});

@@ -17,16 +17,18 @@ function searchRows(adapter,id,snapshot,result){
   adapter.pruneProductReferences(id);
   adapter.state(id,'READ');return {...result,...snapshot.lavkaMetadata};
  }
-function observeSearchItems(adapter,id,snapshot,items){
+function observeSearchItems(adapter,id,snapshot,items,signal){
+  abort(signal);if(adapter.closed)fail('STOPPED');
   if(snapshot.until<=adapter.clock())fail('SEARCH_CURSOR_EXPIRED');
   for(const row of items){
    const key=id+'|'+row.url,until=snapshot.until,old=adapter.refs.get(key);adapter.refs.set(key,Number.isFinite(old)?Math.max(old,until):until);
    const urls=imageList(id,[row.image_url,...row.image_urls]);
    if(urls.length)adapter.images.set(key,{url:urls[0],urls,until,snapshot:{tabID:snapshot.tabID,documentURL:snapshot.documentURL,documentId:snapshot.documentId,kind:'catalog',fingerprint:JSON.stringify(urls)}});else adapter.images.delete(key);
   }
+  adapter.rememberGroceryOffers(id,items);
   adapter.pruneProductReferences(id);
  }
-async function collectSearch(adapter,id,snapshot,signal,deadline){
+ async function collectSearch(adapter,id,snapshot,signal,deadline){
   abort(signal);await adapter.permitted(id);if(adapter.clock()>=deadline)fail('BROWSER_TIMEOUT');
   const before=await adapter.tab(id);
   if(before.id!==snapshot.tabID||before.url!==snapshot.documentURL||before.pendingUrl)fail('SEARCH_CURSOR_EXPIRED');
@@ -56,7 +58,7 @@ export async function nextSearch(adapter,id,args,signal,deadline){
    const old=JSON.parse(snapshot.fingerprint);let position=0;
    for(const identity of current.ids)if(identity===old[position])position++;
    if(position!==old.length)fail('SEARCH_CURSOR_EXPIRED');
-   observeSearchItems(adapter,id,snapshot,current.data.items);
+   observeSearchItems(adapter,id,snapshot,current.data.items,signal);
    adapter.searches.append({search_ref:snapshot.search_ref,...binding,items:current.data.items,metadata:current.data,...current.navigation});
    snapshot.fingerprint=JSON.stringify(current.ids);snapshot.navigation=current.navigation;
    if(entry.result||search.batches.length||search.limited||search.next_step===null)return searchRows(adapter,id,snapshot,adapter.searches.next({cursor:args.cursor,...binding}));
@@ -81,7 +83,7 @@ export async function nextSearch(adapter,id,args,signal,deadline){
    for(const identity of current.ids)if(identity===expectedReady[readyPosition])readyPosition++;
    if(readyPosition!==expectedReady.length)fail('SEARCH_CURSOR_EXPIRED');
    if(current.navigation.document_visibility!=='visible'||current.tab.active!==true)fail('CATALOG_NOT_READY');
-   observeSearchItems(adapter,id,snapshot,current.data.items);
+   observeSearchItems(adapter,id,snapshot,current.data.items,signal);
    adapter.searches.append({search_ref:snapshot.search_ref,...binding,items:current.data.items,metadata:current.data,...current.navigation});
    snapshot.fingerprint=JSON.stringify(current.ids);snapshot.navigation=current.navigation;
    const result=adapter.searches.next({cursor:args.cursor,...binding});
@@ -126,7 +128,7 @@ export async function nextSearch(adapter,id,args,signal,deadline){
     }
    }
    const changed=unseen(observed),nextContextKey=crypto.randomUUID();
-   observeSearchItems(adapter,id,snapshot,observed.data.items);
+   observeSearchItems(adapter,id,snapshot,observed.data.items,signal);
    const completed=adapter.searches.complete({cursor:args.cursor,...binding,nextContextKey,items:changed?observed.data.items:[],metadata:observed.data,
     next_step:changed?observed.navigation.next_step:null,continuation_limited:changed?observed.navigation.continuation_limited:'SEARCH_NO_NEW_ITEMS'});
    snapshot.contextKey=nextContextKey;snapshot.fingerprint=JSON.stringify(observed.ids);snapshot.navigation=observed.navigation;

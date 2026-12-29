@@ -12,6 +12,53 @@ export function comparisonPrice(item,payment='ordinary'){
  return amounts.size===1?amounts.values().next().value:null;
 }
 
+function groceryUnitMinor(offer,payment){
+ if(!offer.price_text)return null;
+ let visible;
+ for(const price of offer.prices??[]){
+  if(price.source!=='visible_dom')continue;
+  if(visible)return null;
+  visible=price;
+ }
+ if(!visible||visible.currency!=='RUB'||visible.unit||!(visible.amount>0))return null;
+ if(payment==='store_card'){
+  if(visible.kind!=='store_card'||visible.condition_text!=='С Картой №1')return null;
+ }else if(visible.condition_text||(visible.kind!=='regular'&&visible.kind!=='unknown'))return null;
+ // Normalization round-trips through decimal text; don't multiply fractional rubles.
+ const [whole,fraction='']=String(visible.amount).split('.');
+ const minor=Number(whole+fraction.padEnd(2,'0'));
+ return fraction.length<=2&&Number.isSafeInteger(minor)?minor:null;
+}
+
+export async function planGroceryList(adapter,{store,items,max_goods_minor,payment='ordinary'},signal){
+ if(payment==='store_card'&&store!=='lenta')fail('INVALID_ARGUMENTS');
+ if(adapter.closed||signal?.aborted)fail('STOPPED');
+ await adapter.permitted(store);
+ if(adapter.closed||signal?.aborted)fail('STOPPED');
+ let known_goods_minor=0,allKnown=true;
+ const seen=new Set();
+ const lines=items.map(({url,quantity})=>{
+  if(seen.has(url))fail('INVALID_ARGUMENTS');
+  seen.add(url);
+  const offer=adapter.groceryOffers.get(store+'|'+url);
+  if(!offer||adapter.resolveProduct(store,url)!==url)fail('PRODUCT_REFERENCE_EXPIRED');
+  const {name,price_text}=offer;
+  let unit_minor=groceryUnitMinor(offer,payment),line_minor=null;
+  if(unit_minor!==null){
+   const subtotal=unit_minor*quantity;
+   if(Number.isSafeInteger(known_goods_minor+subtotal)){
+    line_minor=subtotal;
+    known_goods_minor+=subtotal;
+   }else unit_minor=null;
+  }
+  if(line_minor===null)allKnown=false;
+  return {url,name,quantity,price_text,unit_minor,line_minor};
+ });
+ return {store,items:lines,currency:'RUB',payment,known_goods_minor,goods_minor:allKnown?known_goods_minor:null,
+  within_budget:allKnown&&max_goods_minor!==undefined?known_goods_minor<=max_goods_minor:null,
+  delivery_minor:null,stock_verified:false,cart_changed:false,checkout_verified:false};
+}
+
 export async function searchMarkets(adapter,{stores,query,limit=5,sort='relevance',payment='ordinary',max_price,min_rating},signal){
  if(new Set(stores).size!==stores.length)fail('INVALID_ARGUMENTS');
  for(const id of stores)await adapter.permitted(id);

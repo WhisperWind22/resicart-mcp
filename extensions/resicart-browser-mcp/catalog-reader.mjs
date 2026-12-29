@@ -35,6 +35,23 @@ function readCatalogPage({expectedURL,store,kind,limit},spec){
   const found=root.querySelectorAll(selector);
   return found.length>64?[]:[...found].filter(el=>visible(el)&&!el.closest(excluded));
  };
+ // Lenta renders rubles and kopecks as separate blocks. Never join an
+ // unlabeled accent price or treat a struck previous price as the retail one.
+ function lentaPrice(el){
+  const block=el.closest(kind==='product'?'lu-detail-card-price-block':'lu-product-card-footer');
+  if(!block)return null;
+  const labels=nodes(block,kind==='product'?'.card-label':'.product-with-card');
+  if(labels.length!==1||clean(labels[0].innerText)!=='С Картой №1')return null;
+  const parts=nodes(el,'.view-price-main');
+  if(parts.length!==1||parts[0].children.length!==3)return null;
+  const [rub,kop,symbol]=parts[0].children;
+  if(!rub.matches('.view-price-rubles')||!kop.matches('.view-price-kopecks')||!symbol.matches('.view-price-currency')||
+    !visible(rub)||!visible(kop)||!visible(symbol)||clean(symbol.innerText)!=='₽')return null;
+  const whole=clean(rub.innerText),fraction=clean(kop.innerText);
+  if(!/^(?:\d{1,7}|\d{1,3}(?: \d{3}){1,2})$/.test(whole)||!/^\d{2}$/.test(fraction)||
+    clean(el.innerText).replaceAll(' ','')!==whole.replaceAll(' ','')+fraction+'₽')return null;
+  return `${whole},${fraction} ₽ С Картой №1`;
+ }
  function priceText(root,selector,productRoot=null){
   const values=new Set();
   for(const el of nodes(root,selector)){
@@ -50,7 +67,18 @@ function readCatalogPage({expectedURL,store,kind,limit},spec){
    }
    if(struck)continue;
    let text=clean(el.innerText,180).replace(/(\d)\s*([.,])\s*(\d{2})(?=\s|₽|$)/gu,'$1$2$3');
-   if(store==='metro'&&el.querySelector('.currency-symbol.ruble-PT'))text=text.replace(/ д$/u,' ₽');
+   if(store==='lenta'){
+    text=lentaPrice(el);
+    if(!text)return null;
+   }
+   if(store==='metro'){
+    if(el.querySelector('.currency-symbol.ruble-PT'))text=text.replace(/ д$/u,' ₽');
+    const units=nodes(el.parentElement,'.product-price__unit');
+    if(units.length!==1)return null;
+    const unit=clean(units[0].innerText);
+    if(!unit)return null;
+    if(!/^\/\s*шт\.?$/iu.test(unit))text+=' '+unit;
+   }
    if(store==='eapteka')text=text.replace(/^Цена (?=\d)/u,'');
    if(!text||!/[0-9]/u.test(text))continue;
    // Do not invent a currency for bare numbers, infer discounts or split ranges.
