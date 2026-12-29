@@ -9,8 +9,8 @@ const product=id=>`https://www.ozon.ru/product/milk-${id}/?miniapp=supermarket`;
 const row=id=>({url:product(id),name:'Milk '+id,price_text:'100 ₽',image_url:'https://ir.ozone.ru/milk.jpg',fresh_offer:{sku:String(id),delivery_schema:'131',purchase_capacity:20}});
 const page=(url,items=[row(123)])=>({page_url:url,fresh_channel_verified:true,items});
 const rpc=(name,args)=>({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}});
-function fixture(){
- let id=0,dropProof=false;const tabs=new Map(),scripts=[],updates=[];
+function fixture(readResult=()=>null){
+ let id=0,dropProof=false,now=0;const tabs=new Map(),scripts=[],updates=[],waits=[];
  const api={extension:{inIncognitoContext:false},permissions:{contains:async()=>true},tabs:{
   create:async o=>{const t={id:++id,url:o.url,status:'complete',incognito:false};tabs.set(t.id,t);return {...t};},
   get:async id=>{if(!tabs.has(id))throw Error(`No tab with id: ${id}.`);return {...tabs.get(id)};},
@@ -18,10 +18,12 @@ function fixture(){
  },scripting:{executeScript:async o=>{scripts.push(o);const t=tabs.get(o.target.tabId),fresh=o.args[0].store==='ozon_fresh';
   let items=o.args[0].kind==='product'?[row(123)]:[row(123),row(124),row(125)];
   if(!fresh)items=items.map(r=>({...r,url:r.url.split('?')[0]}));
-  const r=fresh?page(t.url,items):{page_url:t.url,items};if(dropProof)delete r.fresh_channel_verified;
+  const r=readResult(o.args[0],scripts.length)??(fresh?page(t.url,items):{page_url:t.url,items});if(dropProof)delete r.fresh_channel_verified;
   return [{frameId:0,documentId:'doc-'+t.id,result:r}];
  }}};
- return {api,tabs,scripts,updates,a:new BrowserAdapter(api,['ozon','ozon_fresh'],{sleep:async()=>{}}),dropProof:()=>dropProof=true};
+ return {api,tabs,scripts,updates,waits,a:new BrowserAdapter(api,['ozon','ozon_fresh'],{
+  clock:()=>now,sleep:async ms=>{waits.push(ms);now+=ms;}
+ }),dropProof:()=>dropProof=true};
 }
 test('Fresh is a separate opt-in store with existing Ozon/CDN permission scope',()=>{
  assert.equal(STORES.ozon_fresh.root,root);assert.deepEqual(permissions(['ozon_fresh']),permissions(['ozon']));
@@ -69,6 +71,63 @@ test('Fresh uses its own tab, references and buffered cursors; no Fresh scroll i
  assert.ok(f.scripts.every(o=>o.func.name!=='scrollOzonSearch'));
  const pdp=await f.a.execute('get_browser_product',{store:'ozon_fresh',url:a.items[0].url});assert.equal(pdp.items[0].fresh_membership_source,'native_product_offer');
  f.dropProof();await assert.rejects(f.a.execute('get_browser_product',{store:'ozon_fresh',url:a.items[0].url}),/FRESH_CHANNEL_UNVERIFIED/);
+});
+test('new Fresh searches settle missing widgets by read only, with the exact user query',async()=>{
+ const query='  молоко + 2,5%  ',target=searchURL('ozon_fresh',query);
+ const f=fixture((args,count)=>[
+  {error:'CATALOG_NOT_READY'},
+  {error:'FRESH_CHANNEL_UNVERIFIED',fresh_widgets_pending:true},
+  {error:'FRESH_OFFER_UNVERIFIED',fresh_widgets_pending:true}
+ ][count-1]);
+ const result=await f.a.execute('search_browser_products',{store:'ozon_fresh',query,limit:1});
+ assert.equal(result.items[0].fresh_offer.sku,'123');
+ assert.equal(f.tabs.size,1);assert.deepEqual(f.updates,[]);
+ assert.deepEqual(f.waits,[400,200,200]);
+ assert.ok(f.scripts.every(o=>o.func.name==='readPage'&&o.args[0].expectedURL===target&&
+  o.args[0].expectedQuery===query&&o.args[0].settleFreshSearch===true));
+ const next=await f.a.execute('search_browser_products',{store:'ozon_fresh',query,cursor:result.next_cursor});
+ assert.equal(next.items[0].sku,'124');
+ assert.equal(new URL(target).searchParams.get('text'),query);
+});
+test('Fresh settles after one navigation in an already owned tab',async()=>{
+ const f=fixture((args,count)=>count===2?{error:'FRESH_CHANNEL_UNVERIFIED',fresh_widgets_pending:true}:null);
+ const store='ozon_fresh',query='молоко';
+ await f.a.execute('search_browser_products',{store,query:'хлеб'});
+ const result=await f.a.execute('search_browser_products',{store,query});
+ assert.equal(result.items[0].fresh_offer.sku,'123');
+ assert.deepEqual(f.waits,[200]);
+ assert.deepEqual(f.updates,[{url:searchURL(store,query),active:false}]);
+ assert.equal(f.tabs.size,1);
+});
+test('persistent missing Fresh widgets keep their proof errors within the bounded window',async()=>{
+ for(const error of ['FRESH_CHANNEL_UNVERIFIED','FRESH_OFFER_UNVERIFIED']){
+  const f=fixture(()=>({error,fresh_widgets_pending:true}));
+  await assert.rejects(f.a.execute('search_browser_products',{store:'ozon_fresh',query:'молоко'}),{message:error});
+  assert.equal(f.waits.reduce((sum,ms)=>sum+ms,0),2000);
+  assert.ok(f.scripts.length>1&&f.scripts.length<=11);
+  assert.deepEqual(f.updates,[]);
+ }
+ const f=fixture(()=>({error:'FRESH_OFFER_UNVERIFIED',fresh_widgets_pending:true}));
+ await assert.rejects(f.a.execute('search_browser_products',{store:'ozon_fresh',query:'молоко'},{operationDeadline:450}),
+  {message:'FRESH_OFFER_UNVERIFIED'});
+ assert.equal(f.waits.reduce((sum,ms)=>sum+ms,0),450);
+});
+test('Fresh aborts settling on invalid proof, challenge, or an already open catalog',async()=>{
+ for(const error of ['FRESH_CHANNEL_UNVERIFIED','FRESH_OFFER_UNVERIFIED','SEARCH_QUERY_UNVERIFIED','CHALLENGE_REQUIRED']){
+  const f=fixture(()=>({error}));
+  await assert.rejects(f.a.execute('search_browser_products',{store:'ozon_fresh',query:'молоко'}),{message:error});
+  assert.deepEqual(f.waits,[]);assert.equal(f.scripts.length,1);
+ }
+ const mid=fixture((args,count)=>count===1?{error:'FRESH_CHANNEL_UNVERIFIED',fresh_widgets_pending:true}:{error:'SEARCH_QUERY_UNVERIFIED'});
+ await assert.rejects(mid.a.execute('search_browser_products',{store:'ozon_fresh',query:'молоко'}),{message:'SEARCH_QUERY_UNVERIFIED'});
+ assert.deepEqual(mid.waits,[200]);
+ const f=fixture((args,count)=>count===1?null:{error:'FRESH_CHANNEL_UNVERIFIED',fresh_widgets_pending:true});
+ const args={store:'ozon_fresh',query:'молоко'};
+ await f.a.execute('search_browser_products',args);
+ await assert.rejects(f.a.execute('search_browser_products',args),{message:'FRESH_CHANNEL_UNVERIFIED'});
+ await assert.rejects(f.a.execute('read_browser_catalog',{store:'ozon_fresh'}),{message:'FRESH_CHANNEL_UNVERIFIED'});
+ assert.deepEqual(f.waits,[]);assert.deepEqual(f.updates,[]);
+ assert.equal(f.scripts[1].args[0].expectedQuery,args.query);
 });
 test('Fresh opt-out and uncommissioned filter operations fail before browser work',async()=>{
  const f=fixture(),a=new BrowserAdapter(f.api,['ozon']);

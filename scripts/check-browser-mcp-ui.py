@@ -432,6 +432,28 @@ async def main():
             assert replies[-1]['resp_json']['result']['structuredContent']=={'state':'review_required','store':'vkusvill'}, replies[-1]
             await expect(page.locator('#order-details')).to_contain_text('Fixture Private House', timeout=6000)
             assert 'Fixture Private House' not in json.dumps([replies,await page.evaluate('chrome.storage.local.get(null)')])
+            async def share_grocery(store,goods,delivery,total):
+                await page.click('#order-preview')
+                await expect(page.locator('#order-basket')).to_contain_text('Fixture salt')
+                await page.fill('#order-budget',str(total//100-1))
+                await expect(page.locator('#order-balance')).to_contain_text('Сверх бюджета: 1,00')
+                if os.environ.get('LOCALCART_SCREENSHOTS'):
+                    folder=Path(os.environ['LOCALCART_SCREENSHOTS'])
+                    folder.mkdir(parents=True,exist_ok=True)
+                    await page.locator('#order-sharing').screenshot(path=str(folder/f'{store}-budget.png'))
+                await page.locator('#order-grant button').click()
+                await expect(page.locator('#order-privacy')).to_contain_text('Следующий запрос')
+                seq=len(replies)+1
+                queue.append(command(seq,'tools/call',{'name':'read_browser_cart','arguments':{'store':store,'max_total_minor':total}}))
+                await wait_replies(seq)
+                shared=replies[-1]['resp_json']['result']['structuredContent']
+                assert shared['goods_minor']==goods and shared['delivery_minor']==delivery
+                assert shared['total_with_delivery_minor']==total and shared['within_budget'] is True
+                assert all(key not in shared for key in ('address','payment','account','slot','seller','nonce','fingerprint'))
+                assert 'Fixture Private House' not in json.dumps(replies)
+                return shared
+            vv=await share_grocery('vkusvill',5000,14900,20700)
+            assert vv['packaging_minor']==800
             assert cart_events == ['/fixture-add']
             await page.fill('#order-amount', '50')
             await expect(page.locator('#order-submit')).to_be_disabled()
@@ -471,19 +493,23 @@ async def main():
             assert rejected['clicked'] is False and not lavka_events
             await conflict.close()
             await page.bring_to_front()
-            queue.append(command(15,'tools/call',{'name':'search_browser_products','arguments':{'store':'lavka','query':'salt'}}))
-            await wait_replies(15)
+            seq=len(replies)+1
+            queue.append(command(seq,'tools/call',{'name':'search_browser_products','arguments':{'store':'lavka','query':'salt'}}))
+            await wait_replies(seq)
             result = replies[-1]['resp_json']['result']
             assert not result['isError'], result
             lavka_item = result['structuredContent']['items'][0]
-            queue.append(command(16,'tools/call',{'name':'prepare_browser_order','arguments':{'store':'lavka','items':[{'url':lavka_item['url'],'quantity':1}]}}))
-            await wait_replies(16)
+            seq=len(replies)+1
+            queue.append(command(seq,'tools/call',{'name':'prepare_browser_order','arguments':{'store':'lavka','items':[{'url':lavka_item['url'],'quantity':1}]}}))
+            await wait_replies(seq)
             assert replies[-1]['resp_json']['result']['structuredContent']=={'state':'review_required','store':'lavka'}, replies[-1]
             await expect(page.locator('#order-details')).to_contain_text('365,00', timeout=6000)
             await expect(page.locator('#order-details')).to_contain_text('500 г')
             await expect(page.locator('#order-amount-label')).to_be_hidden()
             await expect(page.locator('#order-amount')).to_be_hidden()
             await expect(page.locator('#order-submit')).to_be_hidden()
+            shared_lavka=await share_grocery('lavka',11600,24900,36500)
+            assert shared_lavka['items'][0]['amount']=='500 г'
             assert lavka_events == ['/fixture-add']
             if screenshot:
                 await page.locator('#order-panel').screenshot(path=str(out/'lavka-handoff.png'))

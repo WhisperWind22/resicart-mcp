@@ -38,13 +38,18 @@
 <p id="order-lavka-help" hidden>В Лавке расширение только готовит корзину и по вашей кнопке открывает расчёт на сайте. Проверьте условия на сайте и оплатите заказ самостоятельно, если они подходят.</p>
 <p id="order-cart-help" hidden>Лимит проверяется по сумме корзины без доставки. Если магазин показывает более высокую цену без своей карты, для лимита учитывается она. Это не окончательная сумма заказа. Кнопка «Открыть корзину» переключает на проверенную вкладку корзины, не переходя к оформлению. Доставку и оплату выберите сами и оформите заказ на сайте.</p>
 <p id="order-wb-help" hidden>Wildberries: только раздел «Магазин». У других продавцов сверяются название раздела и счётчик, их товары не входят в лимит. Не переключайте вкладки корзины.</p>
-<div id="order-sharing" hidden>
+<div id="order-sharing">
 <h3>Проверка корзины без изменений</h3>
 <p>Сначала посмотрите состав и стоимость здесь. Для чтения не нужен лимит. Чат ничего не получит без отдельного разрешения.</p>
 <button type="button" id="order-preview" disabled>Показать корзину только мне</button>
 <div id="order-summary" hidden>
 <ul id="order-basket"></ul>
 <p id="order-total"></p>
+<div id="order-budget-fields">
+<label for="order-budget">Сравнить сумму с бюджетом, ₽ (необязательно)</label>
+<input id="order-budget" type="text" inputmode="decimal" autocomplete="off" maxlength="17" aria-describedby="order-balance">
+<p class="small" id="order-balance" role="status"></p>
+</div>
 <p id="order-privacy" role="status"></p>
 <div class="actions"><span id="order-grant"></span><button type="button" id="order-discard" disabled>Закрыть и отозвать доступ</button></div>
 </div>

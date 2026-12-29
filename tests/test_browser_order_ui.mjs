@@ -108,6 +108,36 @@ test('cart preview requires an explicit click on the still visible one-shot gran
  assert.deepEqual(requests(f,'order-limit'),[]);
 }));
 
+test('VkusVill local budget includes packaging, never grants write access or sends the local budget',()=>withUI({},async f=>{
+ const sharing={items:[],nonce:'cart-only',empty:false,approved:false,connected:true,expires:Date.now()+60000,
+  goods_minor:5000,delivery_minor:14900,packaging_minor:800,total_with_delivery_minor:20700};
+ f.setView({...idle(),sharing});await f.poll();
+ assert.match(f.get('order-total').textContent,/Упаковка: 8,00 ₽.*207,00 ₽/);
+ const budget=f.get('order-budget'),balance=f.get('order-balance');
+ for(const [value,re] of [['206,99',/Сверх бюджета: 0,01 ₽/],['207',/совпадает/],['208.50',/Останется 1,50 ₽/],['-10',/Введите/]]){
+  enter(budget,value);assert.match(balance.textContent,re);
+ }
+ await f.get('order-grant').children[0].onclick(trusted);
+ assert.deepEqual(requests(f,'cart-share'),[control('cart-share',{nonce:'cart-only'})]);
+ assert.deepEqual(requests(f,'order-limit'),[]);
+ await f.selectStore('lavka');assert.equal(budget.value,'');assert.equal(balance.textContent,'');
+ f.setView({...idle(),sharing:{...sharing,packaging_minor:undefined,items:lavkaReview('sample').lines,
+  nonce:'next',delivery_minor:null,total_with_delivery_minor:null}},'lavka');
+ await f.poll();enter(budget,'300');
+ assert.match(f.get('order-basket').text,/Ягоды · 250 г/);
+ assert.match(balance.textContent,/итог с доставкой не подтверждён/);
+}));
+
+test('a poll during a slow disclosure keeps revocation usable without other order controls',()=>withUI({view:review('cart')},async f=>{
+ f.setView({state:'reading_cart'});await f.poll();
+ assert.equal(f.get('order-summary').hidden,false);
+ assert.equal(f.get('order-budget-fields').hidden,true);
+ for(const id of ['enable','preview','submit','handoff','cancel'])assert.equal(f.get('order-'+id).disabled,true);
+ assert.equal(f.get('order-grant').children.length,0);
+ await f.get('order-discard').onclick(trusted);
+ assert.deepEqual(requests(f,'cart-discard'),[control('cart-discard',{})]);
+}));
+
 test('opt-in uses an exact ruble cap and revokes locally without a permission request',()=>withUI({},async f=>{
  const cap=f.get('order-cap'),enable=f.get('order-enable');
  for(const rejected of ['0','-2','10000.01','10,001','1e2','1 000','NaN']){

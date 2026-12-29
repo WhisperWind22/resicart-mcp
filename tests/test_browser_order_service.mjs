@@ -243,10 +243,147 @@ test('a local discard cancels an in-flight cart disclosure before returning the 
  f.beforeScript=async()=>{begun.resolve();await wait.promise;};
  const read=f.order.readCart();
  await begun.promise;
+ assert.deepEqual(await f.view(),{state:'reading_cart'});
  const cancel=f.order.control('cart-discard');
  wait.resolve();
  await assert.rejects(read,/STOPPED/);
  await cancel;
+ await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+});
+for(const store of ['vkusvill','lavka']){
+ const lavka=store==='lavka',id=lavka?salt:sku,otherId=lavka?snack:other;
+ test(`${store}: read-only sharing separates goods, delivery and packaging and returns only cart details`,async()=>{
+  const f=fixture({store});
+  f.counts.set(id,2);f.counts.set(otherId,1);
+  f.onInspect=s=>{
+   s.lines[0].variant='private variant';
+   s.quote.payment=f.details.payment;
+   s.quote.slot=f.details.slot;
+   s.quote.seller=f.details.seller;
+  };
+  await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+  f.permission=false;
+  await assert.rejects(f.order.control('cart-preview'),/STORE_PERMISSION_REQUIRED/);
+  assert.deepEqual(f.tabCalls,[]);
+  f.permission=true;
+  const {sharing}=await shareCart(f);
+  const expected={
+   store,empty:false,scope:'cart',currency:'RUB',goods_minor:1500,delivery_minor:200,
+   total_with_delivery_minor:lavka?1700:1800,...(lavka?{}:{packaging_minor:100}),
+   items:[
+    {sku:id,title:lavka?'Соль розовая гималайская Из Лавки':`Fixture item ${id}`,quantity:2,
+     unit_minor:500,line_minor:1000,...(lavka?{amount:'500 г'}:{})},
+    {sku:otherId,title:lavka?'Тестовый снек':`Fixture item ${otherId}`,quantity:1,
+     unit_minor:500,line_minor:500,...(lavka?{amount:'35 г'}:{})},
+   ],checkout_verified:false,stock_verified:false
+  };
+  assert.deepEqual(sharing,{...expected,approved:true,nonce:sharing.nonce,expires:121000,connected:true});
+  assert.deepEqual(await f.order.readCart({max_total_minor:expected.total_with_delivery_minor-1}),{...expected,within_budget:false});
+  await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+  await assert.rejects(f.order.prepare(lavka?[lavkaLine()]:[line()]),/ORDER_DISABLED/);
+  await assert.rejects(f.order.proposeEdit(id,0),/INVALID_ORDER_LINES/);
+  for(const action of ['order-cart','order-check','order-plan','order-apply'])
+   await assert.rejects(f.order.control(action),/ORDER_INVALID_ACTION/);
+  assert.deepEqual(f.memory,{local:{},session:{}});
+  assert.equal(f.tabs.size,0);
+  assert.deepEqual(f.clicks(),[]);
+ });
+ test(`${store}: empty baskets and missing optional share details are allowed`,async()=>{
+  const f=fixture({store});
+  await shareCart(f);
+  assert.deepEqual(await f.order.readCart({max_total_minor:1}),{
+   store,empty:true,scope:'cart',currency:'RUB',goods_minor:0,delivery_minor:null,
+   total_with_delivery_minor:null,items:[],within_budget:null,checkout_verified:false,stock_verified:false,
+  });
+  f.counts.set(id,1);
+  f.onInspect=s=>{
+   if(lavka)delete s.lines[0].amount;
+   else{
+    delete s.quote.packaging_minor;
+    s.quote.total_minor-=100;
+   }
+  };
+  await shareCart(f);
+  const result=await f.order.readCart({max_total_minor:700});
+  assert.equal(result.total_with_delivery_minor,700);
+  assert.equal(result.within_budget,true);
+  assert.equal(Object.hasOwn(result, 'packaging_minor'),false);
+  assert.equal(Object.hasOwn(result.items[0], 'amount'),false);
+ });
+ test(`${store}: unsafe prices, quantities and inconsistent delivered quotes cannot be shared`,async()=>{
+  const f=fixture({store});
+  f.counts.set(id,1);f.counts.set(otherId,1);
+  for(const [change,error] of [
+   [s=>{s.lines[0].quantity=1.5;},'ORDER_PAGE_UNAVAILABLE'],
+   [s=>{s.lines[0].quantity=Number.MAX_SAFE_INTEGER+1;},'ORDER_PAGE_UNAVAILABLE'],
+   [s=>{s.lines[0].unit_minor=-500;},'ORDER_PAGE_UNAVAILABLE'],
+   [s=>{s.lines[0].line_minor+=1;},'ORDER_PAGE_UNAVAILABLE'],
+   [s=>{s.lines[0].line_minor=s.lines[0].unit_minor=Number.MAX_SAFE_INTEGER;},'ORDER_QUOTE_UNAVAILABLE'],
+   [s=>{s.quote.total_minor+=200;},'ORDER_QUOTE_UNAVAILABLE'],
+   [s=>{s.quote.delivery_minor=Number.MAX_SAFE_INTEGER+1;},'ORDER_QUOTE_UNAVAILABLE'],
+   lavka?[s=>{s.quote.products_minor+=200;},'ORDER_QUOTE_UNAVAILABLE']:
+    [s=>{s.quote.packaging_minor=-100;},'ORDER_QUOTE_UNAVAILABLE'],
+   ...(lavka?[[s=>{s.lines[0].amount=f.details.address;},'ORDER_PAGE_UNAVAILABLE']]:[]),
+  ]){
+   f.onInspect=change;
+   await assert.rejects(f.order.control('cart-preview'),{message:error});
+   await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+  }
+  assert.equal(f.tabs.size,0);
+  assert.deepEqual(f.clicks(),[]);
+ });
+ test(`${store}: sharing a review does not change it; checkout withdraws cart sharing`,async()=>{
+  const f=fixture({store});
+  const view=await (lavka?preparedLavka(f):prepared(f));
+  const saved=structuredClone(f.memory);
+  const checkout=()=>lavka?f.handoff(view.nonce):f.confirm(view.nonce);
+  await shareCart(f);
+  await f.order.readCart();
+  assert.deepEqual(await f.view(),view);
+  assert.deepEqual(f.memory,saved);
+
+  await shareCart(f);
+  const read=f.order.readCart();
+  const checkoutWhileReading=checkout();
+  await assert.rejects(read,/STOPPED/);
+  await assert.rejects(checkoutWhileReading,/ORDER_BUSY/);
+  assert.deepEqual(await f.view(),view);
+
+  await shareCart(f);
+  if(lavka)assert.equal((await checkout()).handed_off,true);
+  else{
+   assert.equal((await checkout()).state,'unknown');
+   assert.equal(f.submissions,1);
+  }
+  await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+ });
+}
+test('grocery approval is store-specific, expires, and cannot survive a connection or delivery-context change',async()=>{
+ const f=fixture(),lavka=fixture({store:'lavka',shared:f});
+ f.counts.set(sku,1);
+ await shareCart(f);
+ await assert.rejects(lavka.order.readCart(),/CART_SHARE_REQUIRED/);
+ f.now+=120000;
+ await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+ await shareCart(f);
+ f.connection='second';
+ await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+ await shareCart(f);
+ f.details.address='Другой тестовый адрес';
+ await assert.rejects(f.order.readCart(),/ORDER_CART_CHANGED/);
+ await shareCart(f);
+ await assert.rejects(f.order.prepare([line()]),/ORDER_DISABLED/);
+ await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
+});
+test('discard cancels a grocery preview even before its first read and revokes already approved sharing',async()=>{
+ const f=fixture({store:'lavka'}),otherService=f.service();
+ const preview=f.order.control('cart-preview');
+ const discard=otherService.control('cart-discard');
+ await assert.rejects(preview,/STOPPED/);
+ await discard;
+ assert.deepEqual(f.tabCalls,[]);
+ await shareCart(f);
+ await otherService.control('cart-discard');
  await assert.rejects(f.order.readCart(),/CART_SHARE_REQUIRED/);
 });
 test('an Ozon sibling is discoverable only on a matching canonical link, not selectable on the original SKU',async()=>{

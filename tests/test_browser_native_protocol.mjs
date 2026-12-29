@@ -52,7 +52,7 @@ test('cart disclosure is scoped and cannot be granted through tools; variant loo
   variants:async(link,{variant_id})=>({url:link,selected_id:variant_id,variants:[{id:'456',url:'https://www.ozon.ru/product/fixture-456/'}]})}]]);
  const m=new MCP(a),call=(name,extra)=>m.handle(rpc('tools/call',{name,arguments:{store,...extra}}));
  for(const name of ['cart-preview','cart-share','cart-discard'])assert.equal((await call(name)).error.code,-32602);
- for(const input of [{nonce:'123'},{store:'lavka'},{max_total_minor:-10},{approved:true}])
+ for(const input of [{nonce:'123'},{store:'ozon_fresh'},{max_total_minor:-10},{approved:true}])
   assert.equal((await call('read_browser_cart',input)).error.code,-32602);
  assert.equal((await call('read_browser_cart')).result.structuredContent.error,'CART_SHARE_REQUIRED');
  const variants=()=>call('list_browser_order_variants',{url,variant_id:'123'});

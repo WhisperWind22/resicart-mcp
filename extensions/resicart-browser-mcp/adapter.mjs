@@ -437,6 +437,7 @@ export class BrowserAdapter extends BrowserTabs{
  }
  async read(name,args,{signal,operationDeadline=Infinity}={}){
    let target,reviewPageTarget=null,kind='catalog';const id=args.store;const limit=args.limit??(name==='get_browser_reviews'&&['ozon','ozon_fresh'].includes(id)?30:10);const lavkaUI=name==='search_browser_products'&&id==='lavka';
+   const freshSearch=name==='search_browser_products'&&id==='ozon_fresh';
    const exactOzonSKU=name==='search_browser_products'&&id==='ozon'&&typeof args.query==='string'&&/^[1-9][0-9]{0,19}$/.test(args.query)?args.query:null;
    let lavkaState=null;
    if(lavkaUI&&!text(args.query))fail('INVALID_ARGUMENTS');
@@ -581,13 +582,20 @@ export class BrowserAdapter extends BrowserTabs{
    const lavkaReads=formatSelection?.changed?Math.ceil(35000/400):24;
    let maxReads=lavkaUI?lavkaReads:['aliexpress','lamoda'].includes(id)||id==='wildberries'&&kind==='product'||ozonReviews?32:8;
    let settleUntil=null,aliReviewSettleUntil=null,recheckedPageChange=false;
+   const settleFreshSearch=freshSearch&&navigated;
+   let freshSettleUntil=null,freshPendingError=null;
    diagnostic.navigation_settling={navigated,waited_reads:0,budget_exhausted:false};diagnostic.delivery_tab_activated=false;
    let reviewDispatchStarted=false,reviewDetailsRequested=false,reviewActivated=false,reviewWindowFocused=false,productTabActivated=false;
    let productDetailsStarted=false,productDetailsRevealed=false;
    let deliveryPrepareStarted=false,deliveryPreparedDocument=null,deliveryPrepareUntil=null;
    for(let attempt=0;attempt<maxReads;attempt++){
     this.stage(id,'dom_read');
-    abort(signal);await this.permitted(id);if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');const before=await this.tab(id);
+    abort(signal);await this.permitted(id);const readStart=this.clock();
+    if(freshPendingError&&readStart>=freshSettleUntil){
+     diagnostic.navigation_settling.budget_exhausted=true;
+     this.stage(id,'result_validation');fail(freshPendingError);
+    }
+    if(readStart>=deadline)fail('BROWSER_TIMEOUT');const before=await this.tab(id);
     diagnostic.phase='before_read';diagnostic.attempt=attempt+1;diagnostic.before=navigationView(id,target,before,matchesTarget);
     diagnostic.after=null;diagnostic.document_unchanged=null;diagnostic.reader_error=null;
     if(before.pendingUrl){
@@ -610,7 +618,7 @@ export class BrowserAdapter extends BrowserTabs{
     if(['catalog','filters'].includes(readKind)&&!catalogURL(id,before.url))fail('WRONG_PAGE');
     if(kind==='delivery'&&!catalogURL(id,before.url)&&!sameProductURL(id,before.url,before.url))fail('WRONG_PAGE');
     let evaluated;
-    try{evaluated=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',...pageScript({store:id,kind:readKind,limit:redirectedSearch?1:name==='search_browser_products'&&scrollStores.has(id)?500:kind==='reviews'||name==='search_browser_products'?30:limit,expectedURL:before.url,...(name==='search_browser_products'&&scrollStores.has(id)&&!redirectedSearch?{searchCollection:true}:{}),...(lavkaUI?{expectedQuery:args.query}:{}),...(['product','reviews'].includes(readKind)?{diagnostics:true}:{}),...(kind==='reviews'?{...(ozonReviews?{reviewCollection:true}:{})}:{})})});}
+    try{evaluated=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',...pageScript({store:id,kind:readKind,limit:redirectedSearch?1:name==='search_browser_products'&&scrollStores.has(id)?500:kind==='reviews'||name==='search_browser_products'?30:limit,expectedURL:before.url,...(name==='search_browser_products'&&scrollStores.has(id)&&!redirectedSearch?{searchCollection:true}:{}),...(lavkaUI||freshSearch?{expectedQuery:args.query}:{}),...(settleFreshSearch?{settleFreshSearch}:{}),...(['product','reviews'].includes(readKind)?{diagnostics:true}:{}),...(kind==='reviews'?{...(ozonReviews?{reviewCollection:true}:{})}:{})})});}
     catch{fail('BROWSER_REQUEST_FAILED');}
     abort(signal);if(this.closed)fail('STOPPED');
     const r=evaluated?.find(x=>x.frameId===0)?.result;
@@ -622,6 +630,7 @@ export class BrowserAdapter extends BrowserTabs{
     }
     if(kind==='reviews')diagnostic.review_ui=reviewUIView(r?.review_ui,before);
     const after=await this.tab(id);
+    freshPendingError=null;
     diagnostic.phase='after_read';diagnostic.after=navigationView(id,target,after,matchesTarget);diagnostic.document_unchanged=after.url===before.url;
     if(after.id!==before.id)fail('PAGE_CHANGED');
     if(after.pendingUrl){
@@ -641,6 +650,18 @@ export class BrowserAdapter extends BrowserTabs{
     if(ozonChannel&&target&&r?.error==='PAGE_CHANGED'&&!recheckedPageChange&&matchesTarget(after.url)&&
      attempt<maxReads-1&&this.clock()<deadline){
      recheckedPageChange=true;await this.sleep(Math.min(200,deadline-this.clock()),signal);continue;
+    }
+    // Only a new Fresh search gets a post-load window for missing widgets.
+    // Keep the reader's proof error if the widgets never mount.
+    if(settleFreshSearch&&r?.fresh_widgets_pending===true&&
+     (r.error==='FRESH_CHANNEL_UNVERIFIED'||r.error==='FRESH_OFFER_UNVERIFIED')){
+     const now=this.clock(),settling=diagnostic.navigation_settling;
+     freshSettleUntil??=Math.min(deadline,now+2000);
+     if(now<freshSettleUntil&&settling.waited_reads<10){
+      freshPendingError=r.error;settling.waited_reads++;maxReads++;
+      await this.sleep(Math.min(200,freshSettleUntil-now),signal);continue;
+     }
+     settling.budget_exhausted=true;
     }
     // AliExpress can mount rows before its client adds the selected sku_id
     // to the review URL. Do not register document-bound references yet.

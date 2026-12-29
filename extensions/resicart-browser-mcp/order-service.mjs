@@ -9,7 +9,7 @@ import {fail, permissions, plain, productURL, text} from './schema.mjs';
 const LAVKA_ORIGIN='https://lavka.yandex.ru', LAVKA_CHECK=LAVKA_ORIGIN+'/check';
 function settings(cart,page,suffix='',product){
  return {cart,page,product,guard:'browserMcpOrderGuard'+suffix,session:'browserMcpOrderReview'+suffix,
-  consent:'browserMcpOrderConsent'+suffix,operations:new WeakMap(),revocations:new WeakMap()};
+  consent:'browserMcpOrderConsent'+suffix,operations:new WeakMap(),revocations:new WeakMap(),shares:new WeakMap()};
 }
 const stores={
  vkusvill:settings('https://vkusvill.ru/cart/',orderPage),
@@ -41,6 +41,7 @@ const lavkaURL=/^https:\/\/lavka\.yandex\.ru\/(?:supermarket\/)?good\/([A-Za-z0-
 const amount=v=>Number.isSafeInteger(v)&&v>=0;
 const positive=v=>amount(v)&&v>0;
 const variantText=v=>text(v,160)&&v.trim().length>0;
+const packageText=v=>text(v,160)&&/^\d+(?:[.,]\d+)?\s*(г|кг|мл|л|шт\.?|уп\.?)$/iu.test(v);
 const tabId=v=>Number.isSafeInteger(v)&&v>=0;
 const token=v=>typeof v==='string'&&/^[0-9a-f-]{36}$/.test(v);
 const accountKey=(store,account)=>addressDigest(store+'\0'+account);
@@ -111,7 +112,7 @@ function guardShape(guard,store){
   amount(p.notAfter)&&(['review_required','proposal'].includes(p.phase)?hex(p.review)&&p.notAfter===0:p.review===null);
 }
 
-function readSnapshot(result,store){
+function readSnapshot(result,store,cartRead){
  if(!plain(result)||!hex(result.account)||!hex(result.fingerprint)||typeof result.empty!=='boolean'||
   !Array.isArray(result.lines)||result.empty!==(result.lines.length===0))fail('ORDER_PAGE_UNAVAILABLE');
  if(result.lines.length>MAX_LINES)fail('ORDER_CART_CHANGED');
@@ -124,11 +125,12 @@ function readSnapshot(result,store){
  const lines=result.lines.map(line=>{
   if(!plain(line)||!validSKU(line.sku)||seen.has(line.sku)||!text(line.title,400)||
    !Number.isSafeInteger(line.quantity)||line.quantity<1||!amount(line.unit_minor)||!amount(line.line_minor)||
-   lavka&&!text(line.amount,160)||
-   market&&(!positive(line.unit_minor)||line.line_minor!==line.quantity*line.unit_minor||!variantText(line.variant)))fail('ORDER_PAGE_UNAVAILABLE');
+   lavka&&(cartRead?Object.hasOwn(line,'amount')&&!packageText(line.amount):!text(line.amount,160))||
+   (market||cartRead)&&(!positive(line.unit_minor)||line.line_minor!==line.quantity*line.unit_minor)||
+   market&&!variantText(line.variant))fail('ORDER_PAGE_UNAVAILABLE');
   seen.add(line.sku);total+=line.quantity;
   const item={sku:line.sku,title:line.title,quantity:line.quantity,unit_minor:line.unit_minor,line_minor:line.line_minor};
-  if(lavka)item.amount=line.amount;
+  if(lavka&&line.amount!==undefined)item.amount=line.amount;
   if(market){item.variant=line.variant;subtotal+=line.line_minor;}
   return item;
  }).sort((a,b)=>a.sku<b.sku?-1:1);
@@ -145,6 +147,12 @@ function readSnapshot(result,store){
     quote.delivery_minor=q.delivery_minor;
    }
   }
+ }else if(cartRead){
+  if(!result.empty&&plain(q)&&amount(q.total_minor)&&amount(q.delivery_minor)&&
+   (lavka?amount(q.products_minor):!Object.hasOwn(q,'packaging_minor')||amount(q.packaging_minor))){
+   quote={total_minor:q.total_minor,delivery_minor:q.delivery_minor,
+    ...(lavka?{products_minor:q.products_minor}:Object.hasOwn(q,'packaging_minor')?{packaging_minor:q.packaging_minor}:{})};
+  }
  }else if(lavka){
   if(plain(q)&&amount(q.total_minor)&&amount(q.delivery_minor)&&amount(q.products_minor)){
    quote={total_minor:q.total_minor,delivery_minor:q.delivery_minor,products_minor:q.products_minor};
@@ -155,6 +163,18 @@ function readSnapshot(result,store){
    address:q.address,slot:q.slot,payment:q.payment,seller:q.seller};
  }
  return {account:result.account,fingerprint:result.fingerprint,empty:result.empty,lines,quote,...externalFields(result)};
+}
+
+function cartPrices({empty,lines,quote},grocery){
+ if(empty)return {goods_minor:0,delivery_minor:null,total_with_delivery_minor:null};
+ const {delivery_minor,packaging_minor,total_minor,products_minor}=quote;
+ if(!grocery)return {goods_minor:total_minor,delivery_minor:delivery_minor??null,
+  total_with_delivery_minor:delivery_minor===undefined?null:total_minor+delivery_minor};
+ const goods_minor=lines.reduce((sum,line)=>sum+line.line_minor,0);
+ if(!amount(goods_minor)||products_minor!==undefined&&products_minor!==goods_minor||
+  total_minor!==goods_minor+delivery_minor+(packaging_minor??0))fail('ORDER_QUOTE_UNAVAILABLE');
+ return {goods_minor,delivery_minor,total_with_delivery_minor:total_minor,
+  ...(packaging_minor===undefined?{}:{packaging_minor})};
 }
 
 function hasCounts(snapshot,expected,priorSku,priorQuantity){
@@ -201,7 +221,7 @@ function planEdit(snapshot,sku,quantity,limit){
 
 export class OrderService{
  #api;#local;#session;#clock;#store;#settings;
- #connection;#share=null;#options=new Map();
+ #connection;#options=new Map();
  constructor(api,{clock=()=>Date.now(),store='vkusvill',connection=()=>null}={}){
   this.#connection=connection;
   if(typeof store!=='string'||!Object.hasOwn(stores,store))fail('ORDER_INVALID_ACTION');
@@ -263,7 +283,7 @@ export class OrderService{
   return {state:phase,limit_minor:guard.limit_minor,...(guard.baseline?{allow_existing:true}:{}),...extra};
  }
 
- async #current(guard){
+ async #current(guard,{reconcile=true}={}){
   let phase=guard.pending?.phase;
   if(!phase)return {guard,view:this.#state(guard,'idle')};
   const stored=await this.#readSession();
@@ -272,7 +292,7 @@ export class OrderService{
    if(guard.baseline&&sameToken&&stored.expires>this.#clock()&&stored.baseline===guard.baseline&&
     await reviewKey(stored)===guard.pending.review)
     return {guard,view:this.#state(guard,phase,{proposal:stored.proposal,nonce:stored.nonce})};
-   phase='failed';guard=await this.#transition(guard,phase);
+   phase='failed';
   }
   if(phase==='review_required'){
    const review=stored?.review, now=this.#clock();
@@ -285,22 +305,24 @@ export class OrderService{
     return {guard,review,view:this.#state(guard,phase,{lines,quote:review.snapshot.quote,nonce:stored.nonce,expires:review.expires,
      ...(review.edit?{edit:review.edit}:{}),...(review.edited?{edited:true}:{})})};
    }
-   phase='failed';guard=await this.#transition(guard,phase);
+   phase='failed';
   }else if(phase==='preparing'||phase==='submitting'){
-   // These phases must be persisted before calling executeScript. With no in-flight
-   // operation in this worker we cannot distinguish a crash before or after click.
-   phase='unknown';guard=await this.#transition(guard,phase,guard.pending.notAfter);
+   // With no in-flight operation we cannot distinguish a crash before or after click.
+   phase='unknown';
   }
+  if(!reconcile)return {guard,view:this.#state(guard,phase,
+   sameToken&&stored.review===null?{nonce:stored.nonce}:{})};
+  if(phase!==guard.pending.phase)guard=await this.#transition(guard,phase,phase==='unknown'?guard.pending.notAfter:0);
   const nonce=sameToken?stored.nonce:crypto.randomUUID();
   if(!sameToken||stored.review!==null)await this.#saveSession({id:guard.pending.id,nonce,review:null});
   return {guard,view:this.#state(guard,phase,{nonce})};
  }
 
- async #exclusive(work,{revocation=false}={}){
+ async #exclusive(work,{revocation=false,cartRead=false}={}){
   const {operations,revocations}=this.#settings;
   if(!this.#local||!this.#session)fail('ORDER_STORAGE_FAILED');
   if(operations.has(this.#local)||!revocation&&revocations.has(this.#local))fail('ORDER_BUSY');
-  const active={phase:null,limit_minor:0,revoked:false,done:null};
+  const active={phase:null,limit_minor:0,revoked:false,cartRead,done:null};
   operations.set(this.#local,active);
   active.done=Promise.resolve().then(()=>work(active));
   try{return await active.done;}catch(e){fail(localErrors.has(e?.message)?e.message:'ORDER_PAGE_UNAVAILABLE');}
@@ -397,12 +419,12 @@ export class OrderService{
   return {documentId:result.documentId,value:result.result};
  }
 
- async #inspect(ctx,id,doc){
+ async #inspect(ctx,id,doc,cartRead=false){
   for(;;){
    await this.#ready(ctx,id,this.#settings.cart);
    const target=doc?{tabId:id,documentIds:[doc]}:{tabId:id,frameIds:[0]};
    const {documentId,value}=await this.#script(ctx,target,{op:'inspect'});
-   if(!value.error)return {documentId,snapshot:readSnapshot(value,this.#store)};
+   if(!value.error)return {documentId,snapshot:readSnapshot(value,this.#store,cartRead)};
    if(value.error!=='ORDER_PAGE_UNAVAILABLE')fail('ORDER_PAGE_UNAVAILABLE');
    await this.#wait(ctx);
   }
@@ -535,7 +557,7 @@ export class OrderService{
   const owner={},ctx={owner,active,signal,deadline:this.#clock()+PAGE_MS};
   try{
    await this.#permitted(ctx);await this.#newTab(ctx,owner);
-   const {snapshot}=await this.#inspect(ctx,owner.id);
+   const {snapshot}=await this.#inspect(ctx,owner.id,undefined,true);
    if(!snapshot.empty&&!snapshot.quote)fail('ORDER_QUOTE_UNAVAILABLE');
    return snapshot;
   }finally{
@@ -545,42 +567,57 @@ export class OrderService{
  }
 
  #sharing(){
-  if(this.#share&&(this.#share.session!==this.#connection()||this.#clock()>=this.#share.expires))this.#share=null;
-  return this.#share;
+  const {shares}=this.#settings,share=shares.get(this.#local);
+  if(share?.service!==this)return null;
+  if(share.session===this.#connection()&&this.#clock()<share.expires)return share;
+  shares.delete(this.#local);
+  return null;
+ }
+
+ #revokeShare(){
+  const {operations,shares}=this.#settings;
+  shares.delete(this.#local);
+  const active=operations.get(this.#local);
+  if(active?.cartRead)active.revoked=true;
+  return active;
+ }
+
+ #shareKey(snapshot){
+  // Grocery fingerprints also bind the private delivery context without retaining it in the view.
+  return this.#settings.product?baselineKey(snapshot):reviewKey(snapshot);
  }
 
  async #preview(active){
-  active.previewing=true;
-  this.#share=null;
+  const {shares,product}=this.#settings;
+  shares.delete(this.#local);
   const session=this.#connection(),snapshot=await this.#readCart(active);
-  const {empty,lines,quote}=snapshot;
+  const {empty,lines}=snapshot;
   const view={store:this.#store,empty,scope:this.#store==='wildberries'?'main_shop':'cart',
-   items:lines.map(({sku,title,quantity,unit_minor,line_minor})=>({sku,title,quantity,unit_minor,line_minor})),
-   currency:'RUB',goods_minor:empty?0:quote.total_minor,delivery_minor:quote?.delivery_minor??null,
-   total_with_delivery_minor:quote?.delivery_minor===undefined?null:quote.total_minor+quote.delivery_minor,
-   checkout_verified:false,stock_verified:false};
-  const key=await baselineKey(snapshot);
+   items:lines.map(({sku,title,quantity,unit_minor,line_minor,amount})=>({sku,title,quantity,unit_minor,line_minor,
+    ...(amount===undefined?{}:{amount})})),
+   currency:'RUB',...cartPrices(snapshot,!product),checkout_verified:false,stock_verified:false};
+  const key=await this.#shareKey(snapshot);
   if(active.revoked||session!==this.#connection())fail('STOPPED');
-  this.#share={session,key,view,nonce:crypto.randomUUID(),expires:this.#clock()+TTL,approved:false};
-  return this.#share;
+  shares.set(this.#local,{service:this,session,key,view,nonce:crypto.randomUUID(),expires:this.#clock()+TTL,approved:false});
  }
 
  async readCart({signal,max_total_minor}={}){
   return this.#exclusive(async active=>{
-   active.readingCart=true;
+   if(active.revoked)fail('STOPPED');
    const share=this.#sharing();
    if(!share?.approved||!share.session)fail('CART_SHARE_REQUIRED');
-   this.#share=null;
+   this.#settings.shares.delete(this.#local);
    const snapshot=await this.#readCart(active,signal);
-   const key=await baselineKey(snapshot);
+   const key=await this.#shareKey(snapshot);
    this.#check({active,signal,deadline:share.expires});
    if(share.session!==this.#connection()||share.key!==key)fail('ORDER_CART_CHANGED');
    const view=share.view,total=view.total_with_delivery_minor;
    return max_total_minor===undefined?view:{...view,within_budget:total===null?null:total<=max_total_minor};
-  });
+  },{cartRead:true});
  }
 
  async prepare(lines,{signal}={}){
+  this.#revokeShare();
   const {cart,product}=this.#settings,market=!!product,lavka=this.#store==='lavka';
   const requested=requestedLines(lines,this.#store);
   return this.#exclusive(async active=>{
@@ -588,7 +625,6 @@ export class OrderService{
    if(guard.pending)fail(['preparing','submitting','unknown'].includes(guard.pending.phase)?'ORDER_OUTCOME_UNKNOWN':'ORDER_PENDING');
    if(!guard.limit_minor)fail('ORDER_DISABLED');
    for(const {url,variant_id} of requested.values())this.#checkOption(url,variant_id);
-   this.#share=null;
    const owner={},ctx={active,signal,owner,deadline:this.#clock()+PREPARE_MS};
    let guarded=false,dirty=false,unconfirmed=false;
    const claim=async notAfter=>{guard=await this.#transition(guard,'preparing',notAfter);};
@@ -698,7 +734,9 @@ export class OrderService{
  // Only the local settings page sees the cart and nonce. An MCP proposal
  // may stage a review, but never reaches a mutation in the store.
  async proposeEdit(sku,quantity,{signal}={}){
-  if(!this.#settings.product||!marketSku(sku)||!amount(quantity)||quantity>MAX_QUANTITY)fail('INVALID_ORDER_LINES');
+  if(!this.#settings.product)fail('INVALID_ORDER_LINES');
+  this.#revokeShare();
+  if(!marketSku(sku)||!amount(quantity)||quantity>MAX_QUANTITY)fail('INVALID_ORDER_LINES');
   return this.#exclusive(async active=>{
    // Never look up a proposed SKU on the MCP path: even a different error
    // for an absent SKU would disclose basket membership.
@@ -749,7 +787,6 @@ export class OrderService{
  }
 
  async #applyEdit(active,guard,review){
-  this.#share=null;
   const {sku,quantity}=review.edit;
   const owner={id:review.tabId,url:this.#settings.cart};
   const ctx={active,owner,deadline:Math.min(review.expires,this.#clock()+PREPARE_MS)};
@@ -811,7 +848,7 @@ export class OrderService{
  }
 
  async #disable(){
-  this.#share=null;
+  this.#revokeShare();
   const {operations,revocations}=this.#settings;
   if(!this.#local||!this.#session)fail('ORDER_STORAGE_FAILED');
   const inFlight=revocations.get(this.#local);
@@ -902,30 +939,29 @@ export class OrderService{
 
  async control(action,data={}){
   const storeAction=this.#store==='vkusvill'?'order-submit':'order-handoff';
+  const cartAction=['cart-preview','cart-share','cart-discard'].includes(action);
   if(data.store!==undefined&&data.store!==this.#store||
    Object.hasOwn(data,'allow_existing')&&(action!=='order-limit'||!this.#settings.product||typeof data.allow_existing!=='boolean')||
-   !(action===storeAction||['order-view','order-limit','order-cancel','order-resolve'].includes(action)||
-     this.#settings.product&&['order-cart','order-check','order-plan','order-apply','cart-preview','cart-share','cart-discard'].includes(action)))fail('ORDER_INVALID_ACTION');
+   !(action===storeAction||cartAction||['order-view','order-limit','order-cancel','order-resolve'].includes(action)||
+     this.#settings.product&&['order-cart','order-check','order-plan','order-apply'].includes(action)))fail('ORDER_INVALID_ACTION');
+  if(action===storeAction||['order-check','order-plan','order-apply'].includes(action))this.#revokeShare();
   if(action==='order-limit'){
    if(!amount(data.limit_minor)||data.limit_minor>CAP)fail('INVALID_ORDER_LIMIT');
    if(data.limit_minor===0)return this.#disable();
   }
   if(action==='cart-discard'){
-   this.#share=null;
-   const active=this.#settings.operations.get(this.#local);
-   if(active){
-    if(active.readingCart||active.previewing)active.revoked=true;
-    await active.done.catch(()=>{});
-   }
+   const active=this.#revokeShare();
+   if(active)await active.done.catch(()=>{});
   }
   if(action==='order-view'){
    const active=this.#settings.operations.get(this.#local);
+   if(active?.cartRead)return {state:'reading_cart'};
    if(active?.phase)return this.#state(active,active.phase);
   }
   return this.#exclusive(async active=>{
-   const current=await this.#current(await this.#stored());
+   const current=await this.#current(await this.#stored(),{reconcile:!cartAction});
    const {guard,view,review}=current;
-   if(action==='cart-discard'){this.#share=null;return view;}
+   if(action==='cart-discard')return view;
    if(action==='cart-preview')await this.#preview(active);
    if(action==='cart-share'){
     const share=this.#sharing();
@@ -974,6 +1010,6 @@ export class OrderService{
    if(action==='order-resolve'&&this.#clock()<guard.pending.notAfter)fail('ORDER_BUSY');
    await this.#saveSession(null);const next=await this.#transition(guard,null);
    return this.#state(next,'idle');
-  });
+  },{cartRead:action==='cart-preview'});
  }
 }

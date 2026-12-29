@@ -18,7 +18,8 @@ function fixture({kind='catalog',url=root,bar={context,text:'milk'},grids=[{item
  const state=value=>({getAttribute:()=>JSON.stringify(value)});
  globalThis.location={href:url};globalThis.getComputedStyle=()=>({display:'block',visibility:'visible'});globalThis.fetch=()=>{throw Error('no fetch');};
  globalThis.document={title:challenge?'Доступ ограничен':'Milk',body:{innerText:'Milk'},readyState,visibilityState:'visible',querySelector:()=>null,querySelectorAll:selector=>{
-  if(selector==='[id^="state-searchBarDesktop-"][data-state]')return bar?[state(bar)]:[];
+  if(selector==='[id^="state-searchBarDesktop-"][data-state]')return !bar?[]:(Array.isArray(bar)?bar:[bar]).map(value=>
+   typeof value==='string'?{getAttribute:()=>value}:state(value));
   if(selector==='[id^="state-tileGridDesktop-"][data-state]')return raw?[{getAttribute:()=>raw}]:grids.map(state);
   if(selector==='[id^="state-webAddToCart-"][data-state]')return offers.map(state);
   if(selector==='a[href]')return [a];
@@ -55,6 +56,48 @@ test('Fresh retries absent widgets during interactive document readiness',()=>{
  fixture({readyState:'interactive',raw:'not JSON'},read=>assert.equal(read().error,'FRESH_OFFER_UNVERIFIED'));
  fixture({readyState:'interactive',grids:[{items:[]}]},read=>assert.equal(read().error,'FRESH_OFFER_UNVERIFIED'));
  fixture({grids:[]},read=>assert.equal(read().error,'FRESH_OFFER_UNVERIFIED'));
+});
+test('only missing native widget states in a new completed Fresh search can settle',()=>{
+ const search={expectedQuery:'milk',settleFreshSearch:true};
+ for(const [args,error] of [[{bar:null},'FRESH_CHANNEL_UNVERIFIED'],[{grids:[]},'FRESH_OFFER_UNVERIFIED'],
+  [{bar:null,grids:[]},'FRESH_CHANNEL_UNVERIFIED']]){
+  fixture(args,read=>{
+   assert.deepEqual(read(search),{error,fresh_widgets_pending:true});
+   assert.deepEqual(read({expectedQuery:'milk'}),{error});
+  });
+  fixture({...args,readyState:'interactive'},read=>assert.deepEqual(read(search),{error:'CATALOG_NOT_READY'}));
+ }
+ fixture({kind:'product',url:product,bar:null},read=>assert.deepEqual(read(search),{error:'FRESH_CHANNEL_UNVERIFIED'}));
+ fixture({kind:'product',url:product,offers:[]},read=>assert.deepEqual(read(search),{error:'FRESH_OFFER_UNVERIFIED'}));
+});
+test('Fresh search does not settle invalid context, query, offers, or challenges',()=>{
+ const search={expectedQuery:'milk',settleFreshSearch:true},invalid=offer();
+ invalid.multiButton.expressButton.addToCart.skuId='999';
+ for(const [args,error] of [
+  [{url:'https://www.ozon.ru/search/?text=milk',bar:null},'FRESH_CHANNEL_UNVERIFIED'],
+  [{bar:{context:{...context,contextTitle:'Ozon'},text:'milk'},grids:[]},'FRESH_CHANNEL_UNVERIFIED'],
+  [{bar:[{context,text:'milk'},{context,text:'milk'}],grids:[]},'FRESH_CHANNEL_UNVERIFIED'],
+  [{bar:'not JSON',grids:[]},'FRESH_OFFER_UNVERIFIED'],
+  [{bar:{context,text:'bread'},grids:[]},'SEARCH_QUERY_UNVERIFIED'],
+  [{url:root.replace('&text=milk',''),bar:null},'SEARCH_QUERY_UNVERIFIED'],
+  [{url:root+'&text=milk',bar:null},'SEARCH_QUERY_UNVERIFIED'],
+  [{url:root.replace('milk','bread'),bar:null},'SEARCH_QUERY_UNVERIFIED'],
+  [{grids:[{items:[]}]},'FRESH_OFFER_UNVERIFIED'],
+  [{grids:[{items:[invalid]}]},'FRESH_OFFER_UNVERIFIED'],
+  [{raw:'not JSON'},'FRESH_OFFER_UNVERIFIED'],
+  [{bar:null,grids:[{items:[invalid]}]},'FRESH_CHANNEL_UNVERIFIED'],
+  [{bar:null,challenge:true},'CHALLENGE_REQUIRED']
+ ])fixture(args,read=>assert.deepEqual(read(search),{error}));
+});
+test('Fresh search separately verifies the requested text in the route and native bar',()=>{
+ const query='  молоко + 2,5%  ',url=new URL(root);
+ url.searchParams.set('text',query);
+ fixture({url:url.href,bar:{context,text:query}},read=>{
+  const result=read({expectedQuery:query,settleFreshSearch:true});
+  assert.equal(result.search_query,query);
+  assert.equal(result.items[0].fresh_offer.sku,'123');
+  assert.deepEqual(read({expectedQuery:query.trim(),settleFreshSearch:true}),{error:'SEARCH_QUERY_UNVERIFIED'});
+ });
 });
 test('branding or food names cannot substitute for Fresh offer identity',()=>{
  const mutations=[r=>delete r.multiButton,r=>r.multiButton.expressButton.addToCart.skuId='999',r=>r.multiButton.expressButton.addToCart.actionButton.common.action.params.id='999',

@@ -31,6 +31,7 @@ const cartStates={
  handed_off:'Корзина открыта. Проверьте условия, выберите доставку и оплату и оформите заказ самостоятельно на сайте.'
 };
 const errors=new Map(Object.entries({
+ CART_SHARE_REQUIRED:'Просмотр устарел или нет подключения к магазину. Проверьте подключение и откройте корзину заново.',
  EXTENSION_RELOAD_REQUIRED:'Перезагрузите расширение и откройте настройки ResiCart заново.',
  INVALID_ORDER_LIMIT:'Введите сумму больше нуля и не больше 10 000 ₽, с точностью до копеек.',
  ORDER_INVALID_NONCE:'Подтверждение больше не действует. Сверьте актуальное состояние.',
@@ -48,7 +49,6 @@ const errors=new Map(Object.entries({
  STORE_PERMISSION_REQUIRED:'Выдайте доступ к выбранному магазину через «Открыть» в списке магазинов.'
 }));
 const cartErrors=new Map(Object.entries({
- CART_SHARE_REQUIRED:'Просмотр устарел или нет подключения к магазину. Проверьте подключение и откройте корзину заново.',
  ORDER_CART_EMPTY:'В этом разделе корзины нет товаров.',
  INVALID_ORDER_LINES:'Проверьте артикул и количество: до 10 единиц на корзину.',
  ORDER_OUTCOME_UNKNOWN:'Сначала вручную проверьте корзину.',
@@ -67,7 +67,8 @@ export function mountOrderUI(document,control){
  const cart=get('cart'),edit=get('edit'),change=get('change'),approval=get('approval'),check=get('check');
  let apply;
  const preview=get('preview'),summary=get('summary'),grant=get('grant'),discard=get('discard');
- let shareButton,shareKey;
+ const budget=get('budget'),balance=get('balance');
+ let shareButton,shareKey,approvedView;
  let emptied=false;
  let existingApproved=false;
  function resetExisting(){existing.checked=false;existingApproved=false;}
@@ -92,7 +93,6 @@ export function mountOrderUI(document,control){
   get('cart-help').hidden=!cartOnly;
   get('existing-options').hidden=!cartOnly;
   get('edit-help').hidden=!cartOnly;
-  get('sharing').hidden=!cartOnly;
   get('wb-help').hidden=store!=='wildberries';
   get('empty-rule').textContent=cartOnly?'По умолчанию нужна пустая корзина.':'Нужна пустая корзина.';
   get('vkusvill-help').hidden=!canSubmit();
@@ -109,27 +109,43 @@ export function mountOrderUI(document,control){
   get('checked-label').textContent=canSubmit()?'Я проверил(а) историю заказов и корзину ВкусВилла и знаю, был ли оформлен заказ.'
    :`Я проверил(а) корзину ${lavka?'Лавки':'магазина'} и знаю результат подготовки.`;
  }
+ function renderBalance(){
+  const total=current?.sharing?.total_with_delivery_minor;
+  const n=minorAmount(budget.value);
+  balance.textContent=!budget.value?'Сравнение выполняется здесь и не разрешает покупки.':
+   n===null?'Введите сумму в рублях с точностью до копеек.':
+   total==null?'Сравнение недоступно: итог с доставкой не подтверждён.':
+   n===total?'Сумма точно совпадает с бюджетом.':
+   n>total?`Останется ${money(n-total)}.`:`Сверх бюджета: ${money(total-n)}.`;
+ }
+ budget.oninput=renderBalance;
  function renderShare(enabled){
-  const share=isCartOnly()&&current?.sharing;
+  const share=current?.sharing;
   const valid=share&&Date.now()<share.expires;
-  preview.disabled=!enabled||!isCartOnly();
-  summary.hidden=!valid;
-  discard.disabled=!enabled||!valid;
-  const key=valid?`${store}:${share.nonce}:${share.approved}`:'';
-  if(shareKey!==key){
+  const reading=current?.state==='reading_cart';
+  preview.disabled=!enabled||reading;
+  summary.hidden=!valid&&!reading;
+  get('budget-fields').hidden=!valid;
+  discard.disabled=!enabled||!valid&&!reading;
+  const key=valid?`${store}:${share.nonce}`:reading?'reading_cart':'';
+  if(shareKey!==key||valid&&share.approved!==approvedView){
+   approvedView=valid&&share.approved;
+   if(shareKey!==key){budget.value='';balance.textContent='';}
    shareKey=key;grant.replaceChildren();shareButton=null;
    const basket=get('basket'),total=get('total'),privacy=get('privacy');
-   basket.replaceChildren();total.textContent='';privacy.textContent='';
+   basket.replaceChildren();total.textContent='';privacy.textContent=reading?'Идёт проверка корзины. Чтение ещё можно отменить.':'';
    if(valid){
     const {nonce,delivery_minor:fee,total_with_delivery_minor:sum}=share;
     basket.replaceChildren(...share.items.map(item=>cell('li',
-     `${item.title} · SKU ${item.sku} · ${item.quantity} × ${money(item.unit_minor)} = ${money(item.line_minor)}`)));
+     `${item.title}${item.amount?' · '+item.amount:''} · SKU ${item.sku} · ${item.quantity} × ${money(item.unit_minor)} = ${money(item.line_minor)}`)));
     total.textContent=share.empty?'В этом разделе корзины нет товаров.':
      `Товары: ${money(share.goods_minor)}. `+(fee===null?'Доставка и итог неизвестны.':
-      `Доставка: ${money(fee)}. С доставкой: ${money(sum)}.`)+' Наличие и итог при оформлении не подтверждены.';
+      `Доставка: ${money(fee)}. `+(share.packaging_minor!==undefined?`Упаковка: ${money(share.packaging_minor)}. `:'')+
+      `С доставкой: ${money(sum)}.`)+' Наличие и итог при оформлении не подтверждены.';
+    renderBalance();
     privacy.textContent=!share.connected?'Локальный просмотр. Магазин не подключён к чату.':
      (share.approved?'Следующий запрос может получить':'Можно один раз передать подключённому чату')+
-     ` показанные товары, артикулы, количество и суммы до ${dates.format(share.expires)}. Без адреса и способа оплаты.`;
+     ` показанные товары, артикулы, количество и суммы до ${dates.format(share.expires)}. Разрешение действует для подключения, не отдельной переписки. Бюджет из поля выше, адрес и способ оплаты не передаются.`;
     if(share.connected&&!share.approved){
      const button=cell('button','Разрешить чату одно чтение');button.type='button';
      button.onclick=event=>{
@@ -216,7 +232,7 @@ export function mountOrderUI(document,control){
   // The worker assigns a new nonce whenever it issues a new immutable quote.
   const key=store+':'+status+':'+(current?.nonce??'')+':'+(current?.expires??'')+':'+(current?.limit_minor??'');
   if(key!==shown){shown=key;resetConfirmation();renderQuote();}
-  const message=(statusMessage(status==='idle'&&handedOff?'handed_off':status)??'Состояние заказа пока не доступно.')+(current?current.limit_minor>0
+  const message=status==='reading_cart'?'Проверяю корзину без изменений.':(statusMessage(status==='idle'&&handedOff?'handed_off':status)??'Состояние заказа пока не доступно.')+(current?current.limit_minor>0
    ?` Лимит: ${money(current.limit_minor)}.`:' Подготовка заказов выключена.':'')+
    (isCartOnly()&&current?.limit_minor>0?(current.allow_existing?' Разрешено добавлять к проверенной корзине.':' Только пустая корзина.'):'');
   const notice=status==='proposal'?`Предложение из чата: SKU ${current.proposal.sku} — `+
@@ -310,8 +326,8 @@ export function mountOrderUI(document,control){
   if(canSubmit()&&trusted(event,submit)&&fresh()&&typed===current.quote.total_minor&&minorAmount(amount.value)===typed)return act('order-submit',{nonce:current.nonce});
   render();
  };
- preview.onclick=event=>{if(isCartOnly()&&trusted(event,preview))return act('cart-preview',{});};
- discard.onclick=event=>{if(isCartOnly()&&trusted(event,discard))return act('cart-discard',{});};
+ preview.onclick=event=>{if(trusted(event,preview))return act('cart-preview',{});};
+ discard.onclick=event=>{if(trusted(event,discard))return act('cart-discard',{});};
  cart.onclick=event=>{
   if(isCartOnly()&&trusted(event,cart)&&current?.allow_existing)return act('order-cart',{});
  };
