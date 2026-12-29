@@ -16,15 +16,6 @@ export function lavkaSearchFormat(result,requested){
   result.catalog_signature.split('\n').some(url=>!url.startsWith(prefix)))fail('LAVKA_FORMAT_UNVERIFIED');
  return format;
 }
-// A storefront indication cannot confirm a delivery destination or reserve stock.
-function storefrontFields(store,value){
- if(!plain(value)||!['vkusvill','lenta','auchan','metro'].includes(store))return {};
- const units=['vkusvill','lenta'].includes(store)&&value.stock==='count'&&Number.isSafeInteger(value.units)&&value.units>0&&value.units<1e6?value.units:null;
- const stock=units?'count':value.stock==='unavailable'?'unavailable':
-  ['auchan','metro'].includes(store)&&value.stock==='many'?'many':null;
- const needsAddress=store==='auchan'&&value.needs_address===true;
- return stock||needsAddress?{storefront:{stock,units,...(needsAddress?{needs_address:true}:{}),scope:'storefront_only'}}:{};
-}
 function imageURL(store,value){
  if(typeof value!=='string'||value.length>2000)return null;
  if(store==='yandex_market')return publicImageURL(store,value);
@@ -54,7 +45,7 @@ export function validatePageResult(store,r,expected,limit,collectionMax=30){
   if(!plain(row)||!productName(row.name))continue;
   let url;try{url=productURL(store,row.url);}catch{continue;}
   if(seen.has(url))continue;seen.add(url);
-  items.push({name:row.name,url,...storefrontFields(store,row.storefront),price_text:text(row.price_text,180)?row.price_text:null,
+  items.push({name:row.name,url,price_text:text(row.price_text,180)?row.price_text:null,
    image_url:imageURL(store,row.image_url),...productFields(store,{...row,url,...(store==='ozon_fresh'?{fresh_membership_source:STORES.ozon_fresh.product.test(new URL(expected).pathname)?'native_product_offer':'native_catalog_offer'}:{})}),available:null,price_verified:false});
  }
  if(!items.length)fail('CATALOG_NOT_READY');

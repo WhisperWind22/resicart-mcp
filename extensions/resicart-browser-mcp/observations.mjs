@@ -94,6 +94,15 @@ function variantFields(row,image_urls){
   price_variant_id:row.price_source==='visible_dom'&&text(row.price_text,180)&&row.price_variant_id===v.id?v.id:null,
   image_variant_id:image_urls.length&&row.image_variant_id===v.id?v.id:null};
 }
+// Apply the same allowlist on first read and when SearchState rebuilds a card.
+function storefrontFields(store,value){
+ if(!plain(value)||!['vkusvill','lenta','auchan','metro'].includes(store))return {};
+ const units=['vkusvill','lenta'].includes(store)&&value.stock==='count'&&Number.isSafeInteger(value.units)&&value.units>0&&value.units<1e6?value.units:null;
+ const stock=units?'count':value.stock==='unavailable'?'unavailable':
+  ['auchan','metro'].includes(store)&&value.stock==='many'?'many':null;
+ const needsAddress=store==='auchan'&&value.needs_address===true;
+ return stock||needsAddress?{storefront:{stock,units,...(needsAddress?{needs_address:true}:{}),scope:'storefront_only'}}:{};
+}
 export function productFields(store,row){
  const source=['visible_dom','json_ld'].includes(row.price_source)?row.price_source:null;
  const price_candidates=Array.isArray(row.price_candidates)?row.price_candidates.slice(0,8).filter(x=>plain(x)&&text(x.text,180)&&['visible_dom','json_ld'].includes(x.source)).map(x=>({text:x.text,source:x.source})):[];
@@ -108,7 +117,7 @@ export function productFields(store,row){
  const price_per_base_minor=unit_minor===null?null:pricePerBaseMinor(unit_minor,pack);
  return {sku:productIdentity(store,row.url),brand:str(row.brand,100),price_source:source,price_candidates,...variantFields(row,image_urls),
   prices:normalizeObservedPrices(store==='ozon_fresh'?'ozon':store,price_candidates),
-  ...(pack?{pack}:{}),...(price_per_base_minor!==null?{price_per_base_minor}:{}),
+  ...storefrontFields(store,row.storefront),...(pack?{pack}:{}),...(price_per_base_minor!==null?{price_per_base_minor}:{}),
   delivery:deliveryFields(store,row),image_urls,description:str(row.description,12000),
   ...(text(row.description,12000)&&['visible_dom','json_ld'].includes(row.description_source)?{description_source:row.description_source,description_truncated:row.description_truncated===true}:{}),characteristics,rating,
   variant_verified:false,stock_verified:false,...(store==='ozon_fresh'?{fresh_offer:freshOffer(row),fresh_channel_verified:true,fresh_membership_source:row.fresh_membership_source==='native_product_offer'?'native_product_offer':'native_catalog_offer'}:{})};
