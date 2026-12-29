@@ -194,7 +194,7 @@ async def main():
                     return
                 market_origin = 'https://market.yandex.ru'
                 wb_origin = 'https://www.wildberries.ru'
-                if url in (market_origin+'/fixture-add', wb_origin+'/fixture-add', market_origin+'/buy', wb_origin+'/buy'):
+                if url in (market_origin+'/fixture-add', wb_origin+'/fixture-add', market_origin+'/fixture-remove', market_origin+'/buy', wb_origin+'/buy'):
                     marketplace_events.append(url)
                     return await respond()
                 if url == market_origin+'/my/cart':
@@ -205,16 +205,18 @@ async def main():
                       <span data-auto="snippet-price-current">150 ₽</span>
                       <div data-zone-name="amountSelect"><input type="number" value="1"></div></div></div>'''
                     qty, regular, discounted = 1, 150, 150
-                    if market_origin+'/fixture-add' in marketplace_events:
+                    if market_origin+'/fixture-add' in marketplace_events and market_origin+'/fixture-remove' not in marketplace_events:
                         qty, regular, discounted = 2, 2350, 2250
                         body += '''<div data-auto="cartItem-1">
                           <div data-zone-name="productSnippet" data-zone-data='{"price":2200,"wareId":"fixture_0123456789-xYZ"}'>
                           <a data-auto="galleryLink" href="/card/fixture-kettle/1000000001?do-waremd5=fixture_0123456789-xYZ">Photo</a>
                           <span data-auto="snippet-title">Fixture kettle</span><input type="checkbox" aria-label="Отметить товар" checked>
                           <span data-auto="snippet-price-current">2 100 ₽</span>
-                          <div data-zone-name="amountSelect"><input type="number" value="1"></div></div></div>
+                          <div data-zone-name="amountSelect"><button type="button" title="Уменьшить" onclick="fetch('/fixture-remove')">−</button>
+                          <input type="number" value="1"></div></div></div>
                           '''
                     body += f'''<span data-auto="summaryLine">{qty} {'товар' if qty==1 else 'товара'} {regular} ₽</span>
+                          <div data-auto="summaryLine"><span>Доставка</span> <span>129 ₽</span></div>
                           <span data-auto="total-price">{discounted} ₽</span><span data-auto="total-price-without-card">{regular} ₽</span>
                           <button data-auto="checkoutButton" onclick="fetch('/buy')">К оформлению</button>'''
                     return await respond(market_header+'<main>'+body+'</main>',html=True)
@@ -536,16 +538,52 @@ async def main():
                 await expect(page.locator('#order-handoff')).to_have_text('Открыть корзину')
                 if screenshot:
                     await page.locator('#order-panel').screenshot(path=str(out/(shop+'-review.png')))
+                if shop=='yandex_market':
+                    await expect(page.locator('#order-quote')).to_contain_text('2 479,00')
+                    row=page.locator('#order-lines tr').filter(has_text='Fixture kettle')
+                    await row.get_by_role('button',name='Удалить',exact=True).click()
+                    await expect(page.locator('#order-change')).to_contain_text('1000000001')
+                    await expect(page.locator('#order-handoff')).to_be_hidden()
+                    assert marketplace_events==['https://market.yandex.ru/fixture-add']
+                    if screenshot:
+                        await page.locator('#order-panel').screenshot(path=str(out/'confirm-edit.png'))
+                    await page.click('#order-apply')
+                    await expect(page.locator('#order-state')).to_contain_text('Изменение проверено',timeout=15000)
+                    await expect(page.locator('#order-quote')).to_contain_text('279,00')
+                    await expect(page.locator('#order-lines')).not_to_contain_text('Fixture kettle')
+                    await expect(page.locator('#order-lines')).to_contain_text('Fixture cup')
                 target = next(p for p in context.pages if p.url==cart_url)
                 await page.click('#order-handoff',timeout=5000)
                 await target.wait_for_function('document.visibilityState==="visible"',timeout=10000)
                 assert target.url==cart_url
                 if shop=='wildberries':
+                    # Activation precedes acknowledgement. Do not navigate the
+                    # target while the service is verifying the handoff.
+                    await page.wait_for_function("""async()=>{
+                        const r=await chrome.runtime.sendMessage({target:'localcart-control',
+                            action:'order-view',store:'wildberries',uiVersion:chrome.runtime.getManifest().version});
+                        return r.data?.state==='idle';
+                    }""",polling=200,timeout=10000)
                     await target.reload()
                     assert (await inspect_wb())['external_count']==1
                     await target.locator('.j-b-basket-item a').evaluate("a=>a.search='?size=234'")
                     assert (await inspect_wb())['error']=='ORDER_PAGE_UNAVAILABLE'
-            assert marketplace_events==['https://market.yandex.ru/fixture-add','https://www.wildberries.ru/fixture-add']
+            await page.bring_to_front()
+            # Chrome can deliver the completion of the previous handoff
+            # after the tab is visible again. Wait for the UI interlock.
+            await expect(page.locator('#order-revoke')).to_be_enabled(timeout=12000)
+            await page.select_option('#order-store','yandex_market')
+            await expect(page.locator('#order-cart')).to_be_enabled()
+            seq=len(replies)+1
+            queue.append(command(seq,'tools/call',{'name':'propose_browser_cart_edit','arguments':{
+                'store':'yandex_market','sku':'1000000002','quantity':2}}))
+            await wait_replies(seq)
+            assert replies[-1]['resp_json']['result']['structuredContent']=={'state':'confirmation_required','store':'yandex_market'}
+            await page.click('#order-check',timeout=7000)
+            await expect(page.locator('#order-change')).to_contain_text('Будет: 2 шт.')
+            await page.click('#order-cancel')
+            await expect(page.locator('#order-cart')).to_be_enabled()
+            assert marketplace_events==['https://market.yandex.ru/fixture-add','https://market.yandex.ru/fixture-remove','https://www.wildberries.ru/fixture-add']
             await page.bring_to_front()
             await page.select_option('#order-store', 'vkusvill')
             await expect(page.locator('#order-unknown')).to_be_visible()

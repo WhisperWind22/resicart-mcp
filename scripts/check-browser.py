@@ -12,6 +12,7 @@ HARNESSES = (
     'check-browser-mcp-ui.py',
     'check-ozon-order.py',
     'check-aliexpress-order.py',
+    'check-marketplace-edits.py',
     'check-browser-parity-dom.py',
     'check-browser-parity-ui.py',
     'check-browser-product-accuracy-dom.py',

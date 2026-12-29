@@ -48,6 +48,8 @@ const errors=new Map(Object.entries({
  STORE_PERMISSION_REQUIRED:'Выдайте доступ к выбранному магазину через «Открыть» в списке магазинов.'
 }));
 const cartErrors=new Map(Object.entries({
+ ORDER_CART_EMPTY:'В этом разделе корзины нет товаров.',
+ INVALID_ORDER_LINES:'Проверьте артикул и количество: до 10 единиц на корзину.',
  ORDER_OUTCOME_UNKNOWN:'Сначала вручную проверьте корзину.',
  ORDER_LIMIT_EXCEEDED:'Сумма корзины без доставки выше разрешённого лимита.',
  ORDER_STORAGE_FAILED:'Не удалось сохранить состояние операции. Проверьте корзину вручную.',
@@ -61,6 +63,9 @@ export function mountOrderUI(document,control){
  const amount=get('amount'),amountHelp=get('amount-help'),amountLabel=get('amount-label'),submit=get('submit'),handoff=get('handoff'),cancel=get('cancel');
  const unknown=get('unknown'),checked=get('checked'),resolve=get('resolve');
  const existing=get('existing');
+ const cart=get('cart'),edit=get('edit'),change=get('change'),approval=get('approval'),check=get('check');
+ let apply;
+ let emptied=false;
  let existingApproved=false;
  function resetExisting(){existing.checked=false;existingApproved=false;}
  let store=selector.value;
@@ -83,6 +88,7 @@ export function mountOrderUI(document,control){
   get('lavka-help').hidden=!lavka;
   get('cart-help').hidden=!cartOnly;
   get('existing-options').hidden=!cartOnly;
+  get('edit-help').hidden=!cartOnly;
   get('wb-help').hidden=store!=='wildberries';
   get('empty-rule').textContent=cartOnly?'По умолчанию нужна пустая корзина.':'Нужна пустая корзина.';
   get('vkusvill-help').hidden=!canSubmit();
@@ -100,13 +106,31 @@ export function mountOrderUI(document,control){
    :`Я проверил(а) корзину ${lavka?'Лавки':'магазина'} и знаю результат подготовки.`;
  }
  function renderQuote(){
+  edit.hidden=true;approval.replaceChildren();apply=null;change.textContent='';
   if(!current?.quote){lines.replaceChildren();quote.replaceChildren();details.hidden=true;return;}
   const q=current.quote,lavka=isLavka(),cartOnly=isCartOnly();
+  const editable=cartOnly&&current.allow_existing&&!current.edit&&fresh();
+  const canIncrease=editable&&current.lines.reduce((n,l)=>n+l.quantity,0)<10;
   lines.replaceChildren(...current.lines.map(line=>{
    const row=document.createElement('tr'),values=[line.existing?'Уже в корзине: '+line.title:line.title,line.sku];
    if(lavka)values.push(line.amount);
    values.push(line.quantity,money(line.unit_minor),money(line.line_minor));
    row.append(...values.map(value=>cell('td',value)));
+   if(editable){
+    const controls=row.children[2],nonce=current.nonce;
+    const add=(label,quantity)=>{
+     const button=cell('button',label);button.type='button';
+     button.title=`${line.title} · ${line.sku}: ${label}`;
+     button.onclick=event=>{
+      if(trusted(event,button)&&fresh()&&nonce===current.nonce)
+       return act('order-plan',{nonce,sku:line.sku,quantity});
+     };
+     controls.append(button);
+    };
+    if(line.quantity>1)add('−',line.quantity-1);
+    if(canIncrease)add('+',line.quantity+1);
+    add('Удалить',0);
+   }
    return row;
   }));
   const breakdown=lavka?[
@@ -117,8 +141,29 @@ export function mountOrderUI(document,control){
    ['Продавец',q.seller],['Доставка',money(q.delivery_minor)],['Упаковка',money(q.packaging_minor)],
    ['Адрес',q.address],['Слот доставки',q.slot],['Способ оплаты',q.payment]
   ];
-  breakdown.push([cartOnly?'Сумма корзины для лимита (без доставки)':'Итого',money(q.total_minor)],
-   [cartOnly?'Открыть корзину до (местное время)':lavka?'Открыть расчёт до (местное время)':'Подтвердить до (местное время)',dates.format(current.expires)]);
+  breakdown.push([cartOnly?'Сумма корзины для лимита (без доставки)':'Итого',money(q.total_minor)]);
+  if(cartOnly){
+   const known=q.delivery_minor!==undefined;
+   breakdown.push(['Доставка',known?money(q.delivery_minor):'Не подтверждена — уточните при оформлении']);
+   if(known)breakdown.push(['С доставкой по расчёту корзины',money(q.total_minor+q.delivery_minor)]);
+   if(current.edit){
+    const {sku,quantity}=current.edit;
+    const line=current.lines.find(l=>l.sku===sku);
+    edit.hidden=false;
+    const nonce=current.nonce,button=document.createElement('button');
+    button.type='button';button.id='order-apply';button.disabled=true;
+    button.onclick=event=>{
+     if(button===apply&&trusted(event,button)&&fresh()&&current.nonce===nonce)
+      return act('order-apply',{nonce,sku,quantity});
+    };
+    approval.append(button);apply=button;
+    change.textContent=`${line.title} · SKU ${sku}. Сейчас: ${line.quantity} шт. `+
+     (quantity?`Будет: ${quantity} шт. При текущей цене: ${money(quantity*line.unit_minor)}.`:'Будет удалена вся позиция.')+
+     ' Магазин может пересчитать скидки и доставку.';
+    apply.textContent=quantity?`Подтвердить: ${line.quantity} → ${quantity} шт.`:`Удалить все ${line.quantity} шт.`;
+   }
+  }
+  breakdown.push([current.edit?'Подтвердить изменение до (местное время)':cartOnly?'Открыть корзину до (местное время)':lavka?'Открыть расчёт до (местное время)':'Подтвердить до (местное время)',dates.format(current.expires)]);
   quote.replaceChildren(...breakdown.flatMap(([label,value])=>[cell('dt',label),cell('dd',value)]));
   details.hidden=false;
  }
@@ -137,7 +182,11 @@ export function mountOrderUI(document,control){
   const message=(statusMessage(status==='idle'&&handedOff?'handed_off':status)??'Состояние заказа пока не доступно.')+(current?current.limit_minor>0
    ?` Лимит: ${money(current.limit_minor)}.`:' Подготовка заказов выключена.':'')+
    (isCartOnly()&&current?.limit_minor>0?(current.allow_existing?' Разрешено добавлять к проверенной корзине.':' Только пустая корзина.'):'');
-  if(state.textContent!==message)state.textContent=message;
+  const notice=status==='proposal'?`Предложение из чата: SKU ${current.proposal.sku} — `+
+   (current.proposal.quantity?`оставить ${current.proposal.quantity} шт.`:'удалить всю позицию.')+' Сначала проверьте товар. Корзина пока не изменится.':
+   emptied&&status==='idle'?'Позиция удалена. Раздел корзины пуст. Для новой проверки установите лимит заново.':
+   status==='review_required'&&current.edited?'Изменение проверено. '+message:message;
+  if(state.textContent!==notice)state.textContent=notice;
   const enabled=active()&&!mutation&&!!current;
   const allowLimit=enabled&&['idle','failed'].includes(status)&&!current.nonce;
   const n=minorAmount(cap.value);
@@ -149,12 +198,17 @@ export function mountOrderUI(document,control){
   if(enable.textContent!==enableText)enable.textContent=enableText;
   revoke.disabled=!enabled||!current.limit_minor||status==='submitting';
   const reviewing=status==='review_required',vkusvillReview=reviewing&&canSubmit();
-  const canCancel=(reviewing||['expired','failed','unconfirmed','handoff_unconfirmed'].includes(status))&&!!current?.nonce;
+  check.hidden=status!=='proposal';
+  check.disabled=!enabled||check.hidden;
+  const canCancel=(reviewing||['proposal','expired','failed','unconfirmed','handoff_unconfirmed'].includes(status))&&!!current?.nonce;
   review.hidden=!canCancel;
   amount.hidden=amountHelp.hidden=amountLabel.hidden=submit.hidden=!vkusvillReview;
   amount.disabled=!enabled||!vkusvillReview;
   submit.disabled=amount.disabled||typed!==current.quote.total_minor||minorAmount(amount.value)!==typed;
-  handoff.hidden=!(reviewing&&!canSubmit());
+  cart.hidden=!(isCartOnly()&&current?.allow_existing&&status==='idle');
+  cart.disabled=cart.hidden||!enabled;
+  if(apply)apply.disabled=!enabled||!reviewing||!current?.edit;
+  handoff.hidden=!(reviewing&&!canSubmit()&&!current.edit);
   handoff.disabled=!enabled||handoff.hidden;
   cancel.disabled=!enabled||!canCancel;
   unknown.hidden=status!=='unknown';
@@ -182,16 +236,17 @@ export function mountOrderUI(document,control){
  }
  async function act(action,data){
   const before=++revision;
-  mutation={action,store};handedOff=false;resetConfirmation();setError('');readError=false;render();
+  mutation={action,store};handedOff=false;emptied=false;resetConfirmation();setError('');readError=false;render();
   try{
    const view=await request(action,data);
    if(active()&&before===revision){
     current=view;handedOff=action==='order-handoff'&&view.handed_off===true;
+    emptied=action==='order-apply'&&view.emptied===true;
     if(action==='order-limit')cap.value='';
    }
   }catch(e){
    const message=errorMessage(e?.message);
-   const uncertain=action==='order-submit'?'unconfirmed':action==='order-handoff'?'handoff_unconfirmed':null;
+   const uncertain=action==='order-submit'||action==='order-apply'?'unconfirmed':action==='order-handoff'?'handoff_unconfirmed':null;
    if(uncertain&&!message)unconfirmed.set(mutation.store,data.nonce);
    if(active()&&before===revision){
     current=null;
@@ -217,6 +272,12 @@ export function mountOrderUI(document,control){
   if(canSubmit()&&trusted(event,submit)&&fresh()&&typed===current.quote.total_minor&&minorAmount(amount.value)===typed)return act('order-submit',{nonce:current.nonce});
   render();
  };
+ cart.onclick=event=>{
+  if(isCartOnly()&&trusted(event,cart)&&current?.allow_existing)return act('order-cart',{});
+ };
+ check.onclick=event=>{
+  if(isCartOnly()&&trusted(event,check)&&current?.proposal)return act('order-check',{nonce:current.nonce});
+ };
  handoff.onclick=event=>{
   if(!canSubmit()&&trusted(event,handoff)&&fresh())return act('order-handoff',{nonce:current.nonce});
   render();
@@ -224,7 +285,7 @@ export function mountOrderUI(document,control){
  cancel.onclick=event=>{if(trusted(event,cancel))return act('order-cancel',{nonce:current.nonce});};
  checked.onchange=event=>{acknowledged=event?.isTrusted&&checked.checked;render();};
  resolve.onclick=event=>{if(trusted(event,resolve)&&acknowledged&&checked.checked)return act('order-resolve',{nonce:current.nonce});};
- function clear(){revision++;current=null;handedOff=false;cap.value='';resetExisting();resetConfirmation();setError('');readError=false;render();}
+ function clear(){revision++;current=null;emptied=false;handedOff=false;cap.value='';resetExisting();resetConfirmation();setError('');readError=false;render();}
  selector.onchange=()=>{
   const next=selector.value;
   if(next===store||(next!=='vkusvill'&&next!=='lavka'&&!cartOnlyStores.has(next)))return;

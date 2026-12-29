@@ -45,11 +45,22 @@ for(const [store,url] of [['ozon','https://www.ozon.ru/product/fixture-123/'],['
   assert.deepEqual(received,[items]);
  });
 }
+test('the cart proposal tool cannot supply its own confirmation or delete a group',async()=>{
+ const m=new MCP({stores:['ozon'],orders:new Map([['ozon',{
+  proposeEdit:async(sku,quantity)=>{assert.equal(sku,'54321');assert.equal(quantity,0);return {state:'confirmation_required',store:'ozon'};}
+ }]])});
+ const call=(extra={},name='propose_browser_cart_edit')=>m.handle(rpc('tools/call',{name,arguments:{store:'ozon',sku:'54321',quantity:0,...extra}}));
+ for(const extra of [{nonce:'no'},{confirm:true},{store:'lavka'},{quantity:-1},{quantity:0.5},{sku:['54321']}])
+  assert.equal((await call(extra)).error.code,-32602);
+ assert.equal((await call({},'order-apply')).error.code,-32602);
+ assert.deepEqual((await call()).result.structuredContent,{state:'confirmation_required',store:'ozon'});
+});
+
 test('address and format selection are disclosed as actions, ordinary searches remain read-only',async()=>{
  const m=new MCP({status:async()=>({}),execute:async()=>({})});
  const r=await m.handle(rpc('initialize',{protocolVersion:'2025-11-25'}));
  assert.equal(r.result.protocolVersion,'2025-11-25');
- assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name).sort(),['apply_ozon_filter','prepare_browser_order','search_grocery_products','set_browser_delivery_address','set_lavka_format']);
+ assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name).sort(),['apply_ozon_filter','prepare_browser_order','propose_browser_cart_edit','search_grocery_products','set_browser_delivery_address','set_lavka_format']);
  assert.equal(tools.find(t=>t.name==='apply_ozon_filter').annotations.idempotentHint,false);
  assert.equal(tools.find(t=>t.name==='search_browser_products').annotations.readOnlyHint,true);
  assert.equal(tools.find(t=>t.name==='set_browser_delivery_address').annotations.idempotentHint,false);

@@ -156,7 +156,7 @@ export class Connection{
   if(m.target!=='localcart-control'||!this.trusted(sender,'connect.html'))fail('INVALID_ARGUMENTS');
   if(m.uiVersion!==undefined&&m.uiVersion!==VERSION&&!['status','stop'].includes(m.action))fail('EXTENSION_RELOAD_REQUIRED');
   if(m.action==='status')return this.status();
-  if(['order-view','order-submit','order-limit','order-cancel','order-resolve','order-handoff'].includes(m.action)){
+  if(['order-view','order-submit','order-limit','order-cancel','order-resolve','order-handoff','order-cart','order-check','order-plan','order-apply'].includes(m.action)){
    if(m.uiVersion!==VERSION||sender.frameId!==0||!sender.tab||sender.tab.url!==sender.url)fail('INVALID_ARGUMENTS');
    const store=m.store===undefined?'vkusvill':m.store;
    const service=this.orders.get(store);

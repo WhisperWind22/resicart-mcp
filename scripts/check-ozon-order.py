@@ -17,6 +17,14 @@ return ozonOrderPage({store:'ozon',notAfter:Date.now()+4000, remaining_minor:200
 }'''
 PLUS = ('M8 1.333c.69 0 1.25.56 1.25 1.25V6.75h4.166a1.25 1.25 0 0 1 0 2.5H9.25v4.166a1.25 1.25 '
         '0 0 1-2.5 0V9.25H2.583a1.25 1.25 0 0 1 0-2.5H6.75V2.583c0-.69.56-1.25 1.25-1.25')
+MINUS = 'M13.416 6.75a1.25 1.25 0 0 1 0 2.5H2.583a1.25 1.25 0 1 1 0-2.5z'
+TRASH = ('M13 6.333c.417 0 .833.235.833.834 0 6.666-.416 8.333-5.833 8.333s-5.834-1.667-5.834-8.333c0-.6.418-'
+         '.834.834-.834zm-6.667 2.5a.834.834 0 0 0-.833.834v1.666a.834.834 0 1 0 1.666 0V9.667a.834.834 0 0 0-'
+         '.833-.834m3.333 0a.834.834 0 0 0-.834.834v1.666a.834.834 0 1 0 1.667 0V9.667a.834.834 0 0 0-.833-.834M'
+         '8.466.5a2.5 2.5 0 0 1 2.371 1.709l.276.826c2.266.09 3.553.406 3.553 1.527 0 .938-.416.938-1.25.938H'
+         '2.583c-.833 0-1.25 0-1.25-.937 0-1.122 1.288-1.438 3.555-1.528l.274-.826A2.5 2.5 0 0 1 7.535.5zm-.'
+         '931 1.667a.83.83 0 0 0-.79.57l-.09.265Q7.297 3 8 3q.706 0 1.345.002l-.089-.266a.83.83 0 0 0-.79-.569z')
+REMOVAL_WARNING = 'Вы точно хотите удалить выбранный товар? Отменить данное действие будет невозможно'
 
 
 def state(widget, value, index=1):
@@ -36,7 +44,7 @@ def header(count):
     </header>'''
 
 
-def cart(items=(('123', 1),), booking=False):
+def cart(items=(('123', 1),), booking=False, delivery=None):
     count = sum(quantity for _, quantity in items)
     if not items:
         return header(0) + '<div data-widget="empty">Корзина пока пуста</div>'
@@ -47,36 +55,50 @@ def cart(items=(('123', 1),), booking=False):
         link = f'/product/{sku}?is_apparel_size_selected=true'
         image = f'https://ir.ozone.ru/s3/multimedia-demo/{sku}.jpg'
         action = {'behavior': 'BEHAVIOR_TYPE_REDIRECT', 'link': link}
-        post = {'name': 'changeItemQuantity', 'params': json.dumps({'item': sku, 'quantity': '{qty}'})}
+        post = {'name': 'changeItemQuantity', 'params': json.dumps({'item': int(sku), 'quantity': '{qty}'})}
+        delete = {'name': 'deleteItems', 'params': json.dumps({'items': [sku]})}
         records.append({
             'product': {'id': sku, 'common': {'action': action},
                         'image': {'common': {'action': action}, 'image': {'url': image}},
                         'titleColumn': [{'text': {'text': title}}],
                         'priceColumn': [{'prices': {'elements': [{'price': [{'text': amount}]}]}}]},
             'checkbox': {'isChecked': True},
-            'controls': {'quantity': {'current': quantity, 'minimum': 1, 'maximum': 20, 'multiplicity': 1,
-                                      'isCountPickerStyle': True, 'common': {'action': {
-                                          'id': 'changeQuantity', 'behavior': 'BEHAVIOR_TYPE_REFRESH',
-                                          'link': '/cart?tab=active', 'params': {'postBody': json.dumps(post)},
-                                      }}}},
+            'controls': {
+                'deleteButton': {'icon': 'ic_s_trash_bin_filled', 'common': {'action': {
+                    'id': 'removeCartSplit', 'behavior': 'BEHAVIOR_TYPE_REFRESH', 'link': '/cart',
+                    'params': {'actionTitle': 'Удалить товар', 'warningMessage': REMOVAL_WARNING,
+                               'postBody': json.dumps(delete)},
+                }}},
+                'quantity': {'current': quantity, 'minimum': 1, 'maximum': 20, 'multiplicity': 1,
+                             'isCountPickerStyle': True, 'common': {'action': {
+                                 'id': 'changeQuantity', 'behavior': 'BEHAVIOR_TYPE_REFRESH',
+                                 'link': '/cart?tab=active', 'params': {'postBody': json.dumps(post)},
+                             }}},
+            },
         })
         rows.append(f'''<div class="checkout_w0">
           <div class="checkout_w7"><img src="{image.replace(f'/{sku}.jpg', f'/wc80/{sku}.jpg')}"></div>
           <input type="checkbox" checked><div class="checkout_s5">{title}</div>
           <div class="checkout_s2"><span class="c36_0_2-a1">{amount}</span></div>
-          <div iscountpickerstyle><button data-mutation="minus-{sku}"><svg><path d="M1 2H4"/></svg></button>
+           <div iscountpickerstyle><button data-mutation="minus-{sku}"><svg><path d="{MINUS}"/></svg></button>
             <input type="text" value="{quantity}">
             <button data-mutation="plus-{sku}"><svg><path d="{PLUS}"/></svg></button>
-          </div><button data-mutation="remove-{sku}">Удалить</button>
+           </div><button data-mutation="remove-{sku}"><svg><path d="{TRASH}"/></svg></button>
         </div>''')
     total_amount = f'{count * 81} ₽'
+    footer = f'{count * 81 + (delivery or 0)} ₽'
+    delivery_html = ''
     sub = f'Товары ({count})'
     checkout = 'Перейти к бронированию' if booking else 'Перейти к оформлению'
     group = 'Доступны для бронирования' if booking else 'Товары в корзине'
     total = {'interactiveActions': {'buttonWeb': {'title': checkout}},
              'summary': {'header': {'title': 'Ваша корзина'},
                          'prices': [{'left': {'title': sub}, 'right': {'price': total_amount}}],
-                         'footer': {'title': 'Итого', 'price': total_amount}}}
+                         'footer': {'title': 'Итого', 'price': footer}}}
+    if delivery is not None:
+        value = f'{delivery} ₽' if delivery else 'Бесплатно'
+        total['summary']['prices'].append({'left': {'title': 'Доставка'}, 'right': {'price': value}})
+        delivery_html = f'<span class="checkout_a2g">Доставка</span><span class="checkout_g2a">{value}</span>'
     return header(count) + state('total', total) + state('cartSplit', {
         'header': {'title': {'text': group}}, 'cartItems': records,
     }) + f'''
@@ -86,7 +108,7 @@ def cart(items=(('123', 1),), booking=False):
       <div data-widget="cartSplit"><div class="checkout_w3">{''.join(rows)}</div></div>
       <div data-widget="total"><button data-mutation="checkout">{checkout}</button>
         <span class="checkout_a2g">{sub}</span><span class="checkout_g2a">{total_amount}</span>
-        <span class="checkout_a8g">{total_amount}</span>
+         {delivery_html}<span class="checkout_a8g">{footer}</span>
       </div>'''
 
 
@@ -153,6 +175,78 @@ class OzonOrderPageTest(ChromiumTestCase):
         self.assert_refused('increment', **{**args, 'fingerprint': '0' * 64})
         self.assertEqual(self.run_page('increment', **args, remaining_minor=8100), {'clicked': True})
         self.assertEqual(self.report_clicks(), ['plus-456'])
+
+    def install_removal_prompt(self, sku, prompt='Удалить товар', extra='', change_cart=False):
+        self.page.locator(f'[data-mutation=remove-{sku}]').evaluate("""(button, data)=>{
+          const {sku, prompt, warning, extra, changeCart} = data;
+          button.addEventListener('click', ()=>{
+            document.body.insertAdjacentHTML('beforeend',
+              `<div class="vue-portal-target"><div class="b66_0_4-a">
+                 <section class="b3q4_2_1-a"><div>${prompt}</div><div>${warning}</div>
+                   <button data-mutation="confirm-${sku}">Удалить</button>${extra}</section>
+               </div></div>`);
+            if(changeCart)document.querySelectorAll('[iscountpickerstyle] input')[0].value='3';
+          }, {once:true});
+        }""", {'sku': sku, 'prompt': prompt, 'warning': REMOVAL_WARNING, 'extra': extra, 'changeCart': change_cart})
+
+    def test_decrement_uses_exact_row_and_refuses_minimum_without_a_price_budget(self):
+        self.load(CART.rstrip('/'), cart((('123', 1), ('456', 9))))
+        snapshot = self.run_page()
+        proof = {'account': snapshot['account'], 'fingerprint': snapshot['fingerprint'], 'remaining_minor': 0}
+        self.assert_refused('decrement', sku='123', **proof)
+        self.assert_refused('decrement', sku='456', **{**proof, 'account': '0' * 64})
+        self.assert_refused('decrement', sku='456', **proof, notAfter=0)
+        self.assertEqual(self.run_page('decrement', sku='456', **proof), {'clicked': True})
+        self.assertEqual(self.report_clicks(), ['minus-456'])
+
+    def test_remove_confirms_only_the_target_line_even_with_multiple_units(self):
+        self.load(CART, cart((('123', 1), ('456', 2))))
+        snapshot = self.run_page()
+        self.install_removal_prompt('456')
+        proof = {'sku': '456', 'account': snapshot['account'], 'fingerprint': snapshot['fingerprint']}
+        self.assert_refused('remove', **{**proof, 'fingerprint': '0' * 64}, remaining_minor=0)
+        self.assertEqual(self.run_page('remove', **proof, remaining_minor=0), {'clicked': True})
+        self.assertEqual(self.report_clicks(), ['remove-456', 'confirm-456'])
+
+    def test_remove_does_not_open_a_multi_item_action(self):
+        self.load(CART, cart((('123', 1), ('456', 2))))
+        snapshot = self.run_page()
+        self.page.evaluate("""()=>{
+          const node=document.querySelector('[id^=state-cartSplit-]');
+          const state=JSON.parse(node.dataset.state);
+          const params=state.cartItems[1].controls.deleteButton.common.action.params;
+          const body=JSON.parse(params.postBody);
+          body.params=JSON.stringify({items:['456','123']});
+          params.postBody=JSON.stringify(body);
+          node.dataset.state=JSON.stringify(state);
+        }""")
+        self.assert_refused('remove', sku='456', account=snapshot['account'], fingerprint=snapshot['fingerprint'])
+
+    def test_remove_does_not_confirm_ambiguous_or_stale_prompts(self):
+        for options in ({'prompt': 'Удалить выбранные товары'},
+                        {'extra': '<button data-mutation="ambiguous">Удалить</button>'},
+                        {'change_cart': True}):
+            with self.subTest(options=options):
+                self.load(CART, cart((('123', 1), ('456', 2))))
+                snapshot = self.run_page()
+                self.install_removal_prompt('456', **options)
+                self.assertEqual(self.run_page('remove', sku='456', account=snapshot['account'],
+                                               fingerprint=snapshot['fingerprint']),
+                                 {'error': 'ORDER_PAGE_UNAVAILABLE'})
+                self.assertEqual(self.report_clicks(), ['remove-456'])
+
+    def test_delivery_is_separate_only_when_the_entire_cart_summary_proves_it(self):
+        for amount in (0, 50):
+            with self.subTest(amount=amount):
+                self.load(CART, cart((('123', 1), ('456', 2)), delivery=amount))
+                self.assertEqual(self.run_page()['quote'], {
+                    'total_minor': 24300, 'products_minor': 24300, 'delivery_minor': amount * 100,
+                })
+                self.page.locator('.checkout_g2a').last.evaluate("n=>n.innerText='от 50 ₽'")
+                self.assert_refused()
+        self.load(CART, cart(delivery=50))
+        self.page.locator('.checkout_a8g').evaluate("n=>n.innerText='81 ₽'")
+        self.assert_refused()
 
     def test_ordinary_price_is_bound_to_discount_and_non_card_total(self):
         self.load(CART, cart())

@@ -11,12 +11,14 @@ export async function ozonOrderPage(command) {
   if(typeof value!=='string'||value.length>600)return null;
   try{const u=new URL(value,base);return u.origin===origin&&!u.username&&!u.password&&!u.hash?u:null;}catch{return null;}
  };
- const add=op==='add',write=op!=='inspect',pdp=origin+location.pathname;
+ const add=op==='add',increment=op==='increment',write=op!=='inspect',pdp=origin+location.pathname;
+ const spend=add||increment;
  if(window!==window.top||store!=='ozon'||location.origin!==origin||document.readyState!=='complete'||
     (add?productId(location.pathname)!==sku||!sku||command.url!==pdp&&command.url!==href||
       location.hash||location.search&&!/^\?sh=[\w-]{10}$/.test(location.search)||command.quantity!==1:
-     href!==cart||!['inspect','increment'].includes(op))||
-    write&&(!Number.isSafeInteger(notAfter)||!Number.isSafeInteger(remaining_minor)||Date.now()>=notAfter))return refused;
+     href!==cart&&href!==`${origin}/cart`||!['inspect','increment','decrement','remove'].includes(op))||
+    write&&(!Number.isSafeInteger(notAfter)||Date.now()>=notAfter)||
+    spend&&(!Number.isSafeInteger(remaining_minor)||remaining_minor<0))return refused;
 
  const sel=name=>`[data-widget="${name}"]`;
  const visible=node=>!!(node?.isConnected&&node.getClientRects().length&&
@@ -45,14 +47,16 @@ export async function ozonOrderPage(command) {
   return values.every(Boolean)?values:null;
  };
  const widget=name=>only(state(name)??[]);
- const blocked='dialog[open],[role=dialog],[aria-modal=true],iframe[src*="captcha" i],input[type=password],[aria-busy=true]';
+ const portalModal='.vue-portal-target .b66_0_4-a';
+ const blocked=`${portalModal},dialog[open],[role=dialog],[aria-modal=true],iframe[src*="captcha" i],input[type=password],[aria-busy=true]`;
  const watch=globalThis.resicartOzonWatch??={taken:false,started:false};
  if(!watch.started){
   watch.started=true;
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)watch.taken=true;});
   for(const type of ['pointerdown','keydown','input'])document.addEventListener(type,e=>{if(e.isTrusted)watch.taken=true;},true);
  }
- const stable=()=>!watch.taken&&location.href===href&&document.readyState==='complete'&&!nodes(blocked).some(visible);
+ const stable=modal=>!watch.taken&&location.href===href&&document.readyState==='complete'&&
+  !nodes(blocked).some(n=>n!==modal&&visible(n));
  const getHeader=()=>shown('header[data-widget="header"]');
  function context(){
   const header=getHeader();if(!header)return null;
@@ -102,40 +106,67 @@ export async function ozonOrderPage(command) {
   if(!/^Перейти к оформлению(?: заказа)?$/u.test(action)||
      !only(nodes('button',summaryNode).filter(n=>visible(n)&&text(n)===action)))return null;
   const s=summaryState.summary,prices=s?.prices;
-  if(!Array.isArray(prices)||![1,2].includes(prices.length)||clean(prices[0]?.left?.title)!==`Товары (${count})`||
+  if(!Array.isArray(prices)||prices.length<1||prices.length>3||clean(prices[0]?.left?.title)!==`Товары (${count})`||
      clean(s.header?.title)!=='Ваша корзина'||clean(s.footer?.title)!=='Итого')return null;
   const labels=nodes('.checkout_a2g',summaryNode).filter(visible),values=nodes('.checkout_g2a',summaryNode).filter(visible);
   const items=money(prices[0].right?.price);
   if(!items||labels.length!==prices.length||values.length!==prices.length||text(labels[0])!==`Товары (${count})`||
      money(text(values[0]))!==items)return null;
-  let discount=0;
-  if(prices.length===2){
-   if(clean(prices[1]?.left?.title)!=='Скидка'||text(labels[1])!=='Скидка'||!/^[-−] /.test(text(values[1])))return null;
-   discount=money(text(values[1]).slice(2));
-   if(!discount)return null;
+  let discount=0,delivery_minor;
+  for(let i=1;i<prices.length;i++){
+   const label=clean(prices[i]?.left?.title),value=text(values[i]);
+   if(label!==text(labels[i]))return null;
+   if(label==='Скидка'&&!discount&&/^[-−] /.test(value)){
+    discount=money(value.slice(2));
+    if(!discount)return null;
+   }else if(label==='Доставка'&&delivery_minor===undefined){
+    const delivery=value=>/^(?:Бесплатно|0(?:[,.]00)? ?₽)$/iu.test(clean(value))?0:money(value)||null;
+    delivery_minor=delivery(value);
+    if(delivery_minor===null||delivery_minor!==delivery(prices[i]?.right?.price))return null;
+   }else return null;
   }
-  const total_minor=items-discount;
-  if(total_minor!==products_minor||money(s.footer.price)!==cardTotal||
-     money(text(shown('.checkout_a8g',summaryNode)))!==cardTotal)return null;
-  if(cardTotal!==total_minor||s.footerPrices?.length){
+  const total_minor=items-discount,ordinary=total_minor+(delivery_minor??0),card=cardTotal+(delivery_minor??0);
+  if(total_minor!==products_minor||money(s.footer.price)!==card||
+     money(text(shown('.checkout_a8g',summaryNode)))!==card)return null;
+  if(card!==ordinary||s.footerPrices?.length){
    const regular=Array.isArray(s.footerPrices)&&only(s.footerPrices);
-   if(cardTotal>total_minor||regular?.left?.title?.text!=='Другие способы оплаты'||money(regular.right?.price?.text)!==total_minor||
-      !only(nodes('.tsBodyControl400Small',summaryNode).filter(n=>visible(n)&&money(text(n))===total_minor)))return null;
+   if(card>ordinary||regular?.left?.title?.text!=='Другие способы оплаты'||money(regular.right?.price?.text)!==ordinary||
+      !only(nodes('.tsBodyControl400Small',summaryNode).filter(n=>visible(n)&&money(text(n))===ordinary)))return null;
   }
-  return {total_minor,products_minor};
+  return delivery_minor===undefined?{total_minor,products_minor}:{total_minor,products_minor,delivery_minor};
  }
  const plusPath='M8 1.333c.69 0 1.25.56 1.25 1.25V6.75h4.166a1.25 1.25 0 0 1 0 2.5H9.25v4.166a1.25 1.25 0 0 1-2.5 0V9.25H2.583a1.25 1.25 0 0 1 0-2.5H6.75V2.583c0-.69.56-1.25 1.25-1.25';
- function incrementButton(picker,id,quantity){
-  const action=quantity.common?.action,body=parser(action?.params?.postBody),params=parser(body?.params);
+ const minusPath='M13.416 6.75a1.25 1.25 0 0 1 0 2.5H2.583a1.25 1.25 0 1 1 0-2.5z';
+ const trashPath='M13 6.333c.417 0 .833.235.833.834 0 6.666-.416 8.333-5.833 8.333s-5.834-1.667-5.834-8.333c0-.6.418-.834.834-.834zm-6.667 2.5a.834.834 0 0 0-.833.834v1.666a.834.834 0 1 0 1.666 0V9.667a.834.834 0 0 0-.833-.834m3.333 0a.834.834 0 0 0-.834.834v1.666a.834.834 0 1 0 1.667 0V9.667a.834.834 0 0 0-.833-.834M8.466.5a2.5 2.5 0 0 1 2.371 1.709l.276.826c2.266.09 3.553.406 3.553 1.527 0 .938-.416.938-1.25.938H2.583c-.833 0-1.25 0-1.25-.937 0-1.122 1.288-1.438 3.555-1.528l.274-.826A2.5 2.5 0 0 1 7.535.5zm-.931 1.667a.83.83 0 0 0-.79.57l-.09.265Q7.297 3 8 3q.706 0 1.345.002l-.089-.266a.83.83 0 0 0-.79-.569z';
+ const removalTitle='Удалить товар';
+ const removalWarning='Вы точно хотите удалить выбранный товар? Отменить данное действие будет невозможно';
+ const cartAction=action=>{
   const target=url(action?.link);
-  // There are two icon-only controls. Match only the known plus glyph and its
-  // native quantity action for this exact row (never the delete/decrement icon).
+  return target&&['/cart','/cart/'].includes(target.pathname)&&action.behavior==='BEHAVIOR_TYPE_REFRESH';
+ };
+ const glyph=(button,path)=>only(nodes(':scope > svg > path',button))?.getAttribute('d')===path;
+ function quantityButton(picker,id,quantity){
+  const action=quantity.common?.action,body=parser(action?.params?.postBody),params=parser(body?.params);
   const buttons=nodes('button',picker).filter(visible);
-  if(buttons.length!==2||!number(quantity.maximum)||quantity.current>=quantity.maximum||
-     action?.id!=='changeQuantity'||action.behavior!=='BEHAVIOR_TYPE_REFRESH'||
-     !target||!['/cart','/cart/'].includes(target.pathname)||body?.name!=='changeItemQuantity'||
-     params?.item!==id||params.quantity!=='{qty}'||Object.keys(params).length!==2)return null;
-  return only(buttons.filter(b=>b.querySelector(':scope > svg > path')?.getAttribute('d')===plusPath));
+  if(buttons.length!==2||(increment?(!number(quantity.maximum)||quantity.current>=quantity.maximum):quantity.current<=1)||
+     action?.id!=='changeQuantity'||!cartAction(action)||body?.name!=='changeItemQuantity'||
+     !params||params.item!==id&&!(number(params.item)&&String(params.item)===id)||
+     params.quantity!=='{qty}'||Object.keys(params).length!==2)return null;
+  return only(buttons.filter(b=>glyph(b,increment?plusPath:minusPath)));
+ }
+ function removalButton(row,picker,id,control){
+  const action=control?.common?.action,body=parser(action?.params?.postBody),params=parser(body?.params);
+  if(control?.icon!=='ic_s_trash_bin_filled'||action?.id!=='removeCartSplit'||!cartAction(action)||
+     !['/cart','/cart/'].includes(action.link)||
+     action.params.actionTitle!==removalTitle||clean(action.params.warningMessage)!==removalWarning||
+     body?.name!=='deleteItems'||Object.keys(body).length!==2||!params||Object.keys(params).length!==1||!Array.isArray(params.items)||
+     only(params.items)!==id)return null;
+  return only(nodes('button',row).filter(b=>visible(b)&&!picker.contains(b)&&glyph(b,trashPath)));
+ }
+ function removalConfirm(modal){
+  const section=shown('section.b3q4_2_1-a',modal),button=section&&shown('button',section);
+  return button&&text(section)===`${removalTitle} ${removalWarning} Удалить`&&
+   only(nodes('button',modal).filter(n=>visible(n)&&text(n)==='Удалить'))===button?button:null;
  }
  function imageKey(href){
   if(typeof href!=='string'||href.length>400)return null;
@@ -201,7 +232,7 @@ export async function ozonOrderPage(command) {
     lines.push({sku:id,variant:id,title,quantity:q.current,unit_minor:line_minor/q.current,line_minor});
     products_minor+=line_minor;count+=q.current;
     evidence.add(rowEvidence);
-    if(op==='increment'&&sku===id)button=incrementButton(picker,id,q);
+    if(write&&sku===id)button=op==='remove'?removalButton(row,picker,id,item.controls.deleteButton):quantityButton(picker,id,q);
    }
   }
   const quote=checkoutQuote(summary,total,count,products_minor,cardTotal);
@@ -211,7 +242,7 @@ export async function ozonOrderPage(command) {
  if(!stable())return refused;
  const identity=context();if(!identity)return refused;
  const account=await digest(identity);
- const current=()=>stable()&&context()===identity;
+ const current=modal=>stable(modal)&&context()===identity;
  if(!current()||write&&account!==command.account)return refused;
  let button,proof,verifiedCart;
  if(add){
@@ -226,21 +257,42 @@ export async function ozonOrderPage(command) {
   if(!write)return {...second.value,account,fingerprint};
   const count=second.value.lines.reduce((sum,line)=>sum+line.quantity,0);
   proof=second.value.lines.find(line=>line.sku===sku);
-  if(!proof||command.fingerprint!==fingerprint||count>=10)return refused;
+  if(!proof||command.fingerprint!==fingerprint||increment&&count>=10)return refused;
   button=second.button;
  }
- if(!current()||!visible(button)||button.tagName!=='BUTTON'||button.form||button.hasAttribute('form')||
-    button.hasAttribute('type')&&button.type!=='button'||button.matches(':disabled,[data-disabled=true]')||
-    button.closest('a,[aria-disabled=true],[data-widget="total"],[data-widget="controls"]')||Date.now()>=notAfter)return refused;
- if(proof.unit_minor>remaining_minor)return {...refused,error:'ORDER_LIMIT_EXCEEDED'};
+ const eligible=b=>visible(b)&&b.tagName==='BUTTON'&&!b.form&&!b.hasAttribute('form')&&
+  (!b.hasAttribute('type')||b.type==='button')&&!b.matches(':disabled,[data-disabled=true]')&&
+  !b.closest('a,[aria-disabled=true],[data-widget="total"],[data-widget="controls"]');
+ const unobstructed=b=>{
+  const rect=b.getBoundingClientRect();
+  return b.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
+ };
+ if(!current()||!eligible(button)||Date.now()>=notAfter)return refused;
+ if(spend&&proof.unit_minor>remaining_minor)return {...refused,error:'ORDER_LIMIT_EXCEEDED'};
  button.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
  const final=add?product():cartState();
- if(!current()||final?.button!==button||Date.now()>=notAfter||
+ if(!current()||final?.button!==button||!eligible(button)||!unobstructed(button)||Date.now()>=notAfter||
     (add?final.variant!==proof.variant||final.title!==proof.title||final.unit_minor!==proof.unit_minor:
      JSON.stringify(final.value)!==verifiedCart))return refused;
- const rect=button.getBoundingClientRect();
- if(!button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)))return refused;
  button.click();
+ if(op==='remove'){
+  // The single-row action opens a native prompt in a portal, not in the row.
+  // Bind that newly opened prompt to the same row, basket and account before confirming.
+  // Once the merchant control was dispatched, don't clear the service's recovery guard.
+  const unconfirmed={error:'ORDER_PAGE_UNAVAILABLE'},until=Math.min(notAfter,Date.now()+1500);
+  for(;;){
+   const modal=shown(portalModal);
+   if(Date.now()>=until||!current(modal))return unconfirmed;
+   if(modal){
+    const confirm=removalConfirm(modal),latest=cartState();
+    if(latest?.button!==button||JSON.stringify(latest.value)!==verifiedCart||
+       !eligible(confirm)||!unobstructed(confirm)||Date.now()>=until)return unconfirmed;
+    confirm.click();
+    break;
+   }
+   await new Promise(resolve=>setTimeout(resolve,40));
+  }
+ }
  // Only a fresh cart read can confirm the mutation; leave this request alive.
  await new Promise(resolve=>setTimeout(resolve,800));
  return add?{clicked:true,...proof}:{clicked:true};

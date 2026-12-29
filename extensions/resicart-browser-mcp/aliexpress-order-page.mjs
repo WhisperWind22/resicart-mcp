@@ -1,18 +1,21 @@
 // Serialized by chrome.scripting. No selection, checkout, or navigation actions.
 export async function aliexpressOrderPage(command){
- const {op,sku,url,notAfter,remaining_minor}=command;
+ const {op,sku,url,notAfter,remaining_minor,previousLines,previousQuantity}=command;
  const origin='https://aliexpress.ru',cart=origin+'/cart',href=location.href;
  const refused={clicked:false,error:'ORDER_PAGE_UNAVAILABLE'};
- const add=op==='add',inspect=op==='inspect',id=/^[1-9]\d{0,19}$/;
+ const add=op==='add',inspect=op==='inspect',increment=op==='increment',remove=op==='remove',id=/^[1-9]\d{0,19}$/;
+ const budgeted=add||increment;
  const item=path=>/^\/item\/([1-9]\d{0,19})\.html$/.exec(path)?.[1];
  const offer=query=>/^\?sku_id=([1-9]\d{0,19})$/.exec(query)?.[1];
  const deadline=Math.min(notAfter??Infinity,Date.now()+2400);
  if(command.store!=='aliexpress'||window!==window.top||location.origin!==origin||document.readyState!=='complete'||
-    !['inspect','add','increment'].includes(op)||
+    !['inspect','add','increment','decrement','remove'].includes(op)||
     !inspect&&(typeof sku!=='string'||!id.test(sku)||!Number.isSafeInteger(notAfter)||Date.now()>=notAfter||
-     !Number.isSafeInteger(remaining_minor)||remaining_minor<0)||
+     budgeted&&(!Number.isSafeInteger(remaining_minor)||remaining_minor<0))||
     (add?item(location.pathname)!==sku||url!==origin+location.pathname||href!==url+location.search||!offer(location.search)||
-     command.quantity!==1||!Number.isInteger(command.previousQuantity)||command.previousQuantity<0||command.previousQuantity>=10:href!==cart))return refused;
+     command.quantity!==1||!Number.isInteger(previousQuantity)||previousQuantity>=10||
+     !Number.isInteger(previousLines)||previousLines<0||previousLines>=5||previousLines>previousQuantity||
+     (previousLines===0)!==(previousQuantity===0):href!==cart))return refused;
  const all=(selector,root=document)=>Array.from(root.querySelectorAll(selector));
  const one=(selector,root=document)=>{const nodes=root.querySelectorAll(selector);return nodes.length===1?nodes[0]:null;};
  const cls=name=>`[class*="${name}__"]`;
@@ -34,7 +37,11 @@ export async function aliexpressOrderPage(command){
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)watch.taken=true;});
   for(const event of ['pointerdown','keydown','input'])document.addEventListener(event,e=>{if(e.isTrusted)watch.taken=true;},true);
  }
- const stable=()=>!watch.taken&&location.href===href&&!all('[role=dialog],[aria-modal=true],dialog[open],iframe[src*="captcha" i],input[type=password]').some(shown);
+ const modalSelector=cls('red-ali-kit_Modal__overlay')+cls('red-ali-kit_Modal__opened');
+ const dialogs=`[role=dialog],[aria-modal=true],dialog[open],${modalSelector}`;
+ const stable=(modal=null)=>!watch.taken&&location.href===href&&
+  !all('iframe[src*="captcha" i],input[type=password]').some(shown)&&
+  !all(dialogs).some(n=>shown(n)&&!modal?.contains(n));
  const readIdentity=()=>{
   const profile=visible('header a'+cls('RedHeaderProfileItem_RedHeaderProfileItem__link'));
   if(!profile||profile.href!==origin+'/account')return null;
@@ -56,7 +63,14 @@ export async function aliexpressOrderPage(command){
  };
  const rowSelector='[data-testid=productContainer]';
  const listSelector=cls('SnowCartHotProductList_ProductList__container');
- const plus='button[data-testid=productIncrementButton]';
+ const controls={increment:'productIncrementButton',decrement:'productDecrementButton',remove:'productRemoveButton'};
+ function freeDelivery(product){
+  const delivery=visible(cls('SnowCartHotProductList_ProductShippingInfo__delivery'),product);
+  if(!delivery)return false;
+  const fee=visible(cls('SnowCartHotProductList_ProductShipping__container'),delivery);
+  const free=fee&&visible(cls('SnowCartHotProductList_ProductShipping__greenText'),fee);
+  return free&&/^(?:free|бесплатно)$/iu.test(text(fee))&&text(fee)===text(free);
+ }
  function readCart(){
   const root=visible(cls('SnowCartHotWrapper_SnowCartHotWrapper__wrapper'));
   if(!root||root.querySelector(cls('SnowCartOtherCartsLinks_CartInformer__wrapper'))||
@@ -71,8 +85,9 @@ export async function aliexpressOrderPage(command){
     {state:{empty:true,lines:[],quote:null},target:null}:null;
   }
   const list=visible(listSelector,root);
-  if(empty||!list||rows.length>5||count<rows.length||count>10)return null;
-  let quantitySum=0,products_minor=0,target=null;
+  // The header counts distinct cart rows, even when a row has multiple units.
+  if(empty||!list||rows.length>5||count!==rows.length)return null;
+  let quantitySum=0,products_minor=0,target=null,allFree=true;
   const lines=[];
   for(const row of rows){
    if(!shown(row)||row.parentElement!==list||row.querySelector(cls('SnowCartHotProductList_Product__itemInfoBlockUnavailable')))return null;
@@ -92,8 +107,7 @@ export async function aliexpressOrderPage(command){
    if(!valid(title)||!/^(?:[1-9]|10)$/.test(units)||all([
     cls('SnowCartHotProductList_ProductPrice__couponPrice'),cls('SnowCartHotProductList_ProductPrice__salePrice'),
     cls('SnowCartHotProductList_ProductPrice__freeText')].join(','),product).some(shown))return null;
-   // Each ProductPrice represents a unit. Account for every row, including deselected goods,
-   // without relying on checkout's selected-only total, coupons, or delivery fees.
+   // Each ProductPrice represents a unit. Account for every row, including deselected goods.
    const unit_minor=money(visible(cls('SnowCartHotProductList_ProductPrice__formattedPrice'),product));
    if(!unit_minor)return null;
    const quantity=Number(units),line_minor=quantity*unit_minor;
@@ -101,17 +115,22 @@ export async function aliexpressOrderPage(command){
    lines.push({sku:skuId,variant,title,quantity,unit_minor,line_minor});
    quantitySum+=quantity;
    products_minor+=line_minor;
-   if(skuId===sku){
-    const button=one(plus,row);
+   // Explicit free shipping for each selected row proves zero only when those
+   // rows cover the entire basket priced here.
+   allFree=allFree&&checkbox.checked&&freeDelivery(product);
+   if(skuId===sku&&!inspect&&(op!=='decrement'||quantity>1)){
+    const button=one(`button[data-testid=${controls[op]}]`,row);
     target={button:button&&counter.contains(button)?button:null,unit_minor};
    }
   }
-  if(quantitySum!==count)return null;
-  return {state:{empty:false,lines,quote:{products_minor,total_minor:products_minor}},target:count<10?target:null};
+  if(quantitySum>10)return null;
+  const quote={products_minor,total_minor:products_minor};
+  if(allFree)quote.delivery_minor=0;
+  return {state:{empty:false,lines,quote},target:increment&&quantitySum===10?null:target};
  }
  function readProduct(){
   const variant=offer(location.search);
-  if(!variant||one('link[rel=canonical]')?.href!==url||badge()!==command.previousQuantity||
+  if(!variant||one('link[rel=canonical]')?.href!==url||badge()!==previousLines||
      document.querySelector('[data-testid=skuProp],'+cls('SnowSku_SnowSku__propertyListContainer')+' '+cls('SnowSku_SkuPropertyItem__skuProp')))return null;
   const title=text(visible('h1'+cls('HazeProductDescription_HazeProductDescription__name')));
   const root=visible('[data-testid=HazeProductPrice]');
@@ -138,7 +157,7 @@ export async function aliexpressOrderPage(command){
  const encoded=JSON.stringify(add?observed.proof:observed.state);
  const account=await hash(identity);
  const fingerprint=add?null:await hash(account+encoded);
- const current=()=>Date.now()<deadline&&stable()&&readIdentity()===identity;
+  const current=modal=>Date.now()<deadline&&stable(modal)&&readIdentity()===identity;
  const unchanged=next=>next&&JSON.stringify(add?next.proof:next.state)===encoded;
  if(!current())return refused;
  const read=add?readProduct:readCart;
@@ -148,16 +167,45 @@ export async function aliexpressOrderPage(command){
  if(command.account!==account||!add&&command.fingerprint!==fingerprint)return refused;
  const button=add?observed.button:observed.target?.button;
  const cost=add?observed.proof.unit_minor:observed.target?.unit_minor;
- const actionable=()=>shown(button)&&button.type==='button'&&!button.form&&!button.matches(':disabled,[data-disabled=true]')&&
-  !button.closest('a,[aria-disabled=true],form');
- if(!button||button!==(add?verified.button:verified.target?.button)||!actionable())return refused;
- if(cost>remaining_minor)return {...refused,error:'ORDER_LIMIT_EXCEEDED'};
- button.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
- const rect=button.getBoundingClientRect();
- if(!button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2))||!current())return refused;
- const final=read();
- if(!unchanged(final)||button!==(add?final.button:final.target?.button)||!actionable()||Date.now()>=deadline)return refused;
+ const actionable=control=>shown(control)&&control.type==='button'&&!control.form&&
+  !control.matches(':disabled,[data-disabled=true]')&&!control.closest('a,[aria-disabled=true],form');
+ const sameControl=next=>unchanged(next)&&button===(add?next.button:next.target?.button)&&actionable(button);
+ const uncover=control=>{
+  control.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+  const rect=control.getBoundingClientRect();
+  return control.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
+ };
+ if(!sameControl(verified))return refused;
+ if(budgeted&&cost>remaining_minor)return {...refused,error:'ORDER_LIMIT_EXCEEDED'};
+ if(!uncover(button)||!current()||!sameControl(read())||Date.now()>=deadline)return refused;
  button.click();
+ if(remove){
+  // Accept only a newly opened native one-line confirmation following this
+  // row's own trash action. Never use the cart's selected-items delete action.
+  const confirmation=modal=>{
+   const content=visible(cls('red-ali-kit_Modal__content'),modal);
+   const heading=content&&visible('h3'+cls('red-ali-kit_ModalHeader__title'),content);
+   const wrap=content&&visible(cls('SnowCartContextWidget_RemoveModal__buttonsWrap'),content);
+   if(!wrap||!/^Remove 1 item$/iu.test(text(heading)))return null;
+   const controls=all('button',wrap);
+   const confirm=one('button[data-testid=popupRemove]',modal);
+   if(controls.length!==2||!controls.includes(confirm)||
+      !controls.some(n=>n!==confirm&&shown(n)&&/^Cancel$/iu.test(text(n)))||
+      !/^Delete$/iu.test(text(confirm))||!actionable(confirm)||confirm.closest(rowSelector))return null;
+   return confirm;
+  };
+  let modal=null;
+  while(Date.now()<deadline){
+   modal=visible(modalSelector);
+   if(!current(modal)||!sameControl(read()))return refused;
+   if(modal)break;
+   await delay(Math.min(60,Math.max(0,deadline-Date.now())));
+  }
+  const confirm=modal&&confirmation(modal);
+  if(!confirm||!uncover(confirm)||!current(modal)||!sameControl(read())||
+     visible(modalSelector)!==modal||confirmation(modal)!==confirm||Date.now()>=deadline)return refused;
+  confirm.click();
+ }
  // A fresh cart read, not the click, is authoritative for the outcome.
  await delay(800);
  return add?{clicked:true,...observed.proof}:{clicked:true};

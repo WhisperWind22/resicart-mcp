@@ -23,6 +23,7 @@ export function capabilities(){
    ozon_fresh:'native supermarket search and per-offer SKU/schema proof; public PDP/photos; search buffer-only cursor; reviews in bounded batches; no verified stock/address',
    lavka_search:'current by default; set_lavka_format or search_grocery_products can select nearby or large. Native radio readback, query echo and format-specific product links; no generic submit'},
   stores:Object.keys(STORES),
+  cart_edit:'propose_browser_cart_edit: Ozon, AliExpress RU, Wildberries main shop, Yandex Market. One SKU, final quantity (0 removes). Local review and confirmation required. Delivery shown locally only when observed.',
   orders:{vkusvill:'prepare_browser_order: empty cart; local account opt-in and amount cap; local confirmation only; no payment verification',
    lavka:'prepare_browser_order: empty cart, local opt-in and amount cap, review products and delivery; only the user can open checkout and pay on site',
    wildberries:'prepare_browser_order: main shop only, single-variant items, empty or locally approved unchanged cart. Manual checkout.',

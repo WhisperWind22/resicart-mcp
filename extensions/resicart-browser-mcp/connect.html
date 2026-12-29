@@ -48,6 +48,8 @@
 <input id="order-cap" type="text" inputmode="decimal" maxlength="17" autocomplete="off" aria-describedby="order-cap-help" disabled>
 <p class="small" id="order-cap-help">Введите сумму больше нуля: например, 1500 или 1500,50.</p>
 <div class="actions"><button type="button" id="order-enable" disabled>Разрешить подготовку заказа</button><button type="button" id="order-revoke" disabled>Отозвать разрешение</button></div>
+<p id="order-edit-help" hidden>Для изменения количества или удаления разрешите работу с текущей корзиной выше. Каждую правку нужно подтвердить здесь. Если потребуется несколько шагов, при сбое часть изменений может сохраниться.</p>
+<button type="button" id="order-cart" hidden disabled>Проверить и изменить корзину</button>
 <div id="order-details" hidden>
 <h3>Расчёт заказа</h3>
 <div class="order-table" tabindex="0" role="region" aria-label="Товары в заказе"><table>
@@ -55,8 +57,13 @@
 <tbody id="order-lines"></tbody>
 </table></div>
 <dl id="order-quote"></dl>
+<div id="order-edit" hidden>
+<p id="order-change" role="status"></p>
+<div id="order-approval"></div>
+</div>
 </div>
 <div id="order-review" hidden>
+<button type="button" id="order-check" hidden disabled>Сверить предложение с корзиной</button>
 <p id="order-amount-help">Сверьте товары, адрес, время и оплату. Введите сумму из строки «Итого», без пробелов и знака ₽ (например, 1234,50). Нажатие может оформить реальный заказ с указанной оплатой.</p>
 <label for="order-amount" id="order-amount-label">Точная итоговая сумма, ₽</label><input id="order-amount" type="text" inputmode="decimal" maxlength="17" autocomplete="off" aria-describedby="order-amount-help" disabled>
 <div class="actions"><button type="button" class="primary" id="order-submit" disabled>Подтверждаю сумму — оформить заказ</button><button type="button" class="primary" id="order-handoff" hidden disabled>Открыть расчёт в Лавке</button><button type="button" id="order-cancel" disabled>Отменить подтверждение</button></div>

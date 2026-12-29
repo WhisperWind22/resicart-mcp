@@ -105,7 +105,7 @@ function fixture({store='vkusvill',shared}={}){
    if(target.documentIds)assert.deepEqual(target.documentIds,[tab.documentId]);else assert.deepEqual(target.frameIds,[0]);
    let result;
    if(command.op==='inspect'){
-    assert.equal(tab.url,cartURL);
+    assert.equal(tab.url,f.cartAlias??cartURL);
     const observed=snapshot();result=f.onInspect?.(observed,tab)??observed;
    }else{
     assert.equal(command.account,f.account);
@@ -141,6 +141,8 @@ function fixture({store='vkusvill',shared}={}){
      assert.equal(tab.url,cartURL);
      assert.equal(command.fingerprint,snapshot().fingerprint);
      if(command.op==='increment')f.counts.set(command.sku,f.counts.get(command.sku)+1);
+     else if(command.op==='decrement'&&market)f.counts.set(command.sku,f.counts.get(command.sku)-1);
+     else if(command.op==='remove'&&market)f.counts.delete(command.sku);
      else if(command.op==='submit'&&!lavka&&!market)f.submissions++;
      else assert.fail('unexpected action');
     }
@@ -161,6 +163,100 @@ function fixture({store='vkusvill',shared}={}){
  f.handoff=(nonce,order=f.order)=>order.control('order-handoff',{store,nonce});
  return f;
 }
+
+test('Ozon accepts only the exact cart slash redirect and closes the owned tab',async()=>{
+ for(const suffix of ['','?test=1','#detail','/other']){
+  const f=fixture({store:'ozon'});
+  f.cartAlias='https://www.ozon.ru/cart'+suffix;
+  f.onCreate=tab=>{tab.url=f.cartAlias;};
+  if(suffix){
+   await assert.rejects(f.limit(),/ORDER_PAGE_UNAVAILABLE/);
+   assert.equal(f.calls.length,0);
+   assert.equal(f.tabs.size,1);
+  }else{
+   await f.limit();
+   assert.equal(f.tabs.size,0);
+  }
+ }
+});
+
+const applyEdit=(f,view)=>f.order.control('order-apply',{nonce:view.nonce,...view.edit});
+const checkEdit=async f=>f.order.control('order-check',{nonce:(await f.view(f.service())).nonce});
+test('proposing an absent SKU has the same response even in an empty basket and never inspects it',async()=>{
+ const f=fixture({store:'ozon'});
+ await f.limit(1000,true);
+ const before=f.calls.length;
+ assert.deepEqual(await f.order.proposeEdit('12345',0),{store:'ozon',state:'confirmation_required'});
+ assert.equal(f.calls.length,before);
+ await assert.rejects(checkEdit(f),/ORDER_CART_EMPTY/);
+ const view=await f.view();
+ await f.order.control('order-cancel',{nonce:view.nonce});
+ assert.equal((await f.view()).state,'idle');
+});
+for(const [store,{sku,other}] of Object.entries(marketplaces)){
+ test(`${store}: proposal cannot click, change its target, or replay; local edits preserve the other line`,async()=>{
+  const f=fixture({store});
+  f.counts.set(sku,1);f.counts.set(other,1);
+  await f.limit(2200);
+  await assert.rejects(f.order.proposeEdit(sku,2),/ORDER_DISABLED/);
+  await f.limit(2200,true);
+  assert.deepEqual(await f.order.proposeEdit(sku,2),{store,state:'confirmation_required'});
+  const view=await checkEdit(f);
+  await assert.rejects(f.order.control('order-apply',{nonce:view.nonce,sku:other,quantity:2}),/ORDER_INVALID_ACTION/);
+  await assert.rejects(f.handoff(view.nonce),/ORDER_PENDING/);
+  assert.deepEqual(f.clicks(),[]);
+  const up=await applyEdit(f,view);
+  assert.equal(up.quote.total_minor,1700);
+  await assert.rejects(applyEdit(f,view),/ORDER_INVALID_NONCE/);
+  const change=async(nonce,quantity)=>applyEdit(f,await f.order.control('order-plan',{nonce,sku,quantity}));
+  const down=await change(up.nonce,1);
+  assert.equal(down.quote.total_minor,1200);
+  const removed=await change(down.nonce,0);
+  assert.deepEqual(removed.lines.map(l=>[l.sku,l.quantity]),[[other,1]]);
+  assert.deepEqual(f.clicks().map(x=>x.command.op),['increment','decrement','remove']);
+  assert.equal(removed.quote.total_minor,700);
+ });
+}
+
+test('deleting the last multi-unit AliExpress row verifies each decrement and the final empty basket',async()=>{
+ const store='aliexpress',f=fixture({store}),{sku}=marketplaces[store];
+ f.counts.set(sku,2);await f.limit(1200,true);
+ const cart=await f.order.control('order-cart');
+ const review=await f.order.control('order-plan',{nonce:cart.nonce,sku,quantity:0});
+ assert.equal(f.clicks().length,0);
+ const result=await applyEdit(f,review);
+ assert.equal(result.emptied,true);
+ assert.equal(f.counts.size,0);
+ assert.deepEqual(f.clicks().map(c=>c.command.op),['decrement','remove']);
+ assert.equal((await f.view()).state,'idle');
+});
+
+test('cap, ambiguous fee, changed delivery and lost acknowledgement never authorize extra clicks',async()=>{
+ const store='ozon',f=fixture({store}),{sku}=marketplaces[store];
+ f.counts.set(sku,1);
+ let fee=-1;
+ f.onInspect=s=>{s.quote.delivery_minor=fee;};
+ await assert.rejects(f.limit(1200,true),/ORDER_QUOTE_UNAVAILABLE/);
+ fee=0;await f.limit(1200,true);
+ await f.order.proposeEdit(sku,3);
+ await assert.rejects(checkEdit(f),/ORDER_LIMIT_EXCEEDED/);
+ await f.order.control('order-cancel',{nonce:(await f.view()).nonce});
+ await f.order.proposeEdit(sku,2);
+ const old=await checkEdit(f);
+ assert.equal(old.quote.delivery_minor,0);
+ fee=100;
+ assert.equal((await applyEdit(f,old)).state,'failed');
+ assert.deepEqual(f.clicks(),[]);
+ await f.order.control('order-cancel',{nonce:old.nonce});
+ await f.limit(3000,true);
+ await f.order.proposeEdit(sku,4);
+ f.afterScript=cmd=>{if(cmd.op==='increment')throw Error('lost response');};
+ const lost=await applyEdit(f,await checkEdit(f));
+ assert.equal(lost.state,'unknown');
+ assert.equal((await f.view(f.service())).state,'unknown');
+ assert.equal(f.counts.get(sku),2);
+ assert.equal(f.clicks().length,1);
+});
 
 async function prepared(f,lines=[line()]){
  await f.limit();

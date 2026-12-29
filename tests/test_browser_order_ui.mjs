@@ -13,6 +13,27 @@ const lavkaReview=(nonce,expires=Date.now()+60_000)=>({state:'review_required',n
 const cartReview=(nonce,expires=Date.now()+60_000)=>({state:'review_required',nonce,expires,limit_minor:70_000,
  lines:[{sku:'35123',title:'Футболка',quantity:2,unit_minor:12050,line_minor:24100,variant:'private-cart-variant'}],
  quote:{products_minor:24100,total_minor:27990}});
+test('marketplace confirmation separates known delivery from the goods cap and sends only the displayed change',async()=>{
+ const v=cartReview('exact-edit');
+ v.allow_existing=true;v.quote.delivery_minor=5000;
+ v.edit={sku:'35123',quantity:0};
+ await withUI({wildberries:v},async f=>{
+  await f.selectStore('wildberries');
+  assert.match(f.get('order-quote').text,/329,90 ₽/);
+  assert.match(f.get('order-change').textContent,/35123.*2 шт.*удалена/);
+  assert.equal(f.get('order-handoff').hidden,true);
+  const old=f.get('order-approval').children[0];
+  f.setView({...v,nonce:'second'},'wildberries');await f.poll();
+  await old.onclick(trusted);
+  const apply=f.get('order-approval').children[0];
+  await apply.onclick(synthetic);
+  assert.equal(f.messages.some(m=>m.action==='order-apply'),false);
+  await apply.onclick(trusted);
+  const [cmd]=f.messages.filter(m=>m.action==='order-apply');
+  assert.deepEqual([cmd.store,cmd.nonce,cmd.sku,cmd.quantity],['wildberries','second','35123',0]);
+ });
+});
+
 class Element{
  value='';checked=false;disabled=false;hidden=true;textContent='';children=[];
  append(...children){this.children.push(...children);}
@@ -221,7 +242,7 @@ for(const store of ['wildberries','yandex_market','ozon','aliexpress']){
   assert.deepEqual(f.get('order-lines').children[0].children.map(cell=>cell.textContent),
    ['Футболка','35123',2,'120,50 ₽','241,00 ₽']);
   assert.deepEqual(f.get('order-quote').children.slice(0,-1).map(cell=>cell.textContent),
-   ['Товары','241,00 ₽','Сумма корзины для лимита (без доставки)','279,90 ₽','Открыть корзину до (местное время)']);
+   ['Товары','241,00 ₽','Сумма корзины для лимита (без доставки)','279,90 ₽','Доставка','Не подтверждена — уточните при оформлении','Открыть корзину до (местное время)']);
   const amount=f.get('order-amount'),submit=f.get('order-submit'),handoff=f.get('order-handoff');
   assert.equal(amount.hidden,true);
   assert.equal(f.get('order-amount-label').hidden,true);

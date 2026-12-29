@@ -35,9 +35,19 @@ def shell(body: str, count: int = 0, head: str = '') -> str:
       </script></body></html>'''
 
 
-def row(sku: str = SKU, variant: str = OFFER, *, selected: bool = True, quantity: int = 1, price: str = '70,25 ₽') -> str:
+def row(sku: str = SKU, variant: str = OFFER, *, selected: bool = True, quantity: int = 1,
+        price: str = '70,25 ₽', delivery: str = '', removable: bool | None = None) -> str:
     state = 'true' if selected else 'false'
     tick = 'checked' if selected else ''
+    if removable is None:
+        removable = quantity == 1
+    minus = (f'<button type="button" data-testid="productDecrementButton" data-action="decrement:{sku}">−</button>'
+             if quantity > 1 else '')
+    trash = (f'<button type="button" data-testid="productRemoveButton" data-action="remove:{sku}">×</button>'
+             if removable else '')
+    shipping = f'''<div class="SnowCartHotProductList_ProductShippingInfo__delivery__x">
+      <div class="SnowCartHotProductList_ProductShipping__container__x">{delivery}</div>
+    </div>''' if delivery else ''
     return f'''<div data-testid="productContainer">
       <button type="button" data-testid="productSelect" data-checkbox-checked="{state}" data-action="select:{sku}">
         <input type="checkbox" {tick}>
@@ -48,10 +58,41 @@ def row(sku: str = SKU, variant: str = OFFER, *, selected: bool = True, quantity
         <span class="SnowCartHotProductList_ProductPrice__formattedPrice__x">{price}</span>
         <div class="SnowCartHotProductList_ProductNumAction__block__x">
           <span class="SnowCartHotProductList_ProductNumAction__quantity__x">{quantity}</span>
+          {minus}{trash}
           <button type="button" data-testid="productIncrementButton" data-action="increment:{sku}">+</button>
         </div>
+        {shipping}
       </div>
     </div>'''
+
+
+FREE = '<span class="SnowCartHotProductList_ProductShipping__greenText__x">free</span>'
+
+
+def remove_dialog(title: str = 'Remove 1&nbsp;item', *, conflicting: bool = False, mutate: bool = False) -> str:
+    return f'''<template id="remove-dialog">
+       <div class="red-ali-kit_Modal__overlay__x red-ali-kit_Modal__opened__x"
+            style="position:fixed;inset:0;background:white;z-index:99">
+         <div class="red-ali-kit_Modal__content__x">
+           <h3 class="red-ali-kit_ModalHeader__title__x">{title}</h3>
+           <div class="SnowCartContextWidget_RemoveModal__buttonsWrap__x">
+             <button type="button" data-action="cancel">Cancel</button>
+             <button type="button" data-testid="popupRemove" data-action="confirm">Delete</button>
+           </div>
+         </div>
+       </div>
+       {'<div role="dialog">Conflicting dialog</div>' if conflicting else ''}
+     </template><script>
+       document.addEventListener('click', event => {{
+         const button = event.target.closest('button[data-testid=productRemoveButton]');
+         if (!button) return;
+         const row = button.closest('[data-testid=productContainer]');
+         const dialog = document.querySelector('#remove-dialog').content.cloneNode(true);
+         dialog.querySelector('[data-testid=popupRemove]').addEventListener('click', () => row.remove());
+         {'row.querySelector("[class*=ProductNumAction__quantity]").innerText = "3";' if mutate else ''}
+         document.body.append(dialog);
+       }});
+    </script>'''
 
 
 def cart(rows: str = '', count: int = 0, extra: str = '') -> str:
@@ -63,7 +104,7 @@ def cart(rows: str = '', count: int = 0, extra: str = '') -> str:
     </main>''', count)
 
 
-def product(*, count: int = 2, label: str = 'Add to Cart', extra: str = '', canonical: str = PDP) -> str:
+def product(*, count: int = 1, label: str = 'Add to Cart', extra: str = '', canonical: str = PDP) -> str:
     button = 'button type="button" data-testid="toCartBtn" class="HazeProductButtons_HazePriceButton__toCartButton__x"'
     base = 'HazeProductButtons_HazeProductButtons__wrap__x HazeProductButtons_HazeProductButtons__pc__x'
     return shell(f'''<main>
@@ -99,7 +140,7 @@ class AliExpressOrderTest(ChromiumTestCase):
         return self.page.evaluate('window.actions')
 
     def test_complete_cart_budget_and_selected_state(self):
-        self.load(cart(row(quantity=2) + row('1005000000002', '12000000000000002', selected=False, price='1\u202f234,50 ₽'), 3))
+        self.load(cart(row(quantity=2) + row('1005000000002', '12000000000000002', selected=False, price='1\u202f234,50 ₽'), 2))
         before = self.call('inspect')
         self.assertEqual(before['quote'], {'products_minor': 137500, 'total_minor': 137500})
         self.assertEqual([line['variant'] for line in before['lines']], [f'{OFFER}:selected', '12000000000000002:unselected'])
@@ -115,6 +156,19 @@ class AliExpressOrderTest(ChromiumTestCase):
         self.assertEqual(self.call('increment', sku=SKU, account=before['account'], fingerprint=before['fingerprint'],
                                    remaining_minor=7025), REFUSED)
         self.assertEqual(self.actions(), [])
+
+    def test_delivery_requires_explicit_free_fee_on_every_row_of_the_basket(self):
+        self.load(cart(row(delivery=FREE) + row('2', delivery=FREE), 2))
+        before = self.call('inspect')
+        self.assertEqual(before['quote'], {'products_minor': 14050, 'total_minor': 14050, 'delivery_minor': 0})
+        for second in (row('2'), row('2', selected=False, delivery=FREE), row('2', delivery='from ' + FREE),
+                       row('2', delivery=FREE + '<span>75 ₽</span>'),
+                       row('2', delivery=FREE.replace('<span ', '<span hidden '))):
+            with self.subTest(second=second):
+                self.load(cart(row(delivery=FREE) + second, 2))
+                after = self.call('inspect')
+                self.assertEqual(after['quote'], {'products_minor': 14050, 'total_minor': 14050})
+                self.assertNotEqual(after['fingerprint'], before['fingerprint'])
 
     def test_empty_requires_authenticated_account_and_zero_badge(self):
         self.load(cart())
@@ -132,7 +186,7 @@ class AliExpressOrderTest(ChromiumTestCase):
             cart(row(), 2),
             cart(row(), 1, '<button class="SnowCartOtherCartsLinks_CartInformer__wrapper__x">You have 1 product</button>'),
             cart(row() + row(variant='999'), 2),
-            cart(row(quantity=10) + row('2'), 11),
+            cart(row(quantity=10) + row('2'), 2),
             cart(''.join(row(str(i)) for i in range(1, 7)), 6),
             cart(row(price='70–90 ₽'), 1),
             cart(row().replace('data-checkbox-checked="true"', 'data-checkbox-checked="false"'), 1),
@@ -162,10 +216,55 @@ class AliExpressOrderTest(ChromiumTestCase):
                                        remaining_minor=7025), REFUSED)
             self.assertEqual(self.actions(), [])
 
+    def test_decrement_requires_matching_context_and_quantity_above_one(self):
+        self.load(cart(row(quantity=2) + row('2'), 2))
+        before = self.call('inspect')
+        command = {'sku': SKU, 'account': before['account'], 'fingerprint': before['fingerprint']}
+        self.assertEqual(self.call('decrement', **{**command, 'account': 'other'}), REFUSED)
+        self.assertEqual(self.call('decrement', **command, notAfter=0), REFUSED)
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.call('decrement', **command, remaining_minor=0), {'clicked': True})
+        self.assertEqual(self.actions(), [f'decrement:{SKU}'])
+
+        self.load(cart(row().replace('productRemoveButton', 'productDecrementButton'), 1))
+        floor = self.call('inspect')
+        self.assertEqual(self.call('decrement', sku=SKU, account=floor['account'],
+                                   fingerprint=floor['fingerprint']), REFUSED)
+        self.assertEqual(self.actions(), [])
+
+    def test_remove_confirms_one_row_and_leaves_other_rows(self):
+        self.load(cart(row(quantity=3, removable=True) + row('2'), 2, remove_dialog()))
+        before = self.call('inspect')
+        self.assertEqual(self.call('remove', sku=SKU, account=before['account'],
+                                   fingerprint=before['fingerprint'], remaining_minor=0), {'clicked': True})
+        self.assertEqual(self.actions(), [f'remove:{SKU}', 'confirm'])
+        self.assertEqual(self.page.locator('[data-testid=productImageLink]').get_attribute('href'),
+                         f'/item/2.html?sku_id={OFFER}')
+
+    def test_remove_never_confirms_ambiguous_or_changed_cart(self):
+        cases = (
+            (row(), remove_dialog('Remove 2 items'), [f'remove:{SKU}']),
+            (row(), remove_dialog(conflicting=True), [f'remove:{SKU}']),
+            (row(), remove_dialog(mutate=True), [f'remove:{SKU}']),
+            (row(), '', [f'remove:{SKU}']),
+            (row(quantity=2), '<button type="button" data-testid="productRemoveButton">Global delete</button>', []),
+        )
+        for rows, extra, actions in cases:
+            with self.subTest(extra=extra):
+                self.load(cart(rows, 1, extra))
+                before = self.call('inspect')
+                self.assertEqual(self.call('remove', sku=SKU, account=before['account'],
+                                           fingerprint='stale'), REFUSED)
+                self.assertEqual(self.actions(), [])
+                self.assertEqual(self.call('remove', sku=SKU, account=before['account'],
+                                           fingerprint=before['fingerprint']), REFUSED)
+                self.assertEqual(self.actions(), actions)
+                self.assertEqual(self.page.locator('[data-testid=productContainer]').count(), 1)
+
     def test_add_proves_canonical_offer_and_never_clicks_sticky_or_buy_now(self):
-        self.load(cart(row(quantity=2), 2))
+        self.load(cart(row(quantity=2), 1))
         account = self.call('inspect')['account']
-        params = {'sku': SKU, 'account': account, 'url': PDP, 'quantity': 1, 'previousQuantity': 2}
+        params = {'sku': SKU, 'account': account, 'url': PDP, 'quantity': 1, 'previousQuantity': 2, 'previousLines': 1}
         self.load(product(), PDP + '?sku_id=' + OFFER)
         self.assertEqual(self.call('add', **params, remaining_minor=7024), LIMIT)
         self.assertEqual(self.actions(), [])
@@ -176,10 +275,10 @@ class AliExpressOrderTest(ChromiumTestCase):
     def test_add_rejects_ambiguous_product_or_changed_context(self):
         self.load(cart())
         params = {'sku': SKU, 'account': self.call('inspect')['account'], 'url': PDP,
-                  'quantity': 1, 'previousQuantity': 2, 'remaining_minor': 7025}
+                 'quantity': 1, 'previousQuantity': 2, 'previousLines': 1, 'remaining_minor': 7025}
         url = PDP + '?sku_id=' + OFFER
         cases = [
-            (product(count=3), url),
+            (product(count=2), url),
             (product(label='Add to Combo cart'), url),
             (product(extra='<button data-testid="skuProp">Another size</button>'), url),
             (product(canonical=ORIGIN + '/item/2.html'), url),
