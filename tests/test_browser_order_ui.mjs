@@ -10,6 +10,9 @@ const review=(nonce,expires=Date.now()+60_000)=>({state:'review_required',nonce,
 const lavkaReview=(nonce,expires=Date.now()+60_000)=>({state:'review_required',nonce,expires,limit_minor:70_000,
  lines:[{sku:'berryA28',title:'Ягоды',amount:'250 г',quantity:3,unit_minor:12050,line_minor:36150}],
  quote:{products_minor:36150,delivery_minor:9900,total_minor:46050}});
+const cartReview=(nonce,expires=Date.now()+60_000)=>({state:'review_required',nonce,expires,limit_minor:70_000,
+ lines:[{sku:'35123',title:'Футболка',quantity:2,unit_minor:12050,line_minor:24100,variant:'private-cart-variant'}],
+ quote:{products_minor:24100,total_minor:27990}});
 class Element{
  value='';checked=false;disabled=false;hidden=true;textContent='';children=[];
  append(...children){this.children.push(...children);}
@@ -17,11 +20,11 @@ class Element{
  get text(){return this.textContent+this.children.map(child=>child.text??child).join(' ');}
 }
 let instance=0;
-async function withUI({view=idle(),lavka=idle(),active=false,allowed=true}={},run){
+async function withUI({view=idle(),lavka=idle(),wildberries=idle(),yandex_market=idle(),active=false,allowed=true}={},run){
  const elements=new Map(),permissionsRequested=[],messages=[],listeners=new Map(),inputs=[];
  const get=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
  get('order-store').value='vkusvill';
- const views={vkusvill:view,lavka};
+ const views={vkusvill:view,lavka,wildberries,yandex_market};
  const saved={saved:true,enabled:true,can_forget:true,storage:'browser',stores:['ozon']};
  let connection={active,code:active?'CONNECTED':'STOPPED',stores:['ozon'],remembered:saved};
  let tick,orderHandler,viewHandler;
@@ -179,6 +182,85 @@ test('Lavka renders its cart calculation and hands off only on a fresh trusted c
  assert.equal(f.get('order-details').hidden,true);
  assert.equal(handoff.hidden,true);
  assert.deepEqual(f.permissionsRequested,[]);
+}));
+
+for(const store of ['wildberries','yandex_market']){
+ test(`${store} sets a cart-only limit and opens only the fresh reviewed cart on a trusted click`,()=>withUI({},async f=>{
+  await f.selectStore(store);
+  assert.deepEqual(requests(f,'order-view').at(-1),control('order-view',{store}));
+  assert.equal(f.get('order-vkusvill-help').hidden,true);
+  assert.equal(f.get('order-lavka-help').hidden,true);
+  assert.equal(f.get('order-cart-help').hidden,false);
+  assert.match(f.get('order-cap-label').textContent,/корзины без доставки/);
+  enter(f.get('order-cap'),'700');await f.get('order-enable').onclick(trusted);
+  assert.deepEqual(requests(f,'order-limit'),[control('order-limit',{store,limit_minor:70_000})]);
+
+  const expires=Date.now()+60_000;
+  f.setView(cartReview('expires-on-click',expires),store);await f.poll();
+  assert.equal(f.get('order-package-label').hidden,true);
+  assert.deepEqual(f.get('order-lines').children[0].children.map(cell=>cell.textContent),
+   ['Футболка','35123',2,'120,50 ₽','241,00 ₽']);
+  assert.deepEqual(f.get('order-quote').children.slice(0,-1).map(cell=>cell.textContent),
+   ['Товары','241,00 ₽','Сумма корзины для лимита (без доставки)','279,90 ₽','Открыть корзину до (местное время)']);
+  const amount=f.get('order-amount'),submit=f.get('order-submit'),handoff=f.get('order-handoff');
+  assert.equal(amount.hidden,true);
+  assert.equal(f.get('order-amount-label').hidden,true);
+  assert.equal(f.get('order-amount-help').hidden,true);
+  assert.equal(submit.hidden,true);
+  assert.equal(handoff.textContent,'Открыть корзину');
+  assert.equal(handoff.hidden,false);
+  assert.equal(handoff.disabled,false);
+  enter(amount,'279,90');await submit.onclick(trusted);
+  await handoff.onclick(synthetic);
+  const now=Date.now;
+  try{Date.now=()=>expires;await handoff.onclick(trusted);}finally{Date.now=now;}
+  assert.deepEqual(requests(f,'order-submit'),[]);
+  assert.deepEqual(requests(f,'order-handoff'),[]);
+  assert.equal(handoff.disabled,true);
+  await f.get('order-cancel').onclick(trusted);
+  assert.deepEqual(requests(f,'order-cancel'),[control('order-cancel',{store,nonce:'expires-on-click'})]);
+
+  f.setView(cartReview('fresh-cart'),store);await f.poll();
+  await handoff.onclick(trusted);await handoff.onclick(trusted);await f.poll();
+  assert.deepEqual(requests(f,'order-handoff'),[control('order-handoff',{store,nonce:'fresh-cart'})]);
+  assert.match(f.get('order-state').textContent,/оформите заказ самостоятельно на сайте/);
+  assert.equal(f.get('order-details').hidden,true);
+  assert.equal(handoff.hidden,true);
+  await f.get('order-revoke').onclick(trusted);
+  assert.deepEqual(requests(f,'order-limit').at(-1),control('order-limit',{store,limit_minor:0}));
+  assert.deepEqual(f.permissionsRequested,[]);
+ }));
+}
+
+test('uncertain cart handoff blocks repeating the nonce only for that store',()=>withUI({
+ wildberries:cartReview('same-nonce'),yandex_market:cartReview('same-nonce')
+},async f=>{
+ const handoff=f.get('order-handoff');
+ await f.selectStore('wildberries');
+ f.onOrder(()=>({ok:false,error:'private tab data'}));
+ await handoff.onclick(trusted);
+ assert.match(f.get('order-error').textContent,/Проверьте вкладку магазина/);
+ assert.doesNotMatch(f.get('order-error').textContent,/private tab data/);
+ assert.equal(handoff.disabled,true);
+ await handoff.onclick(trusted);
+ f.onOrder(null);
+ await f.selectStore('yandex_market');
+ assert.equal(handoff.disabled,false);
+ await handoff.onclick(trusted);
+ await f.selectStore('wildberries');
+ assert.equal(handoff.disabled,true);
+ assert.deepEqual(requests(f,'order-handoff'),[
+  control('order-handoff',{store:'wildberries',nonce:'same-nonce'}),
+  control('order-handoff',{store:'yandex_market',nonce:'same-nonce'})
+ ]);
+
+ f.setView({state:'unknown',nonce:'unknown-cart',limit_minor:70_000},'wildberries');await f.poll();
+ const checked=f.get('order-checked'),resolve=f.get('order-resolve');
+ assert.match(f.get('order-unknown-help').textContent,/Проверьте корзину магазина/);
+ checked.checked=true;checked.onchange(synthetic);await resolve.onclick(trusted);
+ assert.deepEqual(requests(f,'order-resolve'),[]);
+ checked.onchange(trusted);await resolve.onclick(trusted);
+ assert.deepEqual(requests(f,'order-resolve'),[control('order-resolve',{store:'wildberries',nonce:'unknown-cart'})]);
 }));
 
 test('Lavka limits, cancellation and reconciliation are scoped to Lavka',()=>withUI({view:idle(50_000)},async f=>{

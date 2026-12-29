@@ -1,4 +1,5 @@
 const MAX_LIMIT_MINOR=1_000_000;
+const cartOnlyStores=new Set(['wildberries','yandex_market']);
 const integers=new Intl.NumberFormat('ru-RU');
 const dates=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'medium'});
 const money=minor=>`${integers.format(BigInt(minor)/100n)},${String(minor%100).padStart(2,'0')} ₽`;
@@ -21,6 +22,14 @@ const states={
  unknown:'Исход операции неизвестен. Нужна ручная сверка в магазине.',
  failed:'Операция остановлена. Проверьте корзину магазина перед новой попыткой.'
 };
+const cartStates={
+ idle:'Нет подготовленной корзины.',
+ review_required:'Корзина проверена. Заказ не оформлен.',
+ expired:'Срок проверки корзины истёк. Проверьте её вручную в магазине.',
+ handing_off:'Переключаю на проверенную вкладку корзины.',
+ handoff_unconfirmed:'Не удалось подтвердить открытие корзины. Проверьте вкладку магазина.',
+ handed_off:'Корзина открыта. Проверьте условия, выберите доставку и оплату и оформите заказ самостоятельно на сайте.'
+};
 const errors=new Map(Object.entries({
  EXTENSION_RELOAD_REQUIRED:'Перезагрузите расширение и откройте настройки ResiCart заново.',
  INVALID_ORDER_LIMIT:'Введите сумму больше нуля и не больше 10 000 ₽, с точностью до копеек.',
@@ -38,6 +47,12 @@ const errors=new Map(Object.entries({
  ORDER_TIMEOUT:'Не удалось получить ответ вовремя. Проверьте корзину и историю заказов вручную.',
  STORE_PERMISSION_REQUIRED:'Выдайте доступ к выбранному магазину через «Открыть» в списке магазинов.'
 }));
+const cartErrors=new Map(Object.entries({
+ ORDER_OUTCOME_UNKNOWN:'Сначала вручную проверьте корзину.',
+ ORDER_LIMIT_EXCEEDED:'Сумма корзины без доставки выше разрешённого лимита.',
+ ORDER_STORAGE_FAILED:'Не удалось сохранить состояние операции. Проверьте корзину вручную.',
+ ORDER_TIMEOUT:'Не удалось получить ответ вовремя. Проверьте корзину вручную.'
+}));
 
 export function mountOrderUI(document,control){
  const get=id=>document.getElementById('order-'+id);
@@ -48,31 +63,39 @@ export function mountOrderUI(document,control){
  let store=selector.value;
  let current=null,shown='',mutation=null,revision=0,polling=null,closed=false,typed=null,acknowledged=false;
  let readError=false,handedOff=false;
- const unconfirmed={vkusvill:null,lavka:null};
+ const unconfirmed=new Map();
  const isLavka=()=>store==='lavka';
+ const isCartOnly=()=>cartOnlyStores.has(store);
+ const canSubmit=()=>store==='vkusvill';
+ const statusMessage=status=>(isCartOnly()?cartStates[status]:null)??states[status];
+ const errorMessage=code=>(isCartOnly()?cartErrors.get(code):null)??errors.get(code);
  const visible=()=>!closed&&document.visibilityState==='visible';
  const active=()=>visible()&&selector.value===store;
- const request=(action,data)=>control(action,isLavka()?{...data,store}:data);
+ const request=(action,data)=>control(action,canSubmit()?data:{...data,store});
  const setError=message=>{if(error.textContent!==message)error.textContent=message;error.hidden=!message;};
  const resetConfirmation=()=>{amount.value='';typed=null;checked.checked=false;acknowledged=false;};
  const cell=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;return node;};
  function renderStore(){
-  const lavka=isLavka();
+  const lavka=isLavka(),cartOnly=isCartOnly();
   get('lavka-help').hidden=!lavka;
-  get('vkusvill-help').hidden=lavka;
+  get('cart-help').hidden=!cartOnly;
+  get('vkusvill-help').hidden=!canSubmit();
+  get('cap-label').textContent=cartOnly?'Лимит суммы корзины без доставки, ₽ (до 10 000 ₽)'
+   :'Лимит итоговой суммы за один заказ, ₽ (до 10 000 ₽)';
   get('package-label').hidden=!lavka;
   get('unit-label').textContent=lavka?'За упаковку':'За единицу';
-  cancel.textContent=lavka?'Отменить расчёт':'Отменить подтверждение';
-  get('unknown-help').textContent=(lavka
-   ?'Результат подготовки не подтверждён. Не повторяйте её. Проверьте корзину Лавки в том же аккаунте.'
-   :'Результат подготовки или оформления не подтверждён. Не повторяйте операцию. Откройте историю заказов и корзину ВкусВилла в том же аккаунте и вручную проверьте результат.')
+  handoff.textContent=cartOnly?'Открыть корзину':'Открыть расчёт в Лавке';
+  cancel.textContent=canSubmit()?'Отменить подтверждение':'Отменить расчёт';
+  get('unknown-help').textContent=(canSubmit()
+   ?'Результат подготовки или оформления не подтверждён. Не повторяйте операцию. Откройте историю заказов и корзину ВкусВилла в том же аккаунте и вручную проверьте результат.'
+   :`Результат подготовки не подтверждён. Не повторяйте её. Проверьте корзину ${lavka?'Лавки':'магазина'} в том же аккаунте.`)
    +' Кнопка ниже только снимает блокировку в ResiCart, а не оформляет и не отменяет заказ.';
-  get('checked-label').textContent=lavka?'Я проверил(а) корзину Лавки и знаю результат подготовки.'
-   :'Я проверил(а) историю заказов и корзину ВкусВилла и знаю, был ли оформлен заказ.';
+  get('checked-label').textContent=canSubmit()?'Я проверил(а) историю заказов и корзину ВкусВилла и знаю, был ли оформлен заказ.'
+   :`Я проверил(а) корзину ${lavka?'Лавки':'магазина'} и знаю результат подготовки.`;
  }
  function renderQuote(){
   if(!current?.quote){lines.replaceChildren();quote.replaceChildren();details.hidden=true;return;}
-  const q=current.quote,lavka=isLavka();
+  const q=current.quote,lavka=isLavka(),cartOnly=isCartOnly();
   lines.replaceChildren(...current.lines.map(line=>{
    const row=document.createElement('tr'),values=[line.title,line.sku];
    if(lavka)values.push(line.amount);
@@ -82,29 +105,30 @@ export function mountOrderUI(document,control){
   }));
   const breakdown=lavka?[
    ['Товары',money(q.products_minor)],['Доставка',money(q.delivery_minor)]
+  ]:cartOnly?[
+   ['Товары',money(q.products_minor)]
   ]:[
    ['Продавец',q.seller],['Доставка',money(q.delivery_minor)],['Упаковка',money(q.packaging_minor)],
    ['Адрес',q.address],['Слот доставки',q.slot],['Способ оплаты',q.payment]
   ];
-  breakdown.push(['Итого',money(q.total_minor)],
-   [lavka?'Открыть расчёт до (местное время)':'Подтвердить до (местное время)',dates.format(current.expires)]);
+  breakdown.push([cartOnly?'Сумма корзины для лимита (без доставки)':'Итого',money(q.total_minor)],
+   [cartOnly?'Открыть корзину до (местное время)':lavka?'Открыть расчёт до (местное время)':'Подтвердить до (местное время)',dates.format(current.expires)]);
   quote.replaceChildren(...breakdown.flatMap(([label,value])=>[cell('dt',label),cell('dd',value)]));
   details.hidden=false;
  }
  const fresh=()=>current?.state==='review_required'&&current.nonce&&current.quote&&Date.now()<current.expires;
  function render(){
-  const lavka=isLavka();
   let status=current?.state;
   if(mutation?.store===store&&mutation.action==='order-submit')status='submitting';
   else if(mutation?.store===store&&mutation.action==='order-handoff')status='handing_off';
   else if(status==='review_required'){
-   if(current.nonce===unconfirmed[store])status=lavka?'handoff_unconfirmed':'unconfirmed';
+   if(current.nonce&&current.nonce===unconfirmed.get(store))status=canSubmit()?'unconfirmed':'handoff_unconfirmed';
    else if(!fresh())status='expired';
   }
   // The worker assigns a new nonce whenever it issues a new immutable quote.
   const key=store+':'+status+':'+(current?.nonce??'')+':'+(current?.expires??'')+':'+(current?.limit_minor??'');
   if(key!==shown){shown=key;resetConfirmation();renderQuote();}
-  const message=(states[status==='idle'&&handedOff?'handed_off':status]??'Состояние заказа пока не доступно.')+(current?current.limit_minor>0
+  const message=(statusMessage(status==='idle'&&handedOff?'handed_off':status)??'Состояние заказа пока не доступно.')+(current?current.limit_minor>0
    ?` Лимит: ${money(current.limit_minor)}.`:' Подготовка заказов выключена.':'');
   if(state.textContent!==message)state.textContent=message;
   const enabled=active()&&!mutation&&!!current;
@@ -115,13 +139,13 @@ export function mountOrderUI(document,control){
   const enableText=current?.limit_minor>0?'Установить новый лимит':'Разрешить подготовку заказа';
   if(enable.textContent!==enableText)enable.textContent=enableText;
   revoke.disabled=!enabled||!current.limit_minor||status==='submitting';
-  const reviewing=status==='review_required',vkusvillReview=reviewing&&!lavka;
+  const reviewing=status==='review_required',vkusvillReview=reviewing&&canSubmit();
   const canCancel=(reviewing||['expired','failed','unconfirmed','handoff_unconfirmed'].includes(status))&&!!current?.nonce;
   review.hidden=!canCancel;
   amount.hidden=amountHelp.hidden=amountLabel.hidden=submit.hidden=!vkusvillReview;
   amount.disabled=!enabled||!vkusvillReview;
   submit.disabled=amount.disabled||typed!==current.quote.total_minor||minorAmount(amount.value)!==typed;
-  handoff.hidden=!(reviewing&&lavka);
+  handoff.hidden=!(reviewing&&!canSubmit());
   handoff.disabled=!enabled||handoff.hidden;
   cancel.disabled=!enabled||!canCancel;
   unknown.hidden=status!=='unknown';
@@ -144,7 +168,7 @@ export function mountOrderUI(document,control){
    if(!active()||before!==revision)return;
    current=null;render();
    // Never render arbitrary error strings: they may contain page data.
-   if(error.hidden){setError(errors.get(e?.message)??'Не удалось обновить состояние заказа.');readError=true;}
+   if(error.hidden){setError(errorMessage(e?.message)??'Не удалось обновить состояние заказа.');readError=true;}
   }finally{if(polling===before)polling=null;}
  }
  async function act(action,data){
@@ -157,12 +181,12 @@ export function mountOrderUI(document,control){
     if(action==='order-limit')cap.value='';
    }
   }catch(e){
-   const message=errors.get(e?.message);
+   const message=errorMessage(e?.message);
    const uncertain=action==='order-submit'?'unconfirmed':action==='order-handoff'?'handoff_unconfirmed':null;
-   if(uncertain&&!message)unconfirmed[mutation.store]=data.nonce;
+   if(uncertain&&!message)unconfirmed.set(mutation.store,data.nonce);
    if(active()&&before===revision){
     current=null;
-    setError(message??(states[uncertain]??'Операция не подтверждена. Проверьте состояние заказа.'));
+    setError(message??(statusMessage(uncertain)??'Операция не подтверждена. Проверьте состояние заказа.'));
    }
   }finally{
    mutation=null;
@@ -178,11 +202,11 @@ export function mountOrderUI(document,control){
  revoke.onclick=event=>{if(trusted(event,revoke))return act('order-limit',{limit_minor:0});};
  amount.oninput=event=>{typed=event?.isTrusted?minorAmount(amount.value):null;render();};
  submit.onclick=event=>{
-  if(!isLavka()&&trusted(event,submit)&&fresh()&&typed===current.quote.total_minor&&minorAmount(amount.value)===typed)return act('order-submit',{nonce:current.nonce});
+  if(canSubmit()&&trusted(event,submit)&&fresh()&&typed===current.quote.total_minor&&minorAmount(amount.value)===typed)return act('order-submit',{nonce:current.nonce});
   render();
  };
  handoff.onclick=event=>{
-  if(isLavka()&&trusted(event,handoff)&&fresh())return act('order-handoff',{nonce:current.nonce});
+  if(!canSubmit()&&trusted(event,handoff)&&fresh())return act('order-handoff',{nonce:current.nonce});
   render();
  };
  cancel.onclick=event=>{if(trusted(event,cancel))return act('order-cancel',{nonce:current.nonce});};
@@ -191,7 +215,7 @@ export function mountOrderUI(document,control){
  function clear(){revision++;current=null;handedOff=false;cap.value='';resetConfirmation();setError('');readError=false;render();}
  selector.onchange=()=>{
   const next=selector.value;
-  if(next===store||!['vkusvill','lavka'].includes(next))return;
+  if(next===store||(next!=='vkusvill'&&next!=='lavka'&&!cartOnlyStores.has(next)))return;
   store=next;renderStore();clear();
   return refresh();
  };
