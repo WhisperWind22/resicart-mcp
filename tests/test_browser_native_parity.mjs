@@ -15,6 +15,35 @@ function fixture(){
  },scripting:{executeScript:async o=>{calls.push(['script',o]);return [{frameId:0,result:page(tabs.get(o.target.tabId).url)}];}}};
  return {api,tabs,calls};
 }
+test('Samokat site search preserves query and filters across three chunks, not address or stock claims',async()=>{
+ const f=fixture(),store='samokat',query='молоко & сыр',a=new BrowserAdapter(f.api,[store]),m=new MCP(a);
+ let echo=query;
+ f.api.scripting.executeScript=async({target,args:[args]})=>{
+  const url=f.tabs.get(target.tabId).url;
+  if(args.kind==='product')return [{frameId:0,result:{...page(url,[{url,name:'Молоко'}]),ingredients:'Молоко',nutrition:{basis:'В 100 граммах',protein_g:'2.9'}}}];
+  assert.equal(new URL(url).pathname,'/search');assert.deepEqual([...new URL(url).searchParams],[['value',query]]);
+  assert.equal(args.expectedQuery,query);
+  const items=Array.from({length:46},(_,i)=>{
+   const price_text=i%2?'120 ₽':'90 ₽';
+   return {url:`https://samokat.ru/product/milk-${i}`,name:'Молоко '+i,price_text,price_source:'visible_dom',price_candidates:[{source:'visible_dom',text:price_text}]};
+  });
+  return [{frameId:0,documentId:'fixture',result:{...page(url,items),search_query:echo}}];
+ };
+ const call=async(name,args)=>(await m.handle(rpc(name,{store,...args}))).result.structuredContent;
+ const search=extra=>call('search_grocery_products',{query,limit:10,...extra});
+ const first=await search({title_contains:'молоко',max_price:100});
+ const second=await search({cursor:first.next_cursor}),third=await search({cursor:second.next_cursor});
+ assert.deepEqual([...first.items,...second.items,...third.items].map(x=>x.name),Array.from({length:23},(_,i)=>'Молоко '+2*i));
+ assert.equal(third.next_cursor,null);assert.notEqual(first.items[0].stock_verified,true);
+ assert.deepEqual((await search({cursor:first.next_cursor})).items,second.items);
+ echo='другой запрос';
+ assert.equal((await search({cursor:second.next_cursor})).error,'SEARCH_CURSOR_EXPIRED');
+ echo=query;
+ const current=await search({});
+ const details=await call('get_grocery_details',{url:current.items[0].url});
+ assert.equal(details.ingredients,'Молоко');assert.equal(details.nutrition.protein_g,'2.9');
+ assert.equal(details.photo_count,null);
+});
 async function issueGallery(a,f,image_urls=['https://ir.ozone.ru/a.jpg','https://ir.ozone.ru/b.jpg']){
  f.api.scripting.executeScript=async o=>[{frameId:0,documentId:'gallery-doc',result:page(f.tabs.get(o.target.tabId).url,[{url:product,name:'Fixture cable',image_urls}])}];
  await a.execute('search_browser_products',{store:'ozon',query:'fixture'});
@@ -242,7 +271,7 @@ test('new aliases forward only explicitly supported arguments',async()=>{
   ['compare_products',{products:['123']},'compare_products',{store:'ozon',urls:['123']}],
   ['search_grocery_products',{store:'lavka',query:'milk',detail:'brief'},'search_browser_products',{store:'lavka',query:'milk',limit:5}],
  ]){const r=await m.handle(rpc(name,args));assert.equal(r.result.isError,false);assert.deepEqual(calls.at(-1),{name:method,args:expected});}
- for(const [name,args] of [['get_product',{product:'123',include_variants:true}],['get_reviews',{product:'123',scope:'sku'}],['search_grocery_products',{store:'samokat',query:'milk'}]])assert.equal((await m.handle(rpc(name,args))).error.code,-32602);
+ for(const [name,args] of [['get_product',{product:'123',include_variants:true}],['get_reviews',{product:'123',scope:'sku'}],['search_grocery_products',{store:'ozon',query:'milk'}]])assert.equal((await m.handle(rpc(name,args))).error.code,-32602);
 });
 test('public errors never include the merchant exception or URLs',async()=>{
  const f=fixture(),a=new BrowserAdapter(f.api,['ozon']),m=new MCP(a);f.api.scripting.executeScript=async()=>{throw Error('cookie=SECRET https://private.test/?token=SECRET');};
@@ -253,7 +282,7 @@ function lavkaFixture(mode='normal',readyAt=0){
  let now=0;
  const a=new BrowserAdapter(f.api,['lavka'],{clock:()=>now,sleep:async ms=>{now+=ms;}});
  const m=new MCP(a),actions=[];
- let format='nearby',inputs=0;
+ let format='nearby',inputs=0,scrolls=0;
  f.api.scripting.executeScript=async({args:[args],target,func})=>{
   const t=f.tabs.get(target.tabId),base={page_url:t.url,delivery_context:{label:'Fixture A'},lavka_format:format};
   const reply=r=>[{frameId:0,documentId:'doc',result:r}];
@@ -272,7 +301,16 @@ function lavkaFixture(mode='normal',readyAt=0){
    return reply({...base,query:args.query,changed:true,before_signature:'old'});
   }
   if(now<readyAt)return reply({...base,error:'CATALOG_NOT_READY'});
-  const items=[1,2].map(i=>({url:root+(format==='large'?'supermarket/':'')+'good/milk-'+i,name:'Milk '+i}));
+  if(func.name==='scrollGrocerySearch'){
+   assert.equal(args.expectedFormat,format);
+   assert.equal(args.expectedQuery,'milk');
+   scrolls++;return reply({...base,attempted:true,outcome:'dispatched'});
+  }
+  const items=(scrolls?[1,2,3]:[1,2]).map(i=>({url:root+(format==='large'?'supermarket/':'')+'good/milk-'+i,name:'Milk '+i}));
+  if(mode==='scroll'){
+   t.active=true;
+   base.search_navigation={root_present:true,tail_sku:new URL(items.at(-1).url).pathname,document_visibility:'visible'};
+  }
   if(mode==='address')base.delivery_context.label='Fixture B';
   if(mode==='lost')base.lavka_format=null;
   if(mode==='mixed')items[1].url=root+'good/another';
@@ -282,8 +320,19 @@ function lavkaFixture(mode='normal',readyAt=0){
  return {a,actions,inputs:()=>inputs,manual:value=>{format=value;},
   select:lavka_format=>m.handle(rpc('set_lavka_format',{lavka_format})),
   search:(lavka_format,cursor)=>a.execute('search_browser_products',{...args,lavka_format,cursor},{signal:controller.signal}),
-  chat:lavka_format=>m.handle(rpc('search_grocery_products',{...args,lavka_format}))};
+  scrolls:()=>scrolls,chat:(lavka_format,extra={})=>m.handle(rpc('search_grocery_products',{...args,lavka_format,...extra}))};
 }
+test('Lavka filters survive an empty first batch and a guarded append in each format',async()=>{
+ for(const format of ['nearby','large']){
+  const f=lavkaFixture('scroll');
+  const first=(await f.chat(format,{title_contains:'milk 3'})).result.structuredContent;
+  assert.deepEqual(first.items,[]);assert.ok(first.next_cursor);
+  const next=await f.search(format,first.next_cursor);
+  assert.equal(next.items[0].name,'Milk 3');assert.equal(next.lavka_format,format);
+  assert.deepEqual(await f.search(format,first.next_cursor),next);
+  assert.equal(f.scrolls(),1);
+ }
+});
 test('Lavka: same query in both formats, switch without query, stale links and cursor revocation',async()=>{
  const f=lavkaFixture(),first=await f.search('current');
  assert.equal(first.lavka_format,'nearby');assert.equal(first.format_verified,true);
@@ -388,7 +437,8 @@ test('capabilities never claim complete server parity or live shop verification'
  assert.equal(r.result.structuredContent.ordinary_catalog_requires_address,false);
  assert.match(r.result.structuredContent.implemented.ozon_fresh,/native supermarket/);
  assert.match(r.result.structuredContent.implemented.address_selection,/Ozon.*Lavka/);
- for(const name of ['address_validation','filter_application','review_pagination'])assert.ok(r.result.structuredContent.unsupported.includes(name));
+ assert.match(r.result.structuredContent.implemented.filter_application,/Ozon/);
+ for(const name of ['address_validation','native_search_sort','review_pagination'])assert.ok(r.result.structuredContent.unsupported.includes(name));
 });
 test('Lavka accepts slash canonicalization of the same bare search route only',()=>{
  assert.equal(samePageURL('lavka','https://lavka.yandex.ru/search','https://lavka.yandex.ru/search/'),true);

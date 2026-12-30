@@ -20,9 +20,15 @@ RUNNER = ROOT / "scripts/check-browser.py"
 HARNESSES = [
     "check-browser-mcp-dom.py",
     "check-browser-mcp-ui.py",
+    "check-browser-restart.py",
+    "check-ozon-order.py",
+    "check-ozon-fresh-cart.py",
+    "check-aliexpress-order.py",
+    "check-marketplace-edits.py",
     "check-browser-parity-dom.py",
     "check-browser-parity-ui.py",
     "check-browser-product-accuracy-dom.py",
+    "check-grocery-ml-dom.py",
 ]
 
 
@@ -58,7 +64,7 @@ def run(runner: Path, tmp_path: Path, python: Path | None, log: Path, **env):
     )
 
 
-def test_runner_uses_selected_python_and_runs_all_five_from_checkout(tmp_path, recorder):
+def test_runner_uses_selected_python_and_runs_all_harnesses_from_checkout(tmp_path, recorder):
     runner, log = recorder
     environment = tmp_path / 'selected python'
     venv.create(environment, with_pip=False, symlinks=os.name != 'nt')

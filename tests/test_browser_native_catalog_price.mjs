@@ -35,7 +35,7 @@ test('catalog price carries its visible source and card conditions through MCP v
  assert.deepEqual(row.price_candidates,[{text:row.price_text,source:'visible_dom'}]);
  assert.deepEqual(row.prices.map(x=>({amount:x.amount,kind:x.kind,condition_text:x.condition_text})),[
   {amount:1000,kind:'store_card',condition_text:'с картой'},
-  {amount:1200,kind:'unknown',condition_text:'без карты'}
+  {amount:1200,kind:'regular',condition_text:'без карты'}
  ]);
  assert.equal(row.price_verified,false);assert.equal(row.stock_verified,false);
 });
@@ -92,6 +92,16 @@ test('current Ozon tile version yields its active price with a drawn old price e
  const row=catalogPrice('213 ₽',{recognized:false,hashedRoots:1,priceClass:'.c35_6_5-a',oldPrice:'1 000 ₽',oldClass:'.c35_6_5-b'});
  assert.equal(row.price_text,'213 ₽');
  assert.equal(row.prices[0].amount,213);
+});
+
+test('Ozon c36_0_2 preserves observed payment text and drops duplicate old prices and badges',()=>{
+ const opts={recognized:false,hashedRoots:1,priceClass:'.c36_0_2-a'};
+ for(const [oldClass,oldPrice] of [['.c36_0_2-b','2 412 ₽ 2 412 ₽'],['.c36_0_2-b7','−44%']]){
+  const row=catalogPrice('1 337 ₽ с картой',{...opts,oldPrice,oldClass});
+  assert.equal(row.price_text,'1 337 ₽ с картой');
+  assert.equal(row.prices[0].kind,'store_card');
+  assert.equal(row.prices[0].amount,1337);
+ }
 });
 
 test('Ozon c36 tiles preserve active price and ignore duplicated old amounts and discount badges',()=>{

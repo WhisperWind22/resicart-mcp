@@ -228,26 +228,27 @@ class Runtime:
         with self.service() as (s,_):return s.order_state(quote_id)
 
 
+    def _require_unchanged_session(self, service):
+        config=self.configuration()
+        snapshot=load_session(self.config_base/'session.json',self.store,self.account,live=True)
+        if digest(config)!=service.configuration_revision or digest(snapshot)!=service.session_generation:
+            raise AccountError('SESSION_CHANGED')
+        if (history_identity(config,snapshot,live=True) or service.session_generation)!=service.history_generation:
+            raise AccountError('SESSION_CHANGED')
+
     def commit_history(self,service,rows):
         """After retailer I/O, fence exact credentials/config through the local commit."""
         if self.backend=='mock':return service.import_history(rows,source='mock_fixture')
         from ..browser_history import _session_fence
-        def unchanged():
-            config=self.configuration()
-            snapshot=load_session(self.config_base/'session.json',self.store,self.account,live=True)
-            if digest(config)!=service.configuration_revision or digest(snapshot)!=service.session_generation:
-                raise AccountError('SESSION_CHANGED')
-            if (history_identity(config,snapshot,live=True) or service.session_generation)!=service.history_generation:
-                raise AccountError('SESSION_CHANGED')
         # The mutex is never held while calling the merchant. Snapshot imports and
         # operator binding use this same exact-file mutex; SQLite rolls back both
         # current rows and observations if the final check fails.
         with _session_fence(self):
             with service.db() as db:
                 db.execute('BEGIN IMMEDIATE')
-                unchanged()
+                self._require_unchanged_session(service)
                 result=service._import_history(db,rows,source='store_api')
-                unchanged()
+                self._require_unchanged_session(service)
                 return result
 
     def sync_history(self,limit=5,cursor=None):

@@ -155,8 +155,15 @@ test('search aliases expose and preserve buffered cursor while refusing old pagi
 });
 
 
-test('price and lazy-image hydration with unchanged ordered SKUs preserves the original snapshot',async()=>{
- const f=fixture(),a=await f.search(3);f.changePrice();const b=await f.next(a.next_cursor);
+test('a changed price expires the cursor even when SKUs stay in order and images load',async()=>{
+ const f=fixture(),a=await f.search(3);f.changePrice();
+ await assert.rejects(f.next(a.next_cursor),/SEARCH_CURSOR_EXPIRED/);
+ assert.equal(f.navigations.length,1);
+});
+test('lazy-image hydration alone preserves the original snapshot',async()=>{
+ const f=fixture(),a=await f.search(3);
+ for(const row of f.items)row.image_url='https://ir.ozone.ru/changed.jpg';
+ const b=await f.next(a.next_cursor);
  assert.equal(b.returned,3);assert.equal(b.observed_at,a.observed_at);assert.ok(b.items.every(row=>row.price_text==='100 ₽'&&row.image_url===null));
  assert.equal(f.navigations.length,1);
 });

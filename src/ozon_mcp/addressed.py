@@ -192,6 +192,44 @@ def register_tools(mcp):
             return lavka_results.address_confirmation(delivery_address, exc)
         except (StoreError, OzonError, ValueError) as exc:
             raise ToolError(str(exc)) from None
+
+    @mcp.tool(annotations=read_only)
+    def check_addressed_sku(
+        store: Literal['ozon_fresh', 'lavka'],
+        query: Annotated[str, Field(min_length=1, max_length=200)],
+        product_id: Annotated[str, Field(min_length=1, max_length=200)],
+        delivery_address: Annotated[str, Field(min_length=8, max_length=300, strict=True)],
+        lavka_format: Literal['nearby', 'large'] | None = None,
+    ) -> dict:
+        """Recheck one exact native offer at an explicit courier building, without changing it.
+        Use the original query and sku (Fresh) or id (Lavka) from search_addressed_products.
+        An unobserved SKU is unknown, not sold out. This does not reserve an item.
+        """
+        try:
+            if store == 'ozon_fresh':
+                if not fresh.enabled() or lavka_format is not None:
+                    raise StoreError('UNSUPPORTED_STORE_PARAMETERS')
+                result = fresh.search(query, limit=1, available_only=False, delivery_address=delivery_address,
+                                      exact_sku=product_id)
+                key = 'sku'
+            elif store == 'lavka':
+                result = lavka_results.search(query, limit=100, available_only=False,
+                                              delivery_address=delivery_address, lavka_format=lavka_format or 'large')
+                key = 'id'
+            else:
+                raise StoreError('UNSUPPORTED_STORE_PARAMETERS')
+        except lavka_native.AddressNotExact as exc:
+            return lavka_results.address_confirmation(delivery_address, exc)
+        except (StoreError, OzonError, ValueError) as exc:
+            raise ToolError(str(exc)) from None
+        matches = [item for item in result['items'] if item.get(key) is not None and str(item[key]) == product_id]
+        offer = matches[0] if result['live_verified'] is True and len(matches) == 1 else None
+        available = offer['availability']['for_delivery'] if offer else None
+        return {'store': store, 'product_id': product_id, 'offer': offer, 'fetched_at': result['fetched_at'],
+                'for_delivery': available if type(available) is bool else None,
+                'stock_verified': type(available) is bool, 'reservation': False,
+                'search_scope': result['search_scope'], 'complete': False}
+
     return mcp
 
 

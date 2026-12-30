@@ -4,6 +4,7 @@ import {readFile,readdir} from 'node:fs/promises';
 const root=new URL('../extensions/resicart-browser-mcp/',import.meta.url);
 test('standalone extension needs neither native host nor cookie/debugger access',async()=>{
  const m=JSON.parse(await readFile(new URL('manifest.json',root),'utf8'));
+ assert.ok(!m.optional_permissions?.includes('cookies'));
  assert.equal(m.manifest_version,3);for(const p of ['cookies','debugger','nativeMessaging','webRequest'])assert.ok(!m.permissions.includes(p));
  assert.ok(!JSON.stringify(m).includes('<all_urls>'));assert.equal(m.incognito,'not_allowed');assert.ok(!m.action.default_popup);
  assert.deepEqual(m.host_permissions,['https://api.openai.com/*']);

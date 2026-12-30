@@ -1,10 +1,10 @@
 /** Bound public observations, not proof of checkout, address or variant availability. */
-import {plain,text,fail,productURL,productIdentity} from './schema.mjs';
+import {plain,text,fail,productURL,productIdentity,guestGroceryStores,groceryReaderStores,groceryListStores} from './schema.mjs';
 import {publicImageURL} from './product-image.mjs';
-import {normalizeObservedPrices} from './price-observations.mjs';
+import {normalizeObservedPrices,ordinaryVisiblePriceMinor} from './price-observations.mjs';
 const str=(v,n)=>text(v,n)?v:null;
 export const productName=v=>text(v,300)&&!/^\s*[0-5](?:[.,]\d{1,2})?(?:\s*\/\s*5)?\s*$/.test(v);
-export function imageList(store,values,max=['ozon','wildberries','lamoda'].includes(store)?30:8){
+export function imageList(store,values,max=guestGroceryStores.includes(store)||['ozon','wildberries','lamoda'].includes(store)?30:8){
  return Array.isArray(values)?[...new Set(values.slice(0,Math.max(16,2*max)).map(v=>publicImageURL(store,v)).filter(Boolean))].slice(0,max):[];
 }
 export function freshOffer(row){
@@ -29,7 +29,79 @@ function deliveryFields(store,row){
    !['courier','pickup','postal','unknown'].includes(option.fulfillment_mode)||option.source!=='visible_dom')return unknown;
   options.push({method_text:option.method_text,fulfillment_mode:option.fulfillment_mode,when_text:option.when_text??null,cost_text:option.cost_text??null,selected:null,source:'visible_dom'});
  }
- return {...unknown,status:'observed',scope:'current_product_page',product_sku:value.product_sku,to_text:value.to_text??null,ships_from_text:value.ships_from_text??null,address_note_text:value.address_note_text??null,summary_text:value.summary_text??null,stock_note_text:value.stock_note_text??null,options};
+ return {...unknown,status:'observed',scope:'current_product_page',product_sku:value.product_sku,to_text:value.to_text??null,ships_from_text:value.ships_from_text??null,address_note_text:value.address_note_text??null,summary_text:value.summary_text??null,stock_note_text:value.stock_note_text??null,options,
+  ...(caption(value.minimum_order_text)?{minimum_order_text:value.minimum_order_text}:{})};
+}
+const packNumber=String.raw`(?:(?:\d{1,3}(?:\s\d{3})+|\d+)(?:[.,]\d+)?|\.\d+)`;
+const packCountUnit=String.raw`(?:штук[аи]?|шт|упаков(?:ка|ки|ок)|уп|бутыл(?:ка|ки|ок)|бут|бан(?:ка|ки|ок)|пакет(?:а|ов|ик(?:а|ов)?)?|саше)\.?`;
+const multiply='[×xх*]';
+const packPattern=new RegExp(
+ String.raw`(?<![\p{L}\p{N}]|\d[.,])(?:(?<before>\d+)\s*(?:${packCountUnit}\s*)?(?:${multiply}\s*|по\s+))?`+
+ String.raw`(?<amount>${packNumber})\s*(?:(?<kg>кг|килогр\.?|килограмм(?:а|ов)?|kg)|(?<g>гр?\.?|грамм(?:а|ов)?|gr?)|`+
+ String.raw`(?<ml>мл|миллилитр(?:а|ов)?|ml)|(?<l>л|литр(?:а|ов)?|l))`+
+ String.raw`(?:\.?\s*${multiply}\s*(?<after>\d+)(?:\s*${packCountUnit})?)?(?![\p{L}\p{N}]|[.,]\d)`,'giu');
+const separateCount=new RegExp(String.raw`\d+\s*${packCountUnit}(?![\p{L}\p{N}])`,'iu');
+const uncertainPack=/(?<!\p{L})(?:весов[а-яё]+|на\s+развес|в\s+ассортименте|переменный\s+вес|вес\s+может\s+отличаться)(?!\p{L})/iu;
+const uncertainBefore=/(?:(?<!\p{L})(?:от|до|около|примерно|приблизительно|ориентировочно|более|менее|порядка|минимум|максимум|по)|\d[\d.,\s]*(?:[-‐‑‒–—−/\\+,’']|или|и|до|:)|[~≈∼<>≤≥±×*+/\\]|\d\s*[xх]|\d)\s*[(\[]?\s*$|(?:^|[\s([])[-−]$/iu;
+const uncertainAfter=/^\s*\.?\s*\)?\s*[(\[]?\s*(?:[/\\+~≈∼<>≤≥±×*]|[xх](?!\p{L})|[-‐‑‒–—−:]\s*\d|(?:до|или|и)\s+\d|,\s*\d+(?:[.,]\d+)?\s*$)/iu;
+function titlePack(name){
+ if(!text(name,300)||uncertainPack.test(name))return null;
+ let pack=null,end=0,multiple=false;
+ for(const match of name.matchAll(packPattern)){
+  const {amount,before,after,g,kg,l}=match.groups;
+  if(before&&after)return null;
+  const gap=name.slice(end,match.index);
+  if(pack?(multiple||before||after||!/^\s*,\s*$/u.test(gap)):(uncertainBefore.test(gap)||separateCount.test(gap)))return null;
+  const scale=kg||l?3:0;
+  const [whole,fraction='']=amount.replace(/\s/gu,'').split(/[.,]/u);
+  const decimal=fraction.replace(/0+$/u,''),count=Number(before??after??1);
+  if(!Number.isSafeInteger(count)||count<=0)return null;
+  let total;
+  if(decimal.length<=scale)total=Number(whole+decimal.padEnd(scale,'0'))*count;
+  else{
+   // Individual pieces can use sub-gram/ml values, but the whole pack must be integral.
+   const divisor=10n**BigInt(decimal.length-scale);
+   const numerator=BigInt(whole+decimal)*BigInt(count);
+   if(numerator%divisor!==0n)return null;
+   total=Number(numerator/divisor);
+  }
+  const unit=g||kg?'g':'ml';
+  if(!Number.isSafeInteger(total)||total<=0)return null;
+  if(pack&&(pack.unit!==unit||pack.amount!==total))return null;
+  pack??={unit,amount:total};
+  multiple=!!(before||after);
+  end=match.index+match[0].length;
+ }
+ const tail=name.slice(end);
+ return pack&&!uncertainAfter.test(tail)&&!separateCount.test(tail)?pack:null;
+}
+
+// Calculate in integer minor units; Number arithmetic can lose exact half ties.
+export function pricePerBaseMinor(unit_minor,pack){
+ if(!Number.isSafeInteger(unit_minor)||unit_minor<0||
+  !['g','ml'].includes(pack?.unit)||!Number.isSafeInteger(pack.amount)||pack.amount<=0)return null;
+ const amount=BigInt(pack.amount);
+ const minor=Number((BigInt(unit_minor)*1000n+amount/2n)/amount);
+ return Number.isSafeInteger(minor)?minor:null;
+}
+
+function variantFields(row,image_urls){
+ const v=row.selected_variant;
+ if(!plain(v)||!text(v.id,80)||!/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(v.id)||
+    !['visible_dom','ozon_web_aspects'].includes(v.source)||!text(v.label,170)||
+    ![v.size,v.color].every(s=>s===null||text(s,80))||!(v.size||v.color))return {};
+ return {selected_variant:{id:v.id,label:v.label,size:v.size,color:v.color,source:v.source},
+  price_variant_id:row.price_source==='visible_dom'&&text(row.price_text,180)&&row.price_variant_id===v.id?v.id:null,
+  image_variant_id:image_urls.length&&row.image_variant_id===v.id?v.id:null};
+}
+// Apply the same allowlist on first read and when SearchState rebuilds a card.
+function storefrontFields(store,value){
+ if(!plain(value)||!['vkusvill','lenta','auchan','metro'].includes(store))return {};
+ const units=['vkusvill','lenta'].includes(store)&&value.stock==='count'&&Number.isSafeInteger(value.units)&&value.units>0&&value.units<1e6?value.units:null;
+ const stock=units?'count':value.stock==='unavailable'?'unavailable':
+  ['auchan','metro'].includes(store)&&value.stock==='many'?'many':null;
+ const needsAddress=store==='auchan'&&value.needs_address===true;
+ return stock||needsAddress?{storefront:{stock,units,...(needsAddress?{needs_address:true}:{}),scope:'storefront_only'}}:{};
 }
 export function productFields(store,row){
  const source=['visible_dom','json_ld'].includes(row.price_source)?row.price_source:null;
@@ -37,9 +109,17 @@ export function productFields(store,row){
  const characteristics=Array.isArray(row.characteristics)?row.characteristics.slice(0,40).filter(x=>plain(x)&&text(x.name,100)&&text(x.value,400)).map(x=>({name:x.name,value:x.value})):[];
  const rating=plain(row.rating)&&typeof row.rating.value==='number'&&Number.isFinite(row.rating.value)&&row.rating.value>=0&&row.rating.value<=5?
   {value:row.rating.value,count:Number.isSafeInteger(row.rating.count)&&row.rating.count>=0&&row.rating.count<=1e9?row.rating.count:null,scope:'unknown',source:row.rating.source==='json_ld'?'json_ld':'page_observation'}:null;
- return {sku:productIdentity(store,row.url),brand:str(row.brand,100),price_source:source,price_candidates,
+ const image_urls=imageList(store,row.image_urls);
+ // A product title has no explicit selected-variant binding, even if its price
+ // or gallery is independently bound. Never use it to normalize a variant price.
+ const pack=groceryListStores.includes(store)&&
+  row.selected_variant==null&&row.price_variant_id==null&&row.image_variant_id==null?titlePack(row.name):null;
+ const unit_minor=pack&&source==='visible_dom'&&text(row.price_text,180)?ordinaryVisiblePriceMinor(row.price_text,price_candidates):null;
+ const price_per_base_minor=unit_minor===null?null:pricePerBaseMinor(unit_minor,pack);
+ return {sku:productIdentity(store,row.url),brand:str(row.brand,100),price_source:source,price_candidates,...variantFields(row,image_urls),
   prices:normalizeObservedPrices(store==='ozon_fresh'?'ozon':store,price_candidates),
-  delivery:deliveryFields(store,row),image_urls:imageList(store,row.image_urls),description:str(row.description,12000),
+  ...storefrontFields(store,row.storefront),...(pack?{pack}:{}),...(price_per_base_minor!==null?{price_per_base_minor}:{}),
+  delivery:deliveryFields(store,row),image_urls,description:str(row.description,12000),
   ...(text(row.description,12000)&&['visible_dom','json_ld'].includes(row.description_source)?{description_source:row.description_source,description_truncated:row.description_truncated===true}:{}),characteristics,rating,
   variant_verified:false,stock_verified:false,...(store==='ozon_fresh'?{fresh_offer:freshOffer(row),fresh_channel_verified:true,fresh_membership_source:row.fresh_membership_source==='native_product_offer'?'native_product_offer':'native_catalog_offer'}:{})};
 }
@@ -51,7 +131,9 @@ function deliveryTerms(store,value){
  for(const row of value.options)if(!plain(row)||!caption(row.method_text)||!caption(row.when_text)||!caption(row.cost_text))return null;
  for(const row of value.tariffs)if(!plain(row)||!caption(row.order_total_text)||!caption(row.delivery_cost_text))return null;
  return {status:'observed',scope:'storefront_order',source:'visible_dom',title_text:value.title_text,
-  options:value.options.map(row=>({method_text:row.method_text,when_text:row.when_text,cost_text:row.cost_text})),
+  ...(caption(value.minimum_order_text)?{minimum_order_text:value.minimum_order_text}:{}),
+  options:value.options.map(row=>({method_text:row.method_text,when_text:row.when_text,cost_text:row.cost_text,
+   ...(['courier','pickup','postal'].includes(row.fulfillment_mode)?{fulfillment_mode:row.fulfillment_mode}:{})})),
   tariffs:value.tariffs.map(row=>({order_total_text:row.order_total_text,delivery_cost_text:row.delivery_cost_text})),
   available:null,complete:false,address_verified:false,stock_verified:false,selection_verified:false};
 }
@@ -59,9 +141,12 @@ export function normalizeReview(store,row){
  if(!plain(row))return null;
  const review_id=str(row.review_id,128),body=str(row.text,2000);
  const rating=typeof row.rating==='number'&&Number.isFinite(row.rating)&&row.rating>=0&&row.rating<=5?row.rating:null;
- if(!body&&!(row.text===null&&['ozon','ozon_fresh'].includes(store)&&review_id?.trim()&&Number.isInteger(rating)&&rating>=1))return null;
+ const image_urls=imageList(store,row.image_urls,4);
+ if(!body&&!(row.text===null&&(
+  ['ozon','ozon_fresh'].includes(store)&&review_id?.trim()&&Number.isInteger(rating)&&rating>=1||
+  groceryReaderStores.includes(store)&&(image_urls.length||review_id?.trim()&&Number.isInteger(rating)&&rating>=1))))return null;
  return {review_id,text:body,rating,date_text:str(row.date_text,100),variant_text:str(row.variant_text,200),
-  scope:'unknown',purchase_verified:false,image_urls:imageList(store,row.image_urls,4)};
+  scope:'unknown',purchase_verified:false,image_urls};
 }
 export function supplementalResult(store,r,expected,kind,limit,reviewCollectionMax=150){
  if(!plain(r)||r.page_url!==expected)fail('PAGE_CHANGED');

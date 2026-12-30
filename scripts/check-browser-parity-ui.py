@@ -5,12 +5,9 @@ import os
 import unittest
 
 from browser_test_support import (
-    MODULE_LOADER, connection_html, extension_root, launch_options,
-    manifest_version, module_sources, require_playwright,
+    ChromiumTestCase, MODULE_LOADER, connection_html, extension_root,
+    manifest_version, module_sources,
 )
-
-require_playwright()
-from playwright.sync_api import sync_playwright
 
 EXT = extension_root()
 MOCK = r'''(()=>{
@@ -19,7 +16,9 @@ MOCK = r'''(()=>{
     defer(action){this.deferred=action;},release(){this.resolve();this.pending=false;}};
   const interval=window.setInterval.bind(window);
   window.setInterval=(fn,ms)=>{if(ms===2000)fixture.poll=fn;return interval(fn,ms);};
-  window.chrome={storage:{local:{get:async()=>({})}},permissions:{request:async()=>true},
+  window.chrome={storage:{local:{get:async()=>({})}},permissions:{request:async grant=>{
+    fixture.requested=structuredClone(grant);return true;
+  }},
     runtime:{sendMessage:async m=>{
       if(m.target!=='localcart-control')throw Error('Unexpected fixture target');
       fixture.calls.push(structuredClone(m));let data;
@@ -38,21 +37,11 @@ MOCK = r'''(()=>{
 })();'''
 
 
-class UITests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(**launch_options(cls.pw))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.browser.close()
-        cls.pw.stop()
-
+class UITests(ChromiumTestCase):
     def setUp(self):
-        self.context = self.browser.new_context(viewport={'width': 1280, 'height': 960}, service_workers='block')
-        self.context.route('**/*', lambda route: route.abort())
-        self.page = self.context.new_page()
+        context = self.fixture_context(viewport={'width': 1280, 'height': 960})
+        self.addCleanup(context.close)
+        self.page = context.new_page()
         self.errors = []
         self.page.on('pageerror', lambda error: self.errors.append(str(error)))
         self.page.set_content(connection_html(EXT))
@@ -62,12 +51,14 @@ class UITests(unittest.TestCase):
         self.page.evaluate("() => fixtureImport('connect.mjs')")
         self.assertCountEqual(
             self.page.locator('#stores .store label').all_text_contents(),
-            ['Ozon', 'Ozon Fresh', 'Wildberries', 'Lamoda', 'Яндекс Лавка', 'Яндекс Маркет', 'AliExpress RU'],
+            ['Самокат', 'Ozon', 'Ozon Fresh', 'Wildberries', 'Lamoda', 'Яндекс Лавка', 'Яндекс Маркет', 'AliExpress RU',
+             'ВкусВилл', 'Перекрёсток', 'Пятёрочка', 'Магнит', 'Купер', 'Лента', 'Ашан', 'METRO',
+             'DNS', 'Ситилинк', 'М.Видео', 'Эльдорадо', 'Лемана ПРО', 'Петрович', 'ВсеИнструменты.ру',
+             'ЕАПТЕКА', 'Apteka.ru', 'Здравсити'],
         )
         self.page.evaluate('fixture.calls=[]')
 
     def tearDown(self):
-        self.context.close()
         self.assertEqual(self.errors, [])
 
     def start(self):
@@ -106,6 +97,49 @@ class UITests(unittest.TestCase):
         call = self.page.evaluate("fixture.calls.find(m=>m.action==='test')")
         self.assertEqual(call['method'], 'read_browser_catalog')
         self.assertEqual(call['args'], {'store': 'lavka', 'limit': 3})
+
+    def test_filtering_never_grants_or_discards_store_consent(self):
+        self.assertEqual(self.page.locator('#stores input:checked').count(), 7)
+        self.page.fill('#store-filter', 'перекресток')
+        self.assertEqual(self.page.locator('.store:visible label').all_text_contents(), ['Перекрёсток'])
+        self.page.get_by_role('checkbox', name='Перекрёсток').check()
+        self.page.fill('#store-filter', 'zdravcity')
+        self.assertFalse(self.page.get_by_role('checkbox', name='Здравсити').is_checked())
+        self.page.select_option('#test-store', 'zdravcity')
+        self.page.click('#test')
+        self.assertIn('STORE_NOT_CONNECTED', self.page.inner_text('#test-result'))
+        self.page.select_option('#test-store', 'perekrestok')
+        self.page.fill('#test-query', 'молоко')
+        self.page.click('#test')
+        self.page.wait_for_function("fixture.calls.some(m=>m.action==='test')")
+        call = self.page.evaluate("fixture.calls.find(m=>m.action==='test')")
+        self.assertEqual(call['args'], {'store': 'perekrestok', 'limit': 3, 'query': 'молоко'})
+        self.assertNotIn('zdravcity', call['stores'])
+        self.assertIn('ozon', call['stores'])
+
+    def test_samokat_opt_in_site_search_and_manual_catalog(self):
+        consent = self.page.get_by_role('checkbox', name='Самокат', exact=True)
+        self.assertFalse(consent.is_checked())
+        self.page.select_option('#test-store', 'samokat')
+        self.assertTrue(self.page.locator('#test-mode option[value=delivery]').is_disabled())
+        self.assertEqual(self.page.input_value('#test-mode'), 'search')
+        self.page.fill('#test-query', 'кефир')
+        consent.check()
+        self.page.click('#test')
+        self.page.wait_for_function("fixture.calls.some(m=>m.action==='test')")
+        call = self.page.evaluate("fixture.calls.find(m=>m.action==='test')")
+        self.assertEqual(call['method'], 'search_browser_products')
+        self.assertEqual(call['args'], {'store': 'samokat', 'limit': 3, 'query': 'кефир'})
+        self.assertEqual(self.page.evaluate('fixture.requested'), {
+            'origins': ['https://samokat.ru/*', 'https://damcdn.samokat.ru/*']
+        })
+        self.page.select_option('#test-mode', 'catalog')
+        self.assertTrue(self.page.locator('#test-query').is_disabled())
+        self.page.click('#test')
+        self.page.wait_for_function("fixture.calls.filter(m=>m.action==='test').length===2")
+        call = self.page.evaluate("fixture.calls.filter(m=>m.action==='test').at(-1)")
+        self.assertEqual(call['method'], 'read_browser_catalog')
+        self.assertEqual(call['args'], {'store': 'samokat', 'limit': 3})
 
     def test_delivery_mode_is_read_only_and_unknown(self):
         self.page.select_option('#test-store', 'ozon')

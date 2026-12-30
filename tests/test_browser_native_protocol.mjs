@@ -9,11 +9,85 @@ const id='tunnel_'+ 'a'.repeat(32);
 const config={tunnelId:id,apiKey:'test-local-key-not-real'};
 const rpc=(method,params={},id=1)=>({jsonrpc:'2.0',id,method,params});
 const command=(m=rpc('ping'))=>({request_id:'r1',shard_token:'opaque',command_type:'jsonrpc',channel:'main',jsonrpc:m});
+test('guest grocery plans reject supplied prices, cart commands and invalid quantities before reading a store',async()=>{
+ const m=new MCP({permitted:()=>assert.fail('invalid inputs may not access stores')});
+ const line={url:'https://magnit.ru/product/123-milk',quantity:1};
+ const call=extra=>m.handle(rpc('tools/call',{name:'plan_grocery_list',arguments:{store:'magnit',items:[line],...extra}}));
+ for(const extra of [{store:'ozon'},{submit:true},{payment:'wallet'},{max_goods_minor:-1},{items:[]},
+  {items:Array(21).fill(line)},{items:[{...line,price_text:'1 ₽'}]},...[0,0.5,100].map(quantity=>({items:[{...line,quantity}]}))]){
+  assert.equal((await call(extra)).error.code,-32602);
+ }
+});
+test('Lavka preparation accepts only current observed product links, never a checkout path or a remote confirmation',async()=>{
+ let count=0;
+ const a=new BrowserAdapter({extension:{inIncognitoContext:false}},['lavka'],{clock:()=>5});
+ const url='https://lavka.yandex.ru/good/fixture-salt';
+ a.refs.set('lavka|'+url,10);
+ a.orders=new Map([['lavka',{prepare:async()=>{count++;return {state:'review_required',store:'lavka'};}}]]);
+ const m=new MCP(a);
+ const call=(name,item,more={})=>m.handle(rpc('tools/call',{name,arguments:{store:'lavka',items:[item],...more}}));
+ const item={url,quantity:1};
+ for(const name of ['order-handoff','order-submit','submit_browser_order'])assert.equal((await call(name,item)).error.code,-32602);
+ for(const invalid of [{...item,confirmed:true},{...item,quantity:0},{...item,quantity:1.5}])
+  assert.equal((await call('prepare_browser_order',invalid)).error.code,-32602);
+ for(const link of [url+'-other','https://lavka.yandex.ru/check','https://vkusvill.ru/goods/fixture-125/'])
+  assert.equal((await call('prepare_browser_order',{...item,url:link})).result.isError,true);
+ assert.equal(count,0);
+ assert.equal((await call('prepare_browser_order',item)).result.structuredContent.state,'review_required');
+ a.refs.set('lavka|'+url,5);
+ assert.equal((await call('prepare_browser_order',item)).result.structuredContent.error,'PRODUCT_REFERENCE_EXPIRED');
+ assert.equal(count,1);
+});
+for(const [store,url] of [['ozon','https://www.ozon.ru/product/fixture-123/'],['aliexpress','https://aliexpress.ru/item/123456789.html']]){
+ test(`${store}: only a fresh product reference can reach preparation; chat cannot opt into existing carts`,async()=>{
+  const adapter=new BrowserAdapter({extension:{inIncognitoContext:false}},[store],{clock:()=>5});
+  const received=[];
+  adapter.orders=new Map([[store,{prepare:async lines=>{received.push(lines);return {state:'review_required',store};}}]]);
+  const m=new MCP(adapter),items=[{url,quantity:1}];
+  const call=(extra={})=>m.handle(rpc('tools/call',{name:'prepare_browser_order',arguments:{store,items,...extra}}));
+  assert.equal((await call()).result.structuredContent.error,'PRODUCT_REFERENCE_EXPIRED');
+  adapter.refs.set(store+'|'+url,10);
+  for(const extra of [{allow_existing:true},{limit_minor:1},{items:[{...items[0],allow_existing:true}]}])
+   assert.equal((await call(extra)).error.code,-32602);
+  assert.deepEqual(received,[]);
+  assert.deepEqual((await call()).result.structuredContent,{state:'review_required',store});
+  assert.deepEqual(received,[items]);
+ });
+}
+test('cart disclosure is scoped and cannot be granted through tools; variant lookup needs a recent product',async()=>{
+ const store='ozon',url='https://www.ozon.ru/product/fixture-123/';
+ const a=new BrowserAdapter({extension:{inIncognitoContext:false}},[store],{clock:()=>5});
+ a.orders=new Map([[store,{readCart:async()=>{throw Error('CART_SHARE_REQUIRED');},
+  variants:async(link,{variant_id})=>({url:link,selected_id:variant_id,variants:[{id:'456',url:'https://www.ozon.ru/product/fixture-456/'}]})}]]);
+ const m=new MCP(a),call=(name,extra)=>m.handle(rpc('tools/call',{name,arguments:{store,...extra}}));
+ for(const name of ['cart-preview','cart-share','cart-discard'])assert.equal((await call(name)).error.code,-32602);
+ for(const input of [{nonce:'123'},{store:'ozon_fresh'},{max_total_minor:-10},{approved:true}])
+  assert.equal((await call('read_browser_cart',input)).error.code,-32602);
+ assert.equal((await call('read_browser_cart')).result.structuredContent.error,'CART_SHARE_REQUIRED');
+ const variants=()=>call('list_browser_order_variants',{url,variant_id:'123'});
+ assert.equal((await variants()).result.structuredContent.error,'PRODUCT_REFERENCE_EXPIRED');
+ a.refs.set(store+'|'+url,10);
+ assert.equal((await variants()).result.structuredContent.selected_id,'123');
+ assert.equal(a.resolveProduct(store,'456'),'https://www.ozon.ru/product/fixture-456/');
+});
+
+test('the cart proposal tool cannot supply its own confirmation or delete a group',async()=>{
+ const m=new MCP({stores:['ozon'],orders:new Map([['ozon',{
+  proposeEdit:async(sku,quantity)=>{assert.equal(sku,'54321');assert.equal(quantity,0);return {state:'confirmation_required',store:'ozon'};}
+ }]])});
+ const call=(extra={},name='propose_browser_cart_edit')=>m.handle(rpc('tools/call',{name,arguments:{store:'ozon',sku:'54321',quantity:0,...extra}}));
+ for(const extra of [{nonce:'no'},{confirm:true},{store:'lavka'},{quantity:-1},{quantity:0.5},{sku:['54321']}])
+  assert.equal((await call(extra)).error.code,-32602);
+ assert.equal((await call({},'order-apply')).error.code,-32602);
+ assert.deepEqual((await call()).result.structuredContent,{state:'confirmation_required',store:'ozon'});
+});
+
 test('address and format selection are disclosed as actions, ordinary searches remain read-only',async()=>{
  const m=new MCP({status:async()=>({}),execute:async()=>({})});
  const r=await m.handle(rpc('initialize',{protocolVersion:'2025-11-25'}));
  assert.equal(r.result.protocolVersion,'2025-11-25');
- assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name).sort(),['search_grocery_products','set_browser_delivery_address','set_lavka_format']);
+ assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name).sort(),['apply_ozon_filter','prepare_browser_order','propose_browser_cart_edit','search_grocery_products','set_browser_delivery_address','set_lavka_format']);
+ assert.equal(tools.find(t=>t.name==='apply_ozon_filter').annotations.idempotentHint,false);
  assert.equal(tools.find(t=>t.name==='search_browser_products').annotations.readOnlyHint,true);
  assert.equal(tools.find(t=>t.name==='set_browser_delivery_address').annotations.idempotentHint,false);
  assert.ok(!(await m.handle(rpc('tools/list'))).error);
@@ -154,6 +228,22 @@ test('expired command not executed or posted',async()=>{
  let calls=0;const t=new Tunnel(config,{handle:async()=>calls++},{fetcher:async()=>{calls++;}});
  await t.process({...command(),response_timeout:'0s'},performance.now());assert.equal(calls,0);
 });
+test('successive MCP clients cannot replay a cached cart read across initialize or termination',async()=>{
+ const clients=[],results=[];
+ const t=new Tunnel(config,{handle:async(message,{client})=>{
+  if(message.method!=='tools/call')return {};
+  clients.push(client);return {allowed:clients.length===1};
+ }},{fetcher:async(_,options)=>{results.push(JSON.parse(options.body));return new Response('');}});
+ const read=command(rpc('tools/call',{name:'read_browser_cart',arguments:{store:'ozon'}}));
+ await t.process(read,performance.now());
+ for(const boundary of [{...command(),command_type:'session_termination'},command(rpc('initialize'))]){
+  await t.process({...boundary,request_id:'boundary'+clients.length},performance.now());
+  await t.process(read,performance.now());
+  assert.equal(results.at(-1).resp_json.allowed,false);
+ }
+ assert.equal(new Set(clients).size,3);t.stop();
+});
+
 test('duplicate command not executed twice',async()=>{
  let calls=0,posts=0;const t=new Tunnel(config,{handle:async()=>{calls++;return {jsonrpc:'2.0',id:1,result:{}};}},{fetcher:async()=>{posts++;return new Response('{}');}});
  await t.process(command(),performance.now());await t.process(command(),performance.now());assert.equal(calls,1);assert.equal(posts,2);

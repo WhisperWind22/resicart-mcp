@@ -171,7 +171,9 @@ def check(context_id="home") -> dict:
 
 
 def search(query: str, context_id="home", limit=20, *, available_only=True,
-           page=1, offset=0, delivery_max_minutes=None, delivery_address=None) -> dict:
+           page=1, offset=0, delivery_max_minutes=None, delivery_address=None, exact_sku=None) -> dict:
+    if exact_sku is not None and (not isinstance(exact_sku, str) or not re.fullmatch(r'[1-9][0-9]{0,19}', exact_sku)):
+        raise OzonError("INVALID_FRESH_SKU")
     if (not isinstance(query, str) or not 1 <= len(query.strip()) <= 200
             or type(limit) is not int or not 1 <= limit <= 100
             or type(page) is not int or not 1 <= page <= 200
@@ -198,6 +200,8 @@ def search(query: str, context_id="home", limit=20, *, available_only=True,
             raw = rows[position]
             position += 1
             item = parse.tile(raw, c.today())
+            if exact_sku is not None and str(item.get("sku")) != exact_sku:
+                continue
             if item.get("sku") in seen:
                 continue
             seen.add(item.get("sku"))

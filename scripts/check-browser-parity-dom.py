@@ -1,46 +1,101 @@
 #!/usr/bin/env python3
 """Optional offline Chromium DOM regressions. All pages are synthetic; no shop requests."""
 import unittest
-from browser_test_support import extension_root, launch_options, require_playwright
+from browser_test_support import ChromiumTestCase, MODULE_LOADER, extension_root, module_sources, page_reader_script
 
-require_playwright()
-from playwright.sync_api import sync_playwright
 EXT = extension_root()
 URLS = {
     'ozon': 'https://www.ozon.ru/product/fixture-123/',
     'wildberries': 'https://www.wildberries.ru/catalog/123/detail.aspx',
     'lavka': 'https://lavka.yandex.ru/good/fixture-milk',
 }
-class DOMTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(**launch_options(cls.pw))
-        cls.reader = (EXT/'page-reader.mjs').read_text(encoding='utf-8').replace('export function readPage', 'function readPage', 1)
-    @classmethod
-    def tearDownClass(cls):
-        cls.browser.close(); cls.pw.stop()
+
+
+class DOMTests(ChromiumTestCase):
+    reader = page_reader_script(EXT)
+
     def read(self, store, html, kind='product'):
-        context=self.browser.new_context(service_workers='block')
-        context.route('**/*', lambda route: route.abort())
-        page=context.new_page()
-        page.route('**/*', lambda route: route.abort())
-        page.set_content('<html><body>'+html+'</body></html>')
-        try:
-            # A synthetic location fixture avoids administrator-blocked merchant navigation.
-            # Real Chromium renders DOM; URL and Chrome APIs are not live integration.
-            return page.evaluate('(args)=>{const location={href:args.expectedURL};'+self.reader+';return readPage(args)}',dict(store=store,kind=kind,limit=10,expectedURL=URLS[store]))
-        finally:
-            context.close()
+        with self.fixture_context() as context:
+            page = context.new_page()
+            page.set_content('<html><body>' + html + '</body></html>')
+            return page.evaluate(self.reader, dict(store=store, kind=kind, limit=10, expectedURL=URLS[store]))
+
+    def test_public_product_requires_evidence_and_excludes_recommendations(self):
+        url = 'https://5ka.ru/product/fixture-milk--123/'
+        with self.fixture_context() as context:
+            page = context.new_page()
+            page.route(url, lambda route: route.fulfill(content_type='text/html', body='<main></main>'))
+            page.goto(url)
+            page.evaluate(MODULE_LOADER, module_sources(EXT))
+
+            def observe(html):
+                return page.evaluate("""async html=>{
+                  document.querySelector('main').innerHTML=html;
+                  const {pageScript}=await fixtureImport('catalog-reader.mjs');
+                  const {func,args}=pageScript({store:'pyaterochka',expectedURL:location.href,kind:'product',limit:1});
+                  return func(...JSON.parse(JSON.stringify(args)));
+                }""", html)
+
+            self.assertEqual(observe('<h1>Войдите в аккаунт</h1>')['error'], 'LOGIN_REQUIRED')
+            self.assertEqual(observe('<h1>Товар не найден</h1>')['error'], 'WRONG_PAGE')
+            self.assertEqual(observe('<h1>Личный профиль</h1>')['error'], 'CATALOG_NOT_READY')
+            product = '''<article itemtype="https://schema.org/Product"><h1 itemprop="name">Молоко</h1>
+              <div itemprop="offers"><s itemprop="price">130 ₽</s><span itemprop="price">99 ₽</span></div>
+              <aside itemtype="https://schema.org/Product"><div itemprop="offers"><b itemprop="price">15 ₽</b></div></aside></article>'''
+            self.assertEqual(observe(product)['items'][0]['price_text'], '99 ₽')
+            self.assertIsNone(observe(product.replace('99 ₽', ''))['items'][0]['price_text'])
+
+    def test_ozon_options_recheck_the_catalog_before_toggling(self):
+        url = 'https://www.ozon.ru/search/?text=cable'
+        source = (EXT / 'ozon-controls.mjs').read_text(encoding='utf-8')
+        control = source[source.index('export function ozonControls'):source.index('async function inspect')]
+        evaluate = '(args)=>{const location={href:args.expectedURL};' + control.removeprefix('export ') + ';return ozonControls(args)}'
+        with self.fixture_context() as context:
+            page = context.new_page()
+            page.set_content('''<aside data-testid="filters"><fieldset><legend>Марка</legend>
+                <label><input type="checkbox" value="1">А</label>
+                <label><input type="checkbox" disabled>Недоступно</label>
+                <label hidden><input type="checkbox">Скрыто</label></fieldset></aside>
+                <div id="paginator" data-widget="infiniteVirtualPaginator">
+                  <div id="contentScrollPaginator"><a href="https://www.ozon.ru/product/cable-123/">Кабель</a></div>
+                </div>''')
+            snapshot = page.evaluate(evaluate, {'expectedURL': url})
+            self.assertEqual([row['label'] for row in snapshot['rows']], ['А'])
+            self.assertEqual(snapshot['catalog'], ['123'])
+            action = dict(expectedURL=url, expected=snapshot, action={'index': 0})
+            page.locator('#paginator').evaluate("node=>node.removeAttribute('data-widget')")
+            self.assertEqual(page.evaluate(evaluate, action)['error'], 'SEARCH_REFERENCE_EXPIRED')
+            self.assertFalse(page.locator('input').first.is_checked())
+            page.locator('#paginator').evaluate("node=>node.dataset.widget='infiniteVirtualPaginator'")
+            self.assertTrue(page.evaluate(evaluate, action)['attempted'])
+            self.assertTrue(page.locator('input').first.is_checked())
+            self.assertEqual(page.evaluate(evaluate, action)['error'], 'SEARCH_REFERENCE_EXPIRED')
+            self.assertTrue(page.locator('input').first.is_checked())
+
+    def test_market_scroll_is_limited_to_the_observed_link(self):
+        url = 'https://www.wildberries.ru/catalog/0/search.aspx?search=milk'
+        product = 'https://www.wildberries.ru/catalog/111/detail.aspx'
+        source = (EXT / 'search-navigation.mjs').read_text(encoding='utf-8')
+        script = source[source.index('export function scrollMarketSearch'):source.index('export function scrollOzonSearch')]
+        evaluate = '(args)=>{const location={href:args.expectedURL};' + script.removeprefix('export ') + ';return scrollMarketSearch(args)}'
+        with self.fixture_context() as context:
+            page = context.new_page()
+            page.set_content(f'<main style="padding-top:2500px"><a href="{product}">Молоко</a></main>')
+            args = dict(store='wildberries', expectedURL=url, tailURL=product)
+            self.assertFalse(page.evaluate(evaluate, dict(args, tailURL=product.replace('111', '222')))['attempted'])
+            self.assertEqual(page.evaluate('scrollY'), 0)
+            self.assertTrue(page.evaluate(evaluate, args)['attempted'])
+            self.assertGreater(page.evaluate('scrollY'), 0)
+
     def test_lavka_sidebar_is_never_a_search_result_or_freshness_signal(self):
-        with self.browser.new_context(service_workers='block') as context:
+        with self.fixture_context() as context:
             page=context.new_page()
             base='https://lavka.yandex.ru/'
             page.set_content(f'''<input type="search" value="milk">
               <aside data-testid="mini-cart"><a href="{base}good/cart-only">Private cart</a></aside>
               <main><div data-testid="search-result"></div></main>''')
             def results():
-                return page.evaluate('(args)=>{const location={href:args.expectedURL};'+self.reader+';return readPage(args)}',
+                return page.evaluate(self.reader,
                     dict(store='lavka',expectedQuery='milk',expectedURL=base+'search?text=milk'))
             self.assertEqual(results(),{'error':'CATALOG_NOT_READY'})
             url=base+'supermarket/good/milk'
@@ -53,13 +108,13 @@ class DOMTests(unittest.TestCase):
             old=page.evaluate('(url)=>{const location={href:url};'+setter+';return setLavkaQuery({expectedURL:url,query:"coffee"})}',base)
             self.assertEqual(old['before_signature'],url)
     def test_lavka_switch_only_uses_the_unique_native_header_radio(self):
-        with self.browser.new_context(service_workers='block') as context:
+        with self.fixture_context() as context:
             page=context.new_page()
             switch='''<div data-testid="depot-switcher">
               <label data-testid="segmented-control-option-regular"><input type="radio" name="depot" checked>Лавка у дома</label>
               <label data-testid="segmented-control-option-supermarket"><input type="radio" name="depot">Большая Лавка</label></div>'''
             def select(value):
-                return page.evaluate('(args)=>{const location={href:args.expectedURL};'+self.reader+';return readPage(args)}',
+                return page.evaluate(self.reader,
                     dict(store='lavka',kind='lavka_format',expectedURL='https://lavka.yandex.ru/',requestedFormat=value))
             def load(body):
                 page.set_content('<header data-testid="headerArea">'+body+'</header><button onclick="window.cart=true">Большая Лавка</button>')
@@ -138,12 +193,12 @@ class DOMTests(unittest.TestCase):
         r=self.read('lavka','<h1>Milk</h1><div data-testid="product-price">100 ₽</div><div data-testid="product-price">200 ₽</div>')
         self.assertIsNone(r['items'][0]['price_text'])
     def lavka_query(self,html,query='milk'):
-        context=self.browser.new_context(service_workers='block');context.route('**/*',lambda route:route.abort());page=context.new_page()
-        page.route('**/*',lambda route:route.abort());page.set_content(html)
         source=(EXT/'lavka-search.mjs').read_text(encoding='utf-8').replace('export function setLavkaQuery','function setLavkaQuery',1)
-        try:
+        with self.fixture_context() as context:
+            page = context.new_page()
+            page.set_content(html)
             return page.evaluate('(args)=>{const location={href:args.expectedURL};'+source+";let submitted=false,events=0;document.querySelector('form')?.addEventListener('submit',e=>{e.preventDefault();submitted=true});document.querySelector('input')?.addEventListener('input',()=>events++);const result=setLavkaQuery(args);return {result,submitted,events,value:document.querySelector('input')?.value};}",dict(expectedURL='https://lavka.yandex.ru/search',query=query))
-        finally: context.close()
+
     def test_lavka_uses_native_input_event_without_form_submission(self):
         r=self.lavka_query('''<form><input type="search" value="old"><button>Submit</button></form>
             <main><div data-testid="search-result"><article data-testid="product-card">

@@ -4,12 +4,14 @@ import {selected,plain,safeCode,fail,VERSION} from './schema.mjs';
 import {validateConfig} from './tunnel.mjs';
 import {ConnectionStore,RECONNECT_ALARM} from './persistence.mjs';
 import {CommandJournal} from './command-journal.mjs';
+import {OrderService} from './order-service.mjs';
 
 // The service worker owns browser capabilities. The offscreen Worker owns the
 // credential and transport; neither shop scripts nor UI pages receive it back.
 export class Connection{
  constructor(api,{Adapter=BrowserAdapter,Protocol=MCP}={}){
   this.api=api;this.Adapter=Adapter;this.Protocol=Protocol;this.browser=null;
+  this.orders=new Map(['vkusvill','lavka','wildberries','yandex_market','ozon','ozon_fresh','aliexpress'].map(store=>[store,new OrderService(api,{store,connection:()=>this.session&&this.browser?.stores.includes(store)?this.client:null})]));
   this.requests=new Map();this.cancelled=new Set();this.session=null;this.starting=false;this.creating=null;this.generation=0;
   this.saved=new ConnectionStore(api);this.journal=new CommandJournal(api);this.savedSlot=null;this.stopping=false;this.restoreCode=null;
  }
@@ -23,18 +25,21 @@ export class Connection{
   if(!this.creating)this.creating=(async()=>{if(!await this.exists())await this.api.offscreen.createDocument({url:'offscreen.html',reasons:['WORKERS'],justification:'Run the private MCP transport in a dedicated Worker independently of the settings tab.'});})().finally(()=>{this.creating=null;});
   await this.creating;
  }
- adapter(ids){
+ adapter(ids,session=this.session){
   ids=selected(ids);
-  if(!this.browser||this.browser.closed||JSON.stringify(ids)!==JSON.stringify(this.browser.stores)){
+  // Do not carry local test results or product references into a new tunnel.
+  if(session!==this.session||!this.browser||this.browser.closed||JSON.stringify(ids)!==JSON.stringify(this.browser.stores)){
    if(this.browser?.busy)fail('BROWSER_REQUEST_FAILED');
    this.browser?.close();this.browser=new this.Adapter(this.api,ids);
+   this.browser.orders=this.orders;
+   this.session=session;this.client=null;
   }return this.browser;
  }
  async status(){
   const generation=this.generation;
   const host=await this.exists()?await this.host('status'):{active:false,code:'STOPPED'};
   if(generation!==this.generation||this.stopping&&host.active)fail('STOPPED');
-  if(host.active){this.session=host.session;this.adapter(host.stores);}
+  if(host.active){this.adapter(host.stores,host.session);}
   const remembered=await this.saved.view(),stores_status=this.browser&&!this.browser.closed?await this.browser.status():null;
   if(generation!==this.generation)fail('STOPPED');
   return {...host,code:host.active?host.code:this.restoreCode??remembered.code??host.code,remembered,stores_status};
@@ -58,7 +63,7 @@ export class Connection{
    if(host?.active){
     activeHost=true;
     if(ids&&(ids.length!==host.stores?.length||ids.some(id=>!host.stores.includes(id))))fail('BROWSER_REQUEST_FAILED');
-    this.session=host.session;this.adapter(host.stores);
+    this.adapter(host.stores,host.session);
     const slot=await this.activeSavedSlot(host);
     if(generation!==this.generation)fail('STOPPED');
     this.savedSlot=slot;
@@ -73,7 +78,7 @@ export class Connection{
    config=await this.saved.load(r);
    if(generation!==this.generation)fail('STOPPED');
    await this.ensureHost();if(generation!==this.generation)fail('STOPPED');
-   this.adapter(r.stores);this.session=crypto.randomUUID();this.savedSlot=r.slot;this.restoreCode=null;ownsHost=true;
+   this.adapter(r.stores,crypto.randomUUID());this.savedSlot=r.slot;this.restoreCode=null;ownsHost=true;
    await this.host('start',{config,stores:r.stores,session:this.session});config.apiKey='';
    if(generation!==this.generation){await this.host('stop');fail('STOPPED');}
    if(ids){await this.api.storage.local.set({browserMcpPreferences:{stores:r.stores,tunnelId:config.tunnelId}});if(generation!==this.generation)fail('STOPPED');}
@@ -102,7 +107,7 @@ export class Connection{
    return await this.status();
   }finally{this.generation++;this.stopping=false;}
  }
- cancel(){this.session=null;for(const c of this.requests.values())c.abort();this.requests.clear();this.cancelled.clear();this.browser?.close();}
+ cancel(){this.client=null;this.session=null;for(const c of this.requests.values())c.abort();this.requests.clear();this.cancelled.clear();this.browser?.close();}
  async receive(m,sender){
   if(!plain(m))fail('INVALID_ARGUMENTS');
   if(m.target==='localcart-adapter'){
@@ -113,7 +118,7 @@ export class Connection{
     const generation=this.generation,host=await this.host('status');
     if(generation!==this.generation)fail('STOPPED');
     if(host.active&&host.session===m.session){
-     this.session=host.session;this.adapter(host.stores);
+     this.adapter(host.stores,host.session);
      const slot=await this.activeSavedSlot(host);if(generation!==this.generation)fail('STOPPED');
      this.savedSlot=slot;
     }
@@ -131,6 +136,7 @@ export class Connection{
    if(m.action!=='handle'||!Number.isSafeInteger(m.id)||this.requests.has(m.id)||this.requests.size>=8||!Number.isFinite(m.timeout)||m.timeout<=0||m.timeout>60000)fail('INVALID_ARGUMENTS');
    if(!this.browser||this.browser.closed||this.cancelled.has(m.id))fail('STOPPED');
    if(!Number.isFinite(m.expiresAt))fail('INVALID_ARGUMENTS');
+   this.client=m.client??null;
    const remaining=Math.min(m.timeout,m.expiresAt-Date.now());if(remaining<=0)fail('STOPPED');
    const c=new AbortController();this.requests.set(m.id,c);
    const signal=AbortSignal.any([c.signal,AbortSignal.timeout(Math.ceil(remaining))]);
@@ -153,6 +159,13 @@ export class Connection{
   if(m.target!=='localcart-control'||!this.trusted(sender,'connect.html'))fail('INVALID_ARGUMENTS');
   if(m.uiVersion!==undefined&&m.uiVersion!==VERSION&&!['status','stop'].includes(m.action))fail('EXTENSION_RELOAD_REQUIRED');
   if(m.action==='status')return this.status();
+  if(['order-view','order-submit','order-limit','order-cancel','order-resolve','order-handoff','order-cart','order-check','order-plan','order-apply','cart-preview','cart-share','cart-discard'].includes(m.action)){
+   if(m.uiVersion!==VERSION||sender.frameId!==0||!sender.tab||sender.tab.url!==sender.url)fail('INVALID_ARGUMENTS');
+   const store=m.store===undefined?'vkusvill':m.store;
+   const service=this.orders.get(store);
+   if(!service||m.action==='order-submit'&&store!=='vkusvill'||m.action==='order-handoff'&&store==='vkusvill')fail('ORDER_INVALID_ACTION');
+   return service.control(m.action,m);
+  }
   if(this.stopping&&m.action!=='stop')fail('STOPPED');
   if(m.action==='reconnect'){await this.restore({user:true,...(m.stores!==undefined?{stores:m.stores}:{})});return this.status();}
   if(m.action==='forget')return this.stop({forget:true});
@@ -168,7 +181,7 @@ export class Connection{
     if(m.remember===true){const r=await this.saved.remember(config,ids,()=>generation===this.generation,m.storage??'browser');this.savedSlot=r.slot;}
     else{await this.saved.disable();this.savedSlot=null;}
     if(generation!==this.generation)fail('STOPPED');
-    this.adapter(ids);this.session=crypto.randomUUID();ownsHost=true;await this.host('start',{config,stores:ids,session:this.session});config.apiKey='';
+    this.adapter(ids,crypto.randomUUID());ownsHost=true;await this.host('start',{config,stores:ids,session:this.session});config.apiKey='';
     if(generation!==this.generation){await this.host('stop');fail('STOPPED');}
     await this.api.storage.local.set({browserMcpPreferences:{stores:ids,tunnelId:config.tunnelId}});
     return this.status();

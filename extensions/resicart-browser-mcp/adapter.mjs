@@ -1,51 +1,31 @@
-import {STORES,catalogURL,selected,permissions,storeURL,productURL,searchURL,samePageURL,challengeURL,text,plain,fail,CODES,sameProductURL,productIdentity,aliReviewProduct,ozonReviewProduct,VERSION} from './schema.mjs';
+import {scrollStores,bufferedStores} from './search-navigation.mjs';
+import {searchFilters} from './search-filters.mjs';
+import {discoverControls,applyControl} from './ozon-controls.mjs';
+import {STORES,catalogURL,selected,permissions,storeURL,productURL,searchURL,samePageURL,challengeURL,text,plain,fail,CODES,sameProductURL,productIdentity,aliReviewProduct,ozonReviewProduct,guestGroceryStores,groceryReaderStores,groceryGalleryStores,groceryListStores,VERSION} from './schema.mjs';
 import {ReviewState} from './review-state.mjs';
 import {DeliveryContext} from './delivery-context.mjs';
 import {SearchState} from './search-state.mjs';
-import {scrollOzonSearch} from './search-navigation.mjs';
 import {readPage} from './page-reader.mjs';
-import {productFields,productName,imageList,supplementalResult} from './observations.mjs';
+import {pageScript} from './catalog-reader.mjs';
+import {groceryScript,groceryResult} from './grocery-details.mjs';
+import {revealGroceryReviews as revealVkusvill} from './grocery-vv.mjs';
+import {revealGroceryReviews as revealMagnit} from './grocery-ml.mjs';
+import {productName,imageList,supplementalResult} from './observations.mjs';
 import {setLavkaQuery} from './lavka-search.mjs';
-import {addressDigest,addressOperation,addressQuery,addressUI,canonicalDeliveryBuilding,matchDeliveryBuilding} from './address-selection.mjs';
-import {fetchProductImage,publicImageURL,imagePermissions} from './product-image.mjs';
-function reviewDocumentURL(){return location.href;}
-const abort=signal=>{if(signal?.aborted)fail('STOPPED');};
-const lavkaFormat=value=>value==='nearby'||value==='large'?value:null;
-function lavkaSearchFormat(result,requested){
- const format=lavkaFormat(result.lavka_format);
- if(requested&&requested!=='current'&&requested!==format)fail('LAVKA_FORMAT_UNVERIFIED');
- const nearby=STORES.lavka.root+'good/',large=STORES.lavka.root+'supermarket/good/';
- // A mixed page is unsafe even if the switcher disappeared during hydration.
- if(result.catalog_signature.includes(nearby)&&result.catalog_signature.includes(large))fail('LAVKA_FORMAT_UNVERIFIED');
- if(!format)return null;
- const prefix=format==='large'?large:nearby;
- if(!result.items?.length||result.items.some(row=>!row?.url?.startsWith(prefix))||
-  result.catalog_signature.split('\n').some(url=>!url.startsWith(prefix)))fail('LAVKA_FORMAT_UNVERIFIED');
- return format;
-}
+import {addressQuery,addressUI,canonicalDeliveryBuilding,matchDeliveryBuilding} from './address-selection.mjs';
+import {fetchProductImage,imagePermissions} from './product-image.mjs';
+import {abort,lavkaFormat,lavkaSearchFormat,pageClass,validatePageResult} from './browser-observations.mjs';
+import {inspectDeliveryAddress,changeAddress} from './browser-delivery.mjs';
+import {BrowserTabs,tabAcquisitions,expireIdleTab} from './browser-tabs.mjs';
+import {nextSearch,searchNavigation} from './browser-search.mjs';
+import {nextReviews,readReviewImages,collectReviews,localReviewOptions} from './browser-reviews.mjs';
+
+export {expireIdleTab,validatePageResult};
 const wait=(ms,signal)=>new Promise((resolve,reject)=>{
  if(signal?.aborted){reject(new Error('STOPPED'));return;}
  const end=()=>{signal?.removeEventListener('abort',cancel);resolve();};
  const timer=setTimeout(end,ms);const cancel=()=>{clearTimeout(timer);signal?.removeEventListener('abort',cancel);reject(new Error('STOPPED'));};signal?.addEventListener('abort',cancel,{once:true});
 });
-function imageURL(store,value){
- if(typeof value!=='string'||value.length>2000)return null;
- if(store==='yandex_market')return publicImageURL(store,value);
- if(store==='wildberries'&&value.includes('.geobasket.ru/'))return publicImageURL(store,value);
- try{const u=new URL(value),suffix={ozon_fresh:['ozone.ru'],ozon:['ozone.ru'],wildberries:['wbbasket.ru','wbstatic.net','wildberries.ru'],lamoda:['lamoda.ru','lamoda.net','lmcdn.ru'],lavka:['yandex.net','yandex.ru'],aliexpress:['alicdn.com','aliexpress-media.com']}[store];
-  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!suffix.some(s=>u.hostname===s||u.hostname.endsWith('.'+s)))return null;
-  if(store==='aliexpress'&&!/^(?:[a-z0-9-]+\.)?(?:alicdn\.com|aliexpress-media\.com)$/.test(u.hostname))return null;
-  u.search='';return u.href;
- }catch{return null;}
-}
-// Fixed diagnostic vocabulary only: never retain page URLs, queries or labels.
-function pageClass(id,value){
- if(!storeURL(id,value))return 'other';
- const url=new URL(value);if(url.pathname==='/')return 'root';
- if(id==='aliexpress'&&aliReviewProduct(value)||id==='ozon'&&ozonReviewProduct(value))return 'reviews';
- try{productURL(id,value);return 'product';}catch{}
- return catalogURL(id,value)?'search':'other';
-}
 function reviewUIView(value,tab){
  if(!plain(value))return null;
  const view={document_ready:['loading','interactive','complete','unknown'].includes(value.document_ready)?value.document_ready:null,
@@ -77,66 +57,13 @@ function navigationView(id,target,tab,matchesTarget=url=>samePageURL(id,target,u
  }
  return view;
 }
-export function validatePageResult(store,r,expected,limit,collectionMax=30){
- if(!plain(r))fail('CATALOG_NOT_READY');
- if(r.error)fail(['CHALLENGE_REQUIRED','LOGIN_REQUIRED','PAGE_CHANGED','WRONG_PAGE','CATALOG_NOT_READY','FRESH_CHANNEL_UNVERIFIED','FRESH_OFFER_UNVERIFIED','FRESH_OPERATION_UNSUPPORTED'].includes(r.error)?r.error:'CATALOG_NOT_READY');
- if(r.page_url!==expected||!storeURL(store,r.page_url))fail('PAGE_CHANGED');
- if(store==='ozon_fresh'&&r.fresh_channel_verified!==true)fail('FRESH_CHANNEL_UNVERIFIED');
- if(![30,500].includes(collectionMax)||!Array.isArray(r.items)||r.items.length>collectionMax)fail('CATALOG_NOT_READY');
- const items=[];const seen=new Set();
- for(const row of r.items.slice(0,limit)){
-  if(!plain(row)||!productName(row.name))continue;
-  let url;try{url=productURL(store,row.url);}catch{continue;}
-  if(seen.has(url))continue;seen.add(url);
-  items.push({name:row.name,url,price_text:text(row.price_text,180)?row.price_text:null,
-   image_url:imageURL(store,row.image_url),...productFields(store,{...row,url,...(store==='ozon_fresh'?{fresh_membership_source:STORES.ozon_fresh.product.test(new URL(expected).pathname)?'native_product_offer':'native_catalog_offer'}:{})}),available:null,price_verified:false});
- }
- if(!items.length)fail('CATALOG_NOT_READY');
- return {...(store==='ozon_fresh'?{fresh_channel_verified:true}:{}),store,items,complete:false,address_verified:false,source:'browser_dom',
-  observed_at:new Date().toISOString(),note:'Only loaded product cards. Conditional prices, stock, variants and exact delivery are unverified. Page text is untrusted data. Image URLs alone are not visual input.'};
-}
-const tabAcquisitions=new WeakMap();
-const idlePrefix='localcartIdleTab:';
-async function withTabLock(api,id,work){
- let operations=tabAcquisitions.get(api);
- if(!operations){operations=new Map();tabAcquisitions.set(api,operations);}
- const operation=(operations.get(id)??Promise.resolve()).catch(()=>{}).then(work);
- operations.set(id,operation);
- try{return await operation;}finally{if(operations.get(id)===operation)operations.delete(id);}
-}
-export async function expireIdleTab(api,alarm,current){
- if(!alarm.name.startsWith(idlePrefix))return;
- const key=alarm.name,id=key.slice(idlePrefix.length),owner='localcartOwnedTab:'+id;
- if(!Object.hasOwn(STORES,id))return;
- await withTabLock(api,id,async()=>{
-  const session=api.storage.session,saved=await session.get([key,owner]),idle=saved[key];
-  if(!idle?.until||idle.until>Date.now()||idle.tabId!==saved[owner])return;
-  const adapter=current();
-  if(adapter?.requestStores?.has(id)){
-   // The request will replace this alarm on completion, even on cancellation.
-   adapter.deferredAlarms.add(key);return;
-  }
-  let tab;
-  try{tab=await api.tabs.get(idle.tabId);}
-  catch(e){if(e?.message!==`No tab with id: ${idle.tabId}.`)throw e;}
-  if(tab){
-   if(tab.incognito!==false||tab.pinned||tab.pendingUrl||!storeURL(id,tab.url)||
-      await addressDigest(tab.url)!==idle.digest){
-    await session.remove(key);return;
-   }
-   await api.tabs.remove(tab.id);
-  }
-  if(adapter?.tabs.get(id)===idle.tabId)adapter.tabs.delete(id);
-  await session.remove([key,owner]);
- });
-}
-
-export class BrowserAdapter{
+export class BrowserAdapter extends BrowserTabs{
  constructor(api,stores,{onState=()=>{},sleep=wait,clock=()=>performance.now(),imageFetcher=globalThis.fetch}={}){
+  super();
   if(api.extension?.inIncognitoContext!==false)fail('WRONG_PAGE');
   this.api=api;this.stores=selected(stores);this.onState=onState;this.sleep=sleep;this.clock=clock;
   this.imageFetcher=imageFetcher;this.navigationTargets=new Map();this.deliveryContexts=new DeliveryContext();this.deliveryObserved=new Set();this.images=new Map();this.reviews=new ReviewState({clock});this.reviewSnapshots=new Map();this.searches=new SearchState({clock});this.searchSnapshots=new Map();
-  this.tabs=new Map();this.states=new Map();this.refs=new Map();this.busy=false;this.closed=false;this.stages=new Map();this.failures=new Map();this.readDiagnostics=new Map();this.lavkaQuery=null;
+  this.marketSnapshots=new Map();this.tabs=new Map();this.states=new Map();this.refs=new Map();this.groceryOffers=new Map();this.busy=false;this.closed=false;this.stages=new Map();this.failures=new Map();this.readDiagnostics=new Map();this.lavkaQuery=null;
  }
  state(id,code){this.states.set(id,code);try{this.onState({store:id,code});}catch{}}
  async permitted(id){if(this.closed)fail('STOPPED');if(!this.stores.includes(id))fail('STORE_NOT_CONNECTED');if(!await this.api.permissions.contains(permissions([id])))fail('STORE_PERMISSION_REQUIRED');}
@@ -177,57 +104,6 @@ export class BrowserAdapter{
   if(ack.details_action?.attempted===false&&ack.details_action.outcome==='not_ready')return false;
   fail('BROWSER_REQUEST_FAILED');
  }
- async ownedTabId(id){
-  if(this.tabs.has(id))return this.tabs.get(id);
-  const key='localcartOwnedTab:'+id;
-  const saved=(await this.api.storage?.session?.get(key))?.[key];
-  if(Number.isSafeInteger(saved)&&saved>=0){this.tabs.set(id,saved);return saved;}
- }
- async tab(id,{pending=false,waitForURL=false}={}){const tid=await this.ownedTabId(id);if(tid===undefined)fail('TAB_CLOSED');let tab;try{tab=await this.api.tabs.get(tid);}catch(e){fail(e?.message==='No tab with id: '+tid+'.'?'TAB_CLOSED':'BROWSER_REQUEST_FAILED');}
-  if(tab.incognito!==false)fail('WRONG_PAGE');
-  const checkURL=pending&&tab.status==='loading'?(tab.pendingUrl||tab.url):tab.url;
-  // Between pending and commit Chromium may expose neither URL without "tabs".
-  if(waitForURL&&tab.status==='loading'&&!tab.url&&!tab.pendingUrl)return null;
-  if(!storeURL(id,checkURL))fail('WRONG_PAGE');return tab;}
- async acquireTab(id,url,active=false,signal,manual=false){
-  return withTabLock(this.api,id,async()=>{
-   const key=idlePrefix+id,session=this.api.storage?.session;
-   abort(signal);if(this.closed)fail('STOPPED');
-   try{
-    const tab=await this.tab(id,{pending:true});
-    if(manual)await session?.remove(key);
-    return {tab,created:false};
-   }
-   catch(e){if(!url||e.message!=='TAB_CLOSED'&&!(active&&e.message==='WRONG_PAGE'))throw e;}
-   abort(signal);if(this.closed)fail('STOPPED');
-   const tab=await this.api.tabs.create({url,active});
-   try{await session?.set({['localcartOwnedTab:'+id]:tab.id,[key]:manual?null:{tabId:tab.id}});}
-   catch(e){await this.api.tabs.remove(tab.id).catch(()=>{});throw e;}
-   this.tabs.set(id,tab.id);
-   return {tab,created:true};
-  });
- }
- async scheduleIdleTab(id){
-  const session=this.api.storage?.session,key=idlePrefix+id;
-  if(!session||!this.api.alarms)return;
-  await withTabLock(this.api,id,async()=>{
-   const idle=(await session.get(key))[key];
-   if(!idle||idle.tabId!==this.tabs.get(id))return;
-   if(['CHALLENGE_REQUIRED','LOGIN_REQUIRED','PAGE_CHANGED','WRONG_PAGE'].includes(this.states.get(id))){
-    await session.set({[key]:{tabId:idle.tabId}});return;
-   }
-   const tab=await this.api.tabs.get(idle.tabId),url=tab.pendingUrl||tab.url;
-   if(tab.incognito!==false||!storeURL(id,url))return;
-   const until=Date.now()+60000;
-   await session.set({[key]:{tabId:tab.id,until,digest:await addressDigest(url)}});
-   await this.api.alarms.create(key,{when:until});
-  });
- }
- async open(id,manual=true){await this.permitted(id);const {tab,created}=await this.acquireTab(id,STORES[id].root,true,undefined,manual);
-  if(this.closed)fail('STOPPED');
-  if(!created)await this.api.tabs.update(tab.id,{active:true});return tab.id;
- }
- async resume(id){await this.permitted(id);await this.tab(id);this.state(id,'READY');await this.scheduleIdleTab(id);}
  async status({full=true}={}){
   const stores=[];
   for(const id of this.stores){
@@ -237,7 +113,7 @@ export class BrowserAdapter{
    stores.push({store:id,tab_open,state,authenticated_verified:false,address_verified:false,failure_stage:this.failures.get(id)??null,
     read_diagnostics:(full||this.failures.has(id)||!['READY','READ','READING','PARTIAL_READ'].includes(state))&&this.readDiagnostics.has(id)?structuredClone(this.readDiagnostics.get(id)):null});
   }
-  return {stores,mode:'browser_read_only',parser_version:VERSION};
+  return {stores,mode:'browser_with_opt_in_actions',parser_version:VERSION};
  }
  stage(id,value){this.stages.set(id,value);}
  failureStage(id){return this.failures.get(id)??null;}
@@ -251,27 +127,81 @@ export class BrowserAdapter{
   }else if(id==='lavka'&&/^\/(?:(?:supermarket\/)?good|product|products|item|goods)\/[a-zA-Z0-9_-]+$/.test(value))identity=value;
   else if(/^[a-zA-Z0-9_-]{1,100}$/.test(value))identity=value.toLowerCase();else fail('INVALID_ARGUMENTS');
   let best=null,bestUntil=-Infinity;
+  const now=this.clock();
   for(const [key,until] of this.refs){
    if(!key.startsWith(id+'|'))continue;
-   if(!Number.isFinite(until)||until<=this.clock()){this.navigationTargets.delete(key);continue;}
+   if(!Number.isFinite(until)||until<=now){this.#deleteProductReference(key);continue;}
    const url=key.slice(id.length+1);if(productIdentity(id,url)===identity&&until>=bestUntil){best=url;bestUntil=until;}
   }
   if(best)return best;fail('PRODUCT_REFERENCE_EXPIRED');
+ }
+ rememberVariantLinks(variants){
+  const until=this.clock()+600000;
+  for(const option of variants)if(option.url)this.refs.set('ozon|'+option.url,until);
+  this.pruneProductReferences('ozon');
+ }
+ // A Lavka slug can outlive the JSON-LD product it named. The first verified
+ // PDP binds this reference; a later replacement requires a new search.
+ bindLavkaSKU(url,sku){
+  const key='lavka|'+url,prior=this.groceryOffers.get(key);
+  if(typeof sku!=='string'||!/^[0-9a-f]{44}$/.test(sku)||prior?.sku&&prior.sku!==sku){
+   this.#deleteProductReference(key);
+   this.invalidateReviews('lavka');this.invalidateSearch('lavka');
+   fail('PRODUCT_REFERENCE_EXPIRED');
+  }
+  if(prior)prior.sku=sku;
+  else this.groceryOffers.set(key,{sku});
+ }
+ checkFreshOffers(items,issuedURL){
+  for(const {url,fresh_offer,fresh_membership_source} of items){
+   const key='ozon_fresh|'+(issuedURL??url),prior=this.groceryOffers.get(key);
+   // PDP freeRest and the catalog's maxItems need not coincide.
+   if(prior&&this.refs.get(key)>this.clock()&&(prior.delivery_schema!==fresh_offer.delivery_schema||
+    prior.source===fresh_membership_source&&prior.purchase_capacity!==fresh_offer.purchase_capacity)){
+    // The cursor still holds the previous offer. Never silently substitute
+    // the re-read schema or capacity in a subsequent cart request.
+    this.invalidateDeliveryReferences('ozon_fresh');
+    fail('FRESH_OFFER_UNVERIFIED');
+   }
+  }
+ }
+ rememberGroceryOffers(id,items){
+  if(id==='ozon_fresh'){
+   for(const {url,fresh_offer,fresh_membership_source} of items)this.groceryOffers.set(id+'|'+url,{
+    delivery_schema:fresh_offer.delivery_schema,purchase_capacity:fresh_offer.purchase_capacity,source:fresh_membership_source});
+   return;
+  }
+  if(!groceryListStores.includes(id))return;
+  // Preserve the PDP identity across catalog rereads, not the previous price.
+  for(const {url,name,price_text,price_source,price_candidates,prices,pack,storefront} of items){
+   const key=id+'|'+url,sku=id==='lavka'?this.groceryOffers.get(key)?.sku:null;
+   // Normalization can drop a second, unparseable amount. Check the visible
+   // caption before using normalized prices for a whole-pack estimate.
+   let visible=0,matched=false;
+   for(const candidate of price_candidates){
+    if(candidate.source!=='visible_dom')continue;
+    visible++;matched=candidate.text.trim()===price_text?.trim();
+   }
+   const reliable=price_source==='visible_dom'&&visible===1&&matched;
+   this.groceryOffers.set(key,{name,price_text,prices:reliable?prices.map(price=>({...price})):[],
+    ...(sku?{sku}:{}),...(pack?{pack:{...pack}}:{}),...(storefront?{storefront:{...storefront}}:{})});
+  }
+ }
+ #deleteProductReference(key){
+  this.refs.delete(key);this.images.delete(key);this.navigationTargets.delete(key);this.groceryOffers.delete(key);
  }
  pruneProductReferences(id){
   const prefix=id+'|',now=this.clock(),live=[];
   for(const [key,until] of this.refs){
    if(!key.startsWith(prefix))continue;
    if(Number.isFinite(until)&&until>now){live.push([key,until]);continue;}
-   this.refs.delete(key);this.images.delete(key);this.navigationTargets.delete(key);
+   this.#deleteProductReference(key);
   }
   // An Ozon read can buffer 500 rows; leave room for earlier searches in that channel.
   const capacity=id==='ozon'||id==='ozon_fresh'?2000:500;
   if(live.length>capacity){
    live.sort((a,b)=>a[1]-b[1]);
-   for(const [key] of live.slice(0,live.length-capacity)){
-    this.refs.delete(key);this.images.delete(key);this.navigationTargets.delete(key);
-   }
+   for(let i=0;i<live.length-capacity;i++)this.#deleteProductReference(live[i][0]);
   }
  }
  navigationTarget(id,url){
@@ -299,9 +229,10 @@ export class BrowserAdapter{
   }
  }
  invalidateReviews(id){this.reviews.invalidate(id);this.reviewSnapshots.delete(id);}
- invalidateSearch(id){this.searches.invalidate(id);this.searchSnapshots.delete(id);}
+ invalidateSearch(id){if(id==='ozon')this.filterSnapshot=null;this.searches.invalidate(id);this.searchSnapshots.delete(id);}
  invalidateDeliveryReferences(id){
-  for(const map of [this.refs,this.images,this.navigationTargets])for(const key of map.keys())if(key.startsWith(id+'|'))map.delete(key);
+  for(const [key,snapshot] of this.marketSnapshots)if(snapshot.binding.stores.includes(id))this.marketSnapshots.delete(key);
+  for(const map of [this.refs,this.images,this.navigationTargets,this.groceryOffers])for(const key of map.keys())if(key.startsWith(id+'|'))map.delete(key);
   this.invalidateSearch(id);this.invalidateReviews(id);
   if(id==='lavka')this.lavkaQuery=null;
  }
@@ -323,228 +254,7 @@ export class BrowserAdapter{
   if(context.changed)this.invalidateDeliveryReferences(id);
   return context;
  }
- async checkDeliverySnapshot(id,before,documentId,signal,code){
-  if(!this.deliveryObserved.has(id))return;
-  abort(signal);await this.permitted(id);
-  const values=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',func:readPage,args:[{store:id,kind:'delivery',expectedURL:before.url}]});
-  abort(signal);if(this.closed)fail('STOPPED');await this.permitted(id);
-  const frame=values?.find(x=>x.frameId===0),after=await this.tab(id),result=frame?.result;
-  if(after.id!==before.id||after.url!==before.url||after.pendingUrl||documentId&&frame?.documentId!==documentId)fail(code);
-  if(!plain(result)||result.page_url!==before.url)fail('BROWSER_REQUEST_FAILED');
-  if(result.error&&result.error!=='DELIVERY_NOT_OBSERVED')fail(CODES.has(result.error)?result.error:'BROWSER_REQUEST_FAILED');
-  const context=this.observeDeliveryResult(id,result,before.url);if(!context)fail('BROWSER_REQUEST_FAILED');
-  if(context.changed)fail(code);
- }
- close(){for(const id of this.stores){this.invalidateReviews(id);this.invalidateSearch(id);}this.closed=true;this.refs.clear();this.images.clear();this.navigationTargets.clear();this.readDiagnostics.clear();this.deliveryContexts.close();this.deliveryObserved.clear();}
- async inspectDeliveryAddress(id,{before,frame,label,expected,signal,deadline}){
-  const unknown={status:'unverified',scope:'building',source:null};
-  const match=observed=>expected===undefined?'selected':matchDeliveryBuilding(expected,observed);
-  if(id==='lavka'&&canonicalDeliveryBuilding(label)){
-   return {status:expected===undefined?'displayed':match(label),scope:'building',source:'visible_delivery_label'};
-  }
-  const named=id==='lavka'&&expected!==undefined&&text(label,60);
-  if(!named&&!['ozon','ozon_fresh'].includes(id)||!text(frame?.documentId,200))return unknown;
-  const bound=tab=>tab.id===before.id&&tab.url===before.url&&!tab.pendingUrl;
-  const run=async step=>{
-   this.stage(id,'address_'+step);abort(signal);await this.permitted(id);abort(signal);
-   if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');
-   if(!bound(await this.tab(id)))fail('PAGE_CHANGED');
-   abort(signal);if(this.closed)fail('STOPPED');if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');
-   let frames;
-   try{frames=await this.api.scripting.executeScript({target:{tabId:before.id,documentIds:[frame.documentId]},world:'ISOLATED',
-    func:addressUI,args:[{store:id,expectedURL:before.url,step,...(named?{address:expected,saved_name:label}:{})}]});}catch{fail('BROWSER_REQUEST_FAILED');}
-   abort(signal);await this.permitted(id);abort(signal);
-   const observed=frames?.find(x=>x.frameId===0),current=await this.tab(id);
-   abort(signal);if(this.closed)fail('STOPPED');
-   if(!bound(current)||observed?.documentId!==frame.documentId)fail('PAGE_CHANGED');
-   if(observed.result?.state==='wrong_page')fail('PAGE_CHANGED');
-   return observed.result;
-  };
-  if(named){
-   const waitFor=async step=>{
-    for(let n=0;n<15;n++){
-     const r=await run(step);
-     if(r?.state!=='waiting')return r;
-     await this.sleep(200,signal);
-    }
-    return null;
-   };
-   let open=await run('open');
-   if(open?.state==='dismissed'){await this.sleep(800,signal);open=await waitFor('open_after_terms');}
-   if(!['ready','dispatched'].includes(open?.state))return unknown;
-   const entry=await waitFor('read_named');
-   if(entry?.state!=='saved'||!canonicalDeliveryBuilding(entry.building)||(await waitFor('observe'))?.state!=='named')return unknown;
-   return {status:match(entry.building),scope:'building',source:'unique_saved_name_and_building'};
-  }
-  let evidence=await run('read_selected');
-  if(evidence?.state==='waiting'&&canonicalDeliveryBuilding(label)){
-   const opened=await run('read_open');
-   if(['ready','dispatched'].includes(opened?.state)){
-    const end=Math.min(deadline,this.clock()+2200);
-    while(this.clock()<end){
-     evidence=await run('read_selected');
-     if(evidence?.state!=='waiting')break;
-     await this.sleep(Math.min(200,end-this.clock()),signal);
-    }
-   }
-  }
-  if(evidence?.state==='not_selected')return {...unknown,status:'not_selected',source:'native_address_prompt'};
-  if(evidence?.state==='waiting'&&typeof label==='string'&&/(?:^|[\s·•.])Уточнить адрес(?=$|[\s·•.])/.test(label))
-   return {...unknown,status:'needs_address',source:'visible_delivery_label'};
-  if(evidence?.state!=='selected'||evidence.mode!=='courier'||!canonicalDeliveryBuilding(evidence.building)||
-   matchDeliveryBuilding(evidence.header,label)!=='match'||matchDeliveryBuilding(evidence.header,evidence.building)!=='match')return unknown;
-  return {status:match(evidence.building),scope:'building',source:'native_selected_courier'};
- }
- async changeAddress(id,args,{signal,deadline,readOnly}){
-  if(!['ozon','lavka'].includes(id))fail('INVALID_ARGUMENTS');
-  return addressOperation(this.api,id,async journal=>{
-   const result=(status,operation_id=null)=>({store:id,status,operation_id,scope:'building',stock_verified:false});
-   if(readOnly)return result(journal.current?.status??'none',journal.current?.operation_id);
-   if(!addressQuery(args.address)||
-    args.saved_name!==undefined&&(id!=='lavka'||!text(args.saved_name,60)))fail('INVALID_ARGUMENTS');
-   const preview=args.find===true,choice=args.choice_id;
-   if((preview||choice!==undefined)&&(id!=='lavka'||args.saved_name!==undefined||preview&&choice!==undefined))fail('INVALID_ARGUMENTS');
-   const digest=await addressDigest(JSON.stringify([args.address,args.saved_name??null,...(choice!==undefined?[choice]:[])]));
-   if(journal.current?.status==='unknown'&&(preview||journal.current.digest!==digest))
-    return result('unknown',journal.current.operation_id);
-   const guard=()=>{abort(signal);if(this.closed)fail('STOPPED');if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');};
-   const permission=async()=>{guard();await this.permitted(id);guard();};
-   const selection=choice!==undefined&&journal.current?.status!=='unknown'?this.lavkaChoices?.get(choice):null;
-   if(choice!==undefined&&journal.current?.status!=='unknown'&&(!selection||selection.until<=this.clock()||selection.address!==args.address))fail('ADDRESS_CHOICE_EXPIRED');
-   if(id==='lavka')this.lavkaChoices=null;
-   const query=preview?args.address:selection?.query;
-   await permission();
-   await this.open(id,false);
-   let previous=selection?.document??null,candidateChoices,candidateQueryObserved=false,termsDismissed=false,checking=false;
-   let savedName=args.saved_name;
-   const run=async step=>{
-    this.stage(id,'address_'+step);
-    await permission();
-    const tab=await this.tab(id,{pending:true});guard();
-    if(step==='candidate')candidateQueryObserved=false;
-    if(tab.pendingUrl||!catalogURL(id,tab.url)&&pageClass(id,tab.url)!=='product')return 'waiting';
-    if(previous&&(previous.tabId!==tab.id||previous.url!==tab.url))fail('PAGE_CHANGED');
-    const target=previous?{tabId:tab.id,documentIds:[previous.documentId]}:{tabId:tab.id,frameIds:[0]};
-    let frames;
-    try{frames=await this.api.scripting.executeScript({target,world:'ISOLATED',func:addressUI,
-     args:[{store:id,expectedURL:tab.url,step:termsDismissed&&step==='open'?'open_after_terms':step,address:args.address,saved_name:savedName,readback:checking,query}]});}
-    catch{fail('BROWSER_REQUEST_FAILED');}
-    guard();
-    const frame=frames?.find(frame=>frame.frameId===0);
-    if(!text(frame?.documentId,200)||previous&&frame.documentId!==previous.documentId)fail('PAGE_CHANGED');
-    previous={tabId:tab.id,url:tab.url,documentId:frame.documentId};
-    const state=frame.result?.state;
-    if(step==='candidate'&&state==='waiting'&&frame.result.query_observed===true)candidateQueryObserved=true;
-    if(id==='lavka'&&step==='open'&&state==='dismissed'&&!termsDismissed){
-     termsDismissed=true;
-     // The site's slide-out still intercepts the address button after aria-hidden changes.
-     await this.sleep(1200,signal);return 'waiting';
-    }
-    if(id==='lavka'&&step==='observe'&&state==='named'){
-     if(checking&&!savedName&&text(frame.result.name,60))savedName=frame.result.name;
-     if(savedName)return state;
-    }
-    if(state==='blocked')fail('ADDRESS_UI_BLOCKED');
-    if(state==='wrong_page')fail('PAGE_CHANGED');
-    if(state==='suggestions'){
-     const candidates=frame.result.candidates;
-     if(!['candidate','map_list'].includes(step)||!Array.isArray(candidates)||!candidates.length||candidates.length>5||
-      candidates.some(candidate=>!plain(candidate)||!addressQuery(candidate.address)))fail('BROWSER_REQUEST_FAILED');
-     candidateChoices=candidates.map(({address})=>({address}));
-    }else if(!['ready','waiting','dispatched','observed','ambiguous','not_found','unavailable'].includes(state))fail('BROWSER_REQUEST_FAILED');
-    return state;
-   };
-   const until=async(step,seconds)=>{
-    const start=this.clock(),end=Math.min(deadline,start+seconds*1000);
-    let previousChoices=null;
-    while(this.clock()<end){
-     const state=await run(step);
-     if((id==='ozon'||step==='map_list')&&state==='suggestions'){
-      // The native address input is debounced. Wait for stable alternatives.
-      const choices=JSON.stringify(candidateChoices);
-      if(previousChoices===choices&&this.clock()-start>=(step==='map_list'?1200:600))return state;
-      previousChoices=choices;
-     }else{
-      if(state!=='waiting')return state;
-      previousChoices=null;
-     }
-     await this.sleep(Math.min(200,Math.max(0,end-this.clock())),signal);
-    }
-    return step==='candidate'&&candidateQueryObserved?'not_found':'waiting';
-   };
-   const ready=async(step,seconds)=>{
-    const state=await until(step,seconds);
-    if(state==='ready'||state==='dispatched'||step==='candidate'&&state==='suggestions')return state;
-    fail(state==='ambiguous'?'ADDRESS_AMBIGUOUS':state==='not_found'?'ADDRESS_NOT_FOUND':'ADDRESS_UI_UNAVAILABLE');
-   };
-   let namedMatch=false;
-   const readback=async()=>{
-    checking=true;
-    if(id==='ozon')await ready('open',5);
-    const state=await until('observe',5);
-    if(state!=='named')return state==='observed';
-    termsDismissed=false;
-    await ready('open',5);
-    if(await until('verify_named',5)!=='observed')return false;
-    // Wait for the chooser to close, then verify the same active nickname.
-    namedMatch=await until('observe',3)==='named';
-    return namedMatch;
-   };
-   const observed=op=>({...result('observed',op.operation_id),...(namedMatch?{verification_source:'unique_saved_name_and_building'}:{})});
-   if(journal.current?.status==='unknown'){
-    const op=journal.current;
-    if(await readback()){await journal.save({...op,status:'observed'});return observed(op);}
-    return result('unknown',op.operation_id);
-   }
-   if(preview){
-    await ready('open',6);
-    await ready('map_open',5);
-    await ready('map_input',5);
-    if(await until('map_list',7)!=='suggestions')fail('ADDRESS_NOT_FOUND');
-    const choices=new Map(),untilTime=this.clock()+300000;
-    const candidates=candidateChoices.filter(c=>canonicalDeliveryBuilding(c.address)?.city).map(({address})=>{
-     const choice_id=crypto.randomUUID();
-     choices.set(choice_id,{address,query,document:previous,until:untilTime});
-     return {address,choice_id};
-    });
-    if(!candidates.length)fail('ADDRESS_NOT_FOUND');
-    this.lavkaChoices=choices;
-    return {...result('suggestions'),candidates,may_save:true,expires_in_seconds:300};
-   }
-   if(selection){
-    await ready('map_select',3);
-    await ready('map_ready',7);
-   }else{
-    if(id==='lavka'&&await run('observe')==='observed')return result('building_already_displayed');
-    await ready('open',6);
-   }
-   if(id==='ozon'){
-    if(await until('observe',3)==='observed')return result('already_selected');
-    await ready('wizard',5);
-    await ready('courier',5);
-    await ready('input',5);
-   }
-   if(!selection&&await ready('candidate',id==='ozon'?7:6)==='suggestions')
-    return {...result('suggestions'),candidates:candidateChoices};
-   const op={operation_id:crypto.randomUUID(),digest,status:'unknown'};
-   // Journal before the earliest operation that may change merchant state.
-   await journal.save(op);
-   const affected=id==='ozon'?['ozon','ozon_fresh']:[id];
-   for(const store of affected){this.invalidateDeliveryReferences(store);this.deliveryContexts.invalidate(store);}
-   try{
-    if(id==='ozon'){await ready('select',2);await ready('continue',5);}
-    await ready(selection?'map_accept':'commit',5);
-    previous=null;
-    if(await readback()){
-     await journal.save({...op,status:'observed'});
-     return observed(op);
-    }
-   }catch(e){
-    if(signal?.aborted||this.closed)throw e;
-   }
-   return result('unknown',op.operation_id);
-  });
- }
+ close(){for(const id of this.stores){this.invalidateReviews(id);this.invalidateSearch(id);}this.closed=true;this.marketSnapshots.clear();this.refs.clear();this.images.clear();this.navigationTargets.clear();this.groceryOffers.clear();this.readDiagnostics.clear();this.deliveryContexts.close();this.deliveryObserved.clear();}
  // Preview the rows of this exact observation, without opening PDPs or extending references.
  async previews(data,signal){
   const timeout=AbortSignal.timeout(3500),bound=signal?AbortSignal.any([signal,timeout]):timeout;
@@ -606,30 +316,34 @@ export class BrowserAdapter{
   }
   fail('LAVKA_FORMAT_UNVERIFIED');
  }
- async execute(name,args,{signal,onPreviews}={}){
+ async execute(name,args,{signal,onPreviews,operationDeadline=Infinity}={}){
   abort(signal);if(!plain(args))fail('INVALID_ARGUMENTS');
   await this.permitted(args.store);abort(signal);
-  if(args.store==='ozon_fresh'&&!['search_browser_products','read_browser_catalog','get_browser_product','view_browser_product_image','view_browser_product_images','compare_browser_products','get_browser_delivery_context','get_browser_reviews','view_browser_review_images'].includes(name))fail('FRESH_OPERATION_UNSUPPORTED');
+  if(STORES[args.store].catalog&&!['search_browser_products','read_browser_catalog','get_browser_product','compare_browser_products'].includes(name)&&
+   !(guestGroceryStores.includes(args.store)&&['get_grocery_details','get_browser_reviews','view_browser_review_images','view_browser_product_image','view_browser_product_images'].includes(name)))fail('INVALID_ARGUMENTS');
+  if(args.store==='ozon_fresh'&&!['search_browser_products','read_browser_catalog','get_grocery_details','get_browser_product','view_browser_product_image','view_browser_product_images','compare_browser_products','get_browser_delivery_context','get_browser_reviews','view_browser_review_images'].includes(name))fail('FRESH_OPERATION_UNSUPPORTED');
   if(this.busy)fail('BROWSER_REQUEST_FAILED');
   if(name!=='get_browser_delivery_operation'&&['CHALLENGE_REQUIRED','LOGIN_REQUIRED'].includes(this.states.get(args.store)))fail(this.states.get(args.store));
-  if(args.expected_address!==undefined&&(!['get_browser_delivery_context','get_browser_product'].includes(name)||
+  if(args.expected_address!==undefined&&(!['get_browser_delivery_context','get_browser_product','compare_browser_products'].includes(name)||
    !['ozon','ozon_fresh','lavka'].includes(args.store)||!addressQuery(args.expected_address)||!canonicalDeliveryBuilding(args.expected_address)))fail('INVALID_ARGUMENTS');
   if(args.limit!==undefined&&(!Number.isSafeInteger(args.limit)||args.limit<1||args.limit>30))fail('INVALID_ARGUMENTS');
   if(name==='set_lavka_format'&&(args.store!=='lavka'||!lavkaFormat(args.lavka_format)))fail('INVALID_ARGUMENTS');
   if(args.lavka_format!==undefined&&name!=='set_lavka_format'&&
    (args.store!=='lavka'||name!=='search_browser_products'||args.lavka_format!=='current'&&!lavkaFormat(args.lavka_format)))fail('INVALID_ARGUMENTS');
-  this.busy=true;const id=args.store;this.stage(id,'arguments');const deadline=this.clock()+45000;
+  const filter=name==='search_browser_products'?searchFilters(args.store,args):undefined;
+  this.busy=true;const id=args.store;this.stage(id,'arguments');const deadline=Math.min(operationDeadline,this.clock()+45000);
   this.requestStores=new Set([id]);this.deferredAlarms=new Set();
   try{
    if(this.api.alarms)await tabAcquisitions.get(this.api)?.get(id)?.catch(()=>{});
    let data;
-   if(['set_browser_delivery_address','get_browser_delivery_operation'].includes(name))
-    data=await this.changeAddress(id,args,{signal,deadline,readOnly:name==='get_browser_delivery_operation'});
-   else if(name==='search_browser_products'&&args.cursor!==undefined)data=await this.nextSearch(id,args,signal,deadline);
-   else if(name==='get_browser_reviews'&&args.cursor!==undefined)data=await this.nextReviews(id,args,signal,deadline);
+   if(name==='apply_ozon_filter')data=await applyControl(this,args,signal,deadline);
+   else if(['set_browser_delivery_address','get_browser_delivery_operation'].includes(name))
+    data=await changeAddress(this,id,args,{signal,deadline,readOnly:name==='get_browser_delivery_operation'});
+   else if(name==='search_browser_products'&&args.cursor!==undefined)data=await nextSearch(this,id,args,signal,deadline,filter);
+   else if(name==='get_browser_reviews'&&args.cursor!==undefined)data=await nextReviews(this,id,args,signal,deadline);
    else{
    if(name==='get_browser_product')args={...args,url:this.resolveProduct(id,args.url)};
-   if(name==='view_browser_review_images')data=await this.readReviewImages(id,args,signal);
+   if(name==='view_browser_review_images')data=await readReviewImages(this,id,args,signal);
    else if(['view_browser_product_image','view_browser_product_images'].includes(name))data=await this.readImages(id,args,name==='view_browser_product_image',signal,deadline);
    else if(name==='compare_browser_products'||name==='compare_products'){
     if(!Array.isArray(args.urls)||!args.urls.length||args.urls.length>10)fail('INVALID_ARGUMENTS');
@@ -661,7 +375,7 @@ export class BrowserAdapter{
       await this.permitted(store);
       if(['CHALLENGE_REQUIRED','LOGIN_REQUIRED'].includes(this.states.get(store)))fail(this.states.get(store));
       if(!revisions.has(store))revisions.set(store,this.deliveryContexts.revision(store));
-      const result=await this.read('get_browser_product',{store,url},{signal,operationDeadline:deadline});
+      const result=await this.read('get_browser_product',{store,url,expected_address:args.expected_address},{signal,operationDeadline:deadline});
       sameDelivery();items.push({...result.items[0],store});
      }catch(e){
       // A partial batch must never retain prices from an invalidated context.
@@ -675,7 +389,8 @@ export class BrowserAdapter{
    }else if(name==='get_browser_search_filters'){
     await this.read('search_browser_products',{store:id,query:args.query,limit:1},{signal,operationDeadline:deadline});
     data=await this.read('get_browser_filters',{store:id},{signal,operationDeadline:deadline});
-   }else data=await this.read(name,args,{signal,operationDeadline:deadline});
+    data=await discoverControls(this,data,signal);
+   }else data=await this.read(name,args,{signal,operationDeadline:deadline,filter});
    }
    if(onPreviews&&data.items?.length)onPreviews(await this.previews(data,signal));
    abort(signal);if(this.closed)fail('STOPPED');this.failures.delete(id);return data;
@@ -686,138 +401,6 @@ export class BrowserAdapter{
    }
    this.requestStores=null;this.busy=false;
    for(const name of this.deferredAlarms)await expireIdleTab(this.api,{name},()=>this).catch(()=>{});
-  }
- }
- searchNavigation(id,r,items){
-  const value=r?.search_navigation,ids=items.map(row=>productIdentity(id,row.url));
-  const scan_limited=id==='ozon'&&value?.scan_limited===true;
-  const tail_sku=id==='ozon'&&value?.root_present===true&&!scan_limited&&text(value.tail_sku,100)&&/^\d+$/.test(value.tail_sku)&&ids.includes(value.tail_sku)?value.tail_sku:null;
-  return {tail_sku,next_step:tail_sku?'load_more':null,continuation_limited:scan_limited?'SEARCH_SCAN_LIMIT':null,document_visibility:['visible','hidden'].includes(value?.document_visibility)?value.document_visibility:'unknown'};
- }
- searchRows(id,snapshot,result){
-  if(snapshot.until<=this.clock())fail('SEARCH_CURSOR_EXPIRED');
-  // Returning a buffered item cannot extend its original observation lifetime.
-  for(const row of result.items){const key=id+'|'+row.url,old=this.refs.get(key);this.refs.set(key,Number.isFinite(old)?Math.max(old,snapshot.until):snapshot.until);}
-  this.pruneProductReferences(id);
-  this.state(id,'READ');return {...result,...snapshot.lavkaMetadata};
- }
- observeSearchItems(id,snapshot,items){
-  if(snapshot.until<=this.clock())fail('SEARCH_CURSOR_EXPIRED');
-  for(const row of items){
-   const key=id+'|'+row.url,until=snapshot.until,old=this.refs.get(key);this.refs.set(key,Number.isFinite(old)?Math.max(old,until):until);
-   const urls=imageList(id,[row.image_url,...row.image_urls]);
-   if(urls.length)this.images.set(key,{url:urls[0],urls,until,snapshot:{tabID:snapshot.tabID,documentURL:snapshot.documentURL,documentId:snapshot.documentId,kind:'catalog',fingerprint:JSON.stringify(urls)}});else this.images.delete(key);
-  }
-  this.pruneProductReferences(id);
- }
- async collectSearch(id,snapshot,signal,deadline){
-  abort(signal);await this.permitted(id);if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');
-  const before=await this.tab(id);
-  if(before.id!==snapshot.tabID||before.url!==snapshot.documentURL||before.pendingUrl)fail('SEARCH_CURSOR_EXPIRED');
-  const max=id==='ozon'?500:30;
-  let evaluated;try{evaluated=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',func:readPage,args:[{store:id,kind:'catalog',limit:max,expectedURL:before.url,...(id==='ozon'?{searchCollection:true}:{}),...(id==='lavka'?{expectedQuery:snapshot.query}:{})}]});}catch{fail('BROWSER_REQUEST_FAILED');}
-  abort(signal);if(this.closed)fail('STOPPED');await this.permitted(id);if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');
-  const frame=evaluated?.find(x=>x.frameId===0),after=await this.tab(id);
-  if(!plain(frame?.result))fail('BROWSER_REQUEST_FAILED');
-  if(after.id!==snapshot.tabID||after.url!==snapshot.documentURL||after.pendingUrl||snapshot.documentId&&frame?.documentId!==snapshot.documentId)fail('SEARCH_CURSOR_EXPIRED');
-  if(this.observeDeliveryResult(id,frame.result,before.url)?.changed)fail('SEARCH_CURSOR_EXPIRED');
-  const data=validatePageResult(id,frame.result,before.url,max,max);
-  this.observeNavigationTargets(id,frame.result.items,data.items);
-  if(id==='lavka'&&(frame.result.search_query!==snapshot.query||typeof frame.result.catalog_signature!=='string'||
-   lavkaSearchFormat(frame.result,snapshot.lavkaMetadata.lavka_format)!==snapshot.lavkaMetadata.lavka_format))fail('SEARCH_CURSOR_EXPIRED');
-  return {data,ids:data.items.map(row=>productIdentity(id,row.url)),navigation:this.searchNavigation(id,frame.result,data.items),tab:after};
- }
- async nextSearch(id,args,signal,deadline){
-  this.stage(id,'search_cursor');const snapshot=this.searchSnapshots.get(id);if(!snapshot)fail('SEARCH_CURSOR_EXPIRED');
-  if(id==='lavka'&&lavkaFormat(args.lavka_format)&&args.lavka_format!==snapshot.lavkaMetadata.lavka_format)fail('SEARCH_CURSOR_EXPIRED');
-  const binding={store:id,query:args.query,contextKey:snapshot.contextKey,limit:args.limit};
-  const {entry,search}=this.searches.cursorBinding({cursor:args.cursor,...binding});
-  if(entry.search_ref!==snapshot.search_ref)fail('SEARCH_CURSOR_EXPIRED');
-  if(entry.pending||search.pending)fail('SEARCH_CURSOR_PENDING');
-  const diagnostic=this.readDiagnostics.get(id);
-  try{
-   let current=await this.collectSearch(id,snapshot,signal,deadline);
-   const old=JSON.parse(snapshot.fingerprint);let position=0;
-   for(const identity of current.ids)if(identity===old[position])position++;
-   if(position!==old.length)fail('SEARCH_CURSOR_EXPIRED');
-   this.observeSearchItems(id,snapshot,current.data.items);
-   this.searches.append({search_ref:snapshot.search_ref,...binding,items:current.data.items,metadata:current.data,...current.navigation});
-   snapshot.fingerprint=JSON.stringify(current.ids);snapshot.navigation=current.navigation;
-   if(entry.result||search.batches.length||search.limited||search.next_step===null)return this.searchRows(id,snapshot,this.searches.next({cursor:args.cursor,...binding}));
-   if(id!=='ozon'||search.next_step!=='load_more'||!snapshot.navigation.tail_sku)fail('SEARCH_CURSOR_EXPIRED');
-   const stepDeadline=Math.min(this.clock()+15000,deadline);
-   if(current.tab.active!==true){
-    this.stage(id,'search_navigation');abort(signal);await this.permitted(id);if(this.clock()>=stepDeadline)fail('BROWSER_TIMEOUT');
-    try{await this.api.tabs.update(current.tab.id,{active:true});}catch{fail('BROWSER_REQUEST_FAILED');}
-    current=await this.collectSearch(id,snapshot,signal,stepDeadline);
-    const activeExpected=JSON.parse(snapshot.fingerprint);let activePosition=0;
-    for(const identity of current.ids)if(identity===activeExpected[activePosition])activePosition++;
-    if(activePosition!==activeExpected.length)fail('SEARCH_CURSOR_EXPIRED');
-   }
-   if(current.navigation.document_visibility==='hidden'){
-    this.stage(id,'search_navigation');
-    if(await this.focusOwnedWindow(id,current.tab,signal,stepDeadline)!=='requested')fail('CATALOG_NOT_READY');
-    for(let ready=0;ready<16&&current.navigation.document_visibility==='hidden'&&this.clock()<stepDeadline;ready++){
-     await this.sleep(200,signal);current=await this.collectSearch(id,snapshot,signal,stepDeadline);
-    }
-   }
-   const expectedReady=JSON.parse(snapshot.fingerprint);let readyPosition=0;
-   for(const identity of current.ids)if(identity===expectedReady[readyPosition])readyPosition++;
-   if(readyPosition!==expectedReady.length)fail('SEARCH_CURSOR_EXPIRED');
-   if(current.navigation.document_visibility!=='visible'||current.tab.active!==true)fail('CATALOG_NOT_READY');
-   this.observeSearchItems(id,snapshot,current.data.items);
-   this.searches.append({search_ref:snapshot.search_ref,...binding,items:current.data.items,metadata:current.data,...current.navigation});
-   snapshot.fingerprint=JSON.stringify(current.ids);snapshot.navigation=current.navigation;
-   const result=this.searches.next({cursor:args.cursor,...binding});
-   if(!result.needs_navigation)return this.searchRows(id,snapshot,result);
-   let observed=current;
-   const unseen=value=>value.ids.some(identity=>!search.seen.has(identity));
-   if(!unseen(current)){
-    if(!current.navigation.tail_sku||current.navigation.continuation_limited)fail('CATALOG_NOT_READY');
-    this.stage(id,'search_navigation');abort(signal);await this.permitted(id);if(this.clock()>=stepDeadline)fail('BROWSER_TIMEOUT');
-    if(diagnostic)diagnostic.search_action={dispatch_started:true,attempted:null,outcome:'unknown'};
-    // Registry.next marked this cursor pending before the sole browser action.
-    let response;try{response=await this.api.scripting.executeScript({target:{tabId:current.tab.id,frameIds:[0]},world:'ISOLATED',func:scrollOzonSearch,args:[{store:id,expectedURL:snapshot.documentURL,expectedTailSKU:current.navigation.tail_sku}]});}catch{fail('BROWSER_REQUEST_FAILED');}
-    abort(signal);if(this.closed)fail('STOPPED');await this.permitted(id);
-    const ack=response?.find(row=>row.frameId===0)?.result,after=await this.tab(id);
-    const attempted=typeof ack?.attempted==='boolean'?ack.attempted:null,outcome=['dispatched','not_ready','unknown'].includes(ack?.outcome)?ack.outcome:'unknown';
-    const refusal=['url_changed','tail_changed'].includes(ack?.refusal)?ack.refusal:null;
-    if(diagnostic)diagnostic.search_action={dispatch_started:true,attempted,outcome,refusal};
-    const tailChanged=ack?.error==='PAGE_CHANGED'&&attempted===false&&outcome==='not_ready'&&refusal==='tail_changed'&&ack.page_url===snapshot.documentURL;
-    if(ack?.error&&!tailChanged)fail(CODES.has(ack.error)?ack.error:'BROWSER_REQUEST_FAILED');
-    if(!tailChanged&&(attempted!==true||outcome!=='dispatched'||ack.page_url!==snapshot.documentURL))fail('BROWSER_REQUEST_FAILED');
-    if(after.id!==snapshot.tabID||after.url!==snapshot.documentURL||after.pendingUrl)fail('SEARCH_CURSOR_EXPIRED');
-    if(tailChanged){
-     // Nothing was scrolled. Accept only a proven passive append in this exact
-     // document; an uncertain acknowledgement never enters this branch.
-     observed=await this.collectSearch(id,snapshot,signal,stepDeadline);
-     const previous=JSON.parse(snapshot.fingerprint);let position=0;
-     for(const identity of observed.ids)if(identity===previous[position])position++;
-     if(position!==previous.length)fail('SEARCH_CURSOR_EXPIRED');
-     if(!unseen(observed))fail('CATALOG_NOT_READY');
-    }else{
-    let postRead=false;
-    for(let attempt=0;attempt<32&&this.clock()<stepDeadline;attempt++){
-     try{observed=await this.collectSearch(id,snapshot,signal,stepDeadline);postRead=true;}
-     catch(e){if(e?.message!=='CATALOG_NOT_READY')throw e;}
-     if(postRead&&unseen(observed))break;
-     if(attempt<31)await this.sleep(400,signal);
-    }
-    if(!postRead)fail('CATALOG_NOT_READY');
-    }
-   }
-   const changed=unseen(observed),nextContextKey=crypto.randomUUID();
-   this.observeSearchItems(id,snapshot,observed.data.items);
-   const completed=this.searches.complete({cursor:args.cursor,...binding,nextContextKey,items:changed?observed.data.items:[],metadata:observed.data,
-    next_step:changed?observed.navigation.next_step:null,continuation_limited:changed?observed.navigation.continuation_limited:'SEARCH_NO_NEW_ITEMS'});
-   snapshot.contextKey=nextContextKey;snapshot.fingerprint=JSON.stringify(observed.ids);snapshot.navigation=observed.navigation;
-   return this.searchRows(id,snapshot,completed);
-  }catch(e){
-   if(signal?.aborted||this.closed)fail('STOPPED');
-   if(['STOPPED','STORE_PERMISSION_REQUIRED','STORE_NOT_CONNECTED'].includes(e?.message))throw e;
-   this.invalidateSearch(id);
-   if(['CHALLENGE_REQUIRED','LOGIN_REQUIRED','BROWSER_REQUEST_FAILED','BROWSER_TIMEOUT','CATALOG_NOT_READY','SEARCH_BUFFER_LIMIT','FRESH_CHANNEL_UNVERIFIED','FRESH_OFFER_UNVERIFIED'].includes(e?.message))throw e;
-   fail('SEARCH_CURSOR_EXPIRED');
   }
  }
  async readImages(id,args,single,signal,operationDeadline=Infinity){
@@ -837,7 +420,8 @@ export class BrowserAdapter{
   let needsPage;
   try{
    await validate();
-   needsPage=!single&&reference.snapshot.kind==='catalog'&&['ozon','wildberries','lamoda'].includes(id);
+   needsPage=!single&&(id==='lavka'&&!reference.snapshot.groceryGallery||
+    reference.snapshot.kind==='catalog'&&['ozon','wildberries','lamoda'].includes(id));
   }catch(e){
    if(e?.message!=='IMAGE_NOT_AVAILABLE')throw e;
    needsPage=true;
@@ -848,7 +432,14 @@ export class BrowserAdapter{
    if(this.clock()>=operationDeadline)fail('BROWSER_TIMEOUT');
    // The caller's product reference is already fresh. Refresh that exact PDP
    // once instead of downloading photos from its obsolete source document.
-   try{const page=await this.read('get_browser_product',{store:id,url},{signal,operationDeadline});url=page.items[0].url;}
+   try{
+    if(groceryGalleryStores.includes(id)){
+     const page=await this.read('grocery_images',{store:id,url},{signal,operationDeadline});
+     url=page.url;
+    }else{
+     const page=await this.read('get_browser_product',{store:id,url},{signal,operationDeadline});url=page.items[0].url;
+    }
+   }
    catch(error){if(error?.message==='CATALOG_NOT_READY')fail('IMAGE_NOT_AVAILABLE');throw error;}
    reference=this.images.get(id+'|'+url);refreshed=true;
    await validate();
@@ -856,7 +447,7 @@ export class BrowserAdapter{
   const urls=reference.urls;
   if(offset>=urls.length)fail('IMAGE_NOT_AVAILABLE');
   const paging=single?{}:{offset,observed_count:urls.length,next_offset:offset+count<urls.length?offset+count:null};
-  return this.fetchImages(id,url,urls,count,single,signal,validate,{refreshed,...paging,...(id==='ozon_fresh'?{fresh_channel_verified:true,fresh_membership_source:reference.snapshot.kind==='product'?'native_product_offer':'native_catalog_offer'}:{})});
+  return this.fetchImages(id,url,urls,count,single,signal,validate,{refreshed,...paging,...(reference.snapshot.image_variant_id?{image_variant_id:reference.snapshot.image_variant_id}:{}),...(id==='ozon_fresh'?{fresh_channel_verified:true,fresh_membership_source:reference.snapshot.kind==='product'?'native_product_offer':'native_catalog_offer'}:{})});
  }
  async productImageSnapshot(id,url,reference,signal){
   const key=id+'|'+url,snapshot=reference.snapshot;
@@ -868,14 +459,27 @@ export class BrowserAdapter{
    if(before.id!==snapshot.tabID||before.url!==snapshot.documentURL||before.pendingUrl)fail('IMAGE_NOT_AVAILABLE');
    // Re-reading the current gallery also detects SPA variant changes for which
    // Chrome keeps both the document ID and the product URL unchanged.
-   let result;try{result=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',func:readPage,args:[{store:id,kind:snapshot.kind,limit:30,expectedURL:before.url}]});}catch{fail('BROWSER_REQUEST_FAILED');}
+   const script=snapshot.groceryGallery?groceryScript(id,'images',before.url,30):
+    {func:readPage,args:[{store:id,kind:snapshot.kind,limit:30,expectedURL:before.url}]};
+   let result;try{result=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',...script});}catch{fail('BROWSER_REQUEST_FAILED');}
    abort(signal);if(this.closed)fail('STOPPED');await this.permitted(id);
    const frame=result?.find(x=>x.frameId===0),after=await this.tab(id);
    if(!plain(frame?.result))fail('BROWSER_REQUEST_FAILED');
    if(after.id!==snapshot.tabID||after.url!==snapshot.documentURL||after.pendingUrl||snapshot.documentId&&frame?.documentId!==snapshot.documentId)fail('IMAGE_NOT_AVAILABLE');
    if(this.observeDeliveryResult(id,frame.result,before.url)?.changed)fail('PRODUCT_REFERENCE_EXPIRED');
+   if(snapshot.groceryGallery){
+    const raw=frame.result;
+    if(raw.error==='CHALLENGE_REQUIRED')fail(raw.error);
+    if(id==='lavka'&&!raw.error)this.bindLavkaSKU(url,raw.sku);
+    if(raw.error||raw.page_url!==before.url||!sameProductURL(id,url,before.url)||
+       JSON.stringify(imageList(id,raw.image_urls,30))!==snapshot.fingerprint)fail('IMAGE_NOT_AVAILABLE');
+    if(reference.until<=this.clock())fail('PRODUCT_REFERENCE_EXPIRED');
+    return;
+   }
    const page=validatePageResult(id,frame?.result,before.url,30),rows=page.items.filter(row=>sameProductURL(id,row.url,url));
-   if(rows.length!==1||JSON.stringify(imageList(id,[rows[0].image_url,...rows[0].image_urls]))!==snapshot.fingerprint)fail('IMAGE_NOT_AVAILABLE');
+   if(id==='ozon_fresh')this.checkFreshOffers(rows,url);
+   if(rows.length!==1||JSON.stringify(rows[0].selected_variant??null)!==JSON.stringify(snapshot.variant??null)||
+      (rows[0].image_variant_id??null)!==(snapshot.image_variant_id??null)||JSON.stringify(imageList(id,[rows[0].image_url,...rows[0].image_urls]))!==snapshot.fingerprint)fail('IMAGE_NOT_AVAILABLE');
    if(reference.until<=this.clock())fail('PRODUCT_REFERENCE_EXPIRED');
   }catch(e){
    if(signal?.aborted||this.closed)fail('STOPPED');
@@ -889,7 +493,7 @@ export class BrowserAdapter{
   // base64 characters, leaving room for metadata in the 8 MiB envelope.
   const images=[],errors=[];this.stage(id,'image_fetch');
   const offset=extra.offset??0;
-  const sources=imageList(id,urls).slice(offset,offset+count);
+  const sources=imageList(id,urls,30).slice(offset,offset+count);
   for(const imageURL of sources){
    abort(signal);if(this.closed)fail('STOPPED');await this.permitted(id);
    await validate();
@@ -907,97 +511,19 @@ export class BrowserAdapter{
    warning:'Observed product photos only. Image decoding does not verify product identity, variants, selected address, stock or delivery.'};
   return single?{image:images[0],metadata}:{images,metadata};
  }
- async reviewSnapshot(id,code,signal){
-  const snapshot=this.reviewSnapshots.get(id);if(!snapshot)fail(code);
-  try{
-   abort(signal);await this.permitted(id);const before=await this.tab(id);
-   if(before.id!==snapshot.tabID||before.url!==snapshot.documentURL||before.pendingUrl)fail(code);
-   const check=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',func:snapshot.documentId?reviewDocumentURL:readPage,args:snapshot.documentId?[]:[{store:id,kind:'reviews',limit:snapshot.navigation?150:30,expectedURL:before.url,...(snapshot.navigation?{reviewCollection:true}:{})}]});
-   abort(signal);const frame=check?.find(x=>x.frameId===0),after=await this.tab(id);
-   if(after.id!==snapshot.tabID||after.url!==snapshot.documentURL||after.pendingUrl)fail(code);
-   if(snapshot.documentId){if(frame?.documentId!==snapshot.documentId||frame.result!==snapshot.documentURL)fail(code);}
-   else if(frame?.result?.page_url!==snapshot.documentURL||JSON.stringify(frame.result.reviews)!==snapshot.fingerprint)fail(code);
-   await this.checkDeliverySnapshot(id,after,snapshot.documentId,signal,code);
-   return snapshot;
-  }catch(e){if(['STOPPED','STORE_PERMISSION_REQUIRED','STORE_NOT_CONNECTED'].includes(e?.message))throw e;this.invalidateReviews(id);fail(code);}
- }
- async collectReviews(id,{frame,tab,limit,seen=new Set(),signal,deadline}){
-  const documentId=frame?.documentId??null,url=tab.url,rows=new Map();let result=frame?.result,navigation=null,limited=null,scrolls=0;
-  const key=row=>row.review_id||JSON.stringify([row.text,row.date_text]);
-  const read=async()=>{
-   abort(signal);if(this.closed)fail('STOPPED');await this.permitted(id);if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');
-   const before=await this.tab(id);if(before.id!==tab.id||before.url!==url||before.pendingUrl)fail('PAGE_CHANGED');
-   const value=await this.api.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'ISOLATED',func:readPage,args:[{store:id,kind:'reviews',limit:150,expectedURL:url,diagnostics:true,reviewCollection:true}]});
-   const current=value?.find(x=>x.frameId===0),after=await this.tab(id);
-   abort(signal);if(after.id!==tab.id||after.url!==url||after.pendingUrl||documentId&&current?.documentId!==documentId)fail('PAGE_CHANGED');
-   if(this.observeDeliveryResult(id,current?.result,url)?.changed)fail('PAGE_CHANGED');
-   return current?.result;
-  };
-  while(true){
-   const data=supplementalResult(id,result,url,'reviews',150);
-   if(!sameProductURL(id,data.product_url,id==='ozon'?(ozonReviewProduct(url)??url):url))fail('PAGE_CHANGED');
-   for(const row of data.reviews)if(!seen.has(key(row))&&!rows.has(key(row)))rows.set(key(row),row);
-   const nav=result.review_navigation;
-   navigation=plain(nav)&&typeof nav.can_load_more==='boolean'&&typeof nav.scan_limited==='boolean'&&Number.isSafeInteger(nav.mounted_count)&&nav.mounted_count>=0&&nav.mounted_count<=150&&(nav.tail_id===null||text(nav.tail_id,128))?nav:null;
-   if(!navigation?.can_load_more)break;
-   if(navigation.scan_limited){limited='REVIEW_SCAN_LIMIT';break;}
-   if(!documentId){limited='REVIEW_LOAD_LIMIT';break;}
-   if(rows.size>=limit)break;
-   if(scrolls>=12){limited='REVIEW_LOAD_LIMIT';break;}
-   const before=await this.tab(id);abort(signal);await this.permitted(id);
-   if(before.id!==tab.id||before.url!==url||before.pendingUrl)fail('PAGE_CHANGED');
-   if(before.active!==true)await this.api.tabs.update(tab.id,{active:true});
-   if(result.review_ui?.document_visibility==='hidden')await this.focusOwnedWindow(id,await this.tab(id),signal,deadline);
-   const oldTail=navigation.tail_id,oldSize=rows.size;
-   this.stage(id,'reviews_load');scrolls++;
-   const values=await this.api.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},world:'ISOLATED',func:readPage,args:[{store:id,kind:'reviews',limit:150,expectedURL:url,reviewCollection:true,advanceReviews:true,expectedReviewTail:oldTail}]});
-   const action=values?.find(x=>x.frameId===0),ack=action?.result,after=await this.tab(id);abort(signal);
-   if(after.id!==tab.id||after.url!==url||after.pendingUrl||documentId&&action?.documentId!==documentId)fail('PAGE_CHANGED');
-   if(ack?.error)fail(CODES.has(ack.error)?ack.error:'BROWSER_REQUEST_FAILED');
-   if(ack?.page_url!==url||!(ack.review_advance?.attempted===true&&ack.review_advance.outcome==='dispatched'||ack.review_advance?.attempted===false&&ack.review_advance.outcome==='tail_changed'))fail('BROWSER_REQUEST_FAILED');
-   let changed=false;
-   for(let poll=0;poll<8;poll++){
-    if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');await this.sleep(250,signal);result=await read();
-    const observed=supplementalResult(id,result,url,'reviews',150);
-    for(const row of observed.reviews)if(!seen.has(key(row))&&!rows.has(key(row)))rows.set(key(row),row);
-    if(result.review_navigation?.tail_id!==oldTail||rows.size>oldSize){changed=true;break;}
-   }
-   if(!changed){limited='REVIEW_NO_NEW_ITEMS';break;}
-  }
-  return {result:{...result,reviews:[...rows.values()]},navigation,documentId,fingerprint:JSON.stringify(result.reviews),canLoadMore:!!navigation?.can_load_more&&!limited,limited};
- }
- async nextReviews(id,args,signal,deadline){
-  this.stage(id,'review_cursor');const snapshot=await this.reviewSnapshot(id,'REVIEW_CURSOR_EXPIRED',signal);
-  const page=this.reviews.next({store:id,productURL:args.url,cursor:args.cursor,limit:args.limit,context:snapshot.context});
-  if(!page.needs_load_more)return {...snapshot.metadata,...page};
-  const before=await this.tab(id);
-  const values=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',func:readPage,args:[{store:id,kind:'reviews',limit:150,expectedURL:before.url,reviewCollection:true,diagnostics:true}]});
-  const frame=values?.find(x=>x.frameId===0);
-  if(snapshot.documentId&&frame?.documentId!==snapshot.documentId)fail('REVIEW_CURSOR_EXPIRED');
-  const batch=await this.collectReviews(id,{frame,tab:before,limit:snapshot.limit,seen:snapshot.seen,signal,deadline});
-  await this.reviewSnapshot(id,'REVIEW_CURSOR_EXPIRED',signal);
-  const data=batch.result.reviews.length?supplementalResult(id,batch.result,before.url,'reviews',500,500):{reviews:[]};
-  const result=this.reviews.completeLoad({store:id,productURL:args.url,cursor:args.cursor,context:snapshot.context,limit:args.limit,reviews:data.reviews,canLoadMore:batch.canLoadMore,continuation_limited:batch.limited});
-  snapshot.navigation=batch.navigation;snapshot.fingerprint=batch.fingerprint;
-  for(const row of data.reviews)snapshot.seen.add(row.review_id||JSON.stringify([row.text,row.date_text]));
-  return {...snapshot.metadata,...result};
- }
- async readReviewImages(id,args,signal){
-  this.stage(id,'review_reference');const snapshot=await this.reviewSnapshot(id,'REVIEW_REFERENCE_EXPIRED',signal);
-  const reference=this.reviews.resolveImages({store:id,reviewRef:args.review_ref,context:snapshot.context});
-  const count=args.limit??4;if(!Number.isInteger(count)||count<1||count>4)fail('INVALID_ARGUMENTS');
-  return this.fetchImages(id,reference.productURL,reference.image_urls,count,false,signal,async()=>{
-   await this.reviewSnapshot(id,'REVIEW_REFERENCE_EXPIRED',signal);this.reviews.resolveImages({store:id,reviewRef:args.review_ref,context:snapshot.context});
-  },{review_id:reference.review_id,review_ref:args.review_ref,scope:'unknown',purchase_verified:false});
- }
- async read(name,args,{signal,operationDeadline=Infinity}={}){
+ async read(name,args,{signal,operationDeadline=Infinity,filter}={}){
    let target,reviewPageTarget=null,kind='catalog';const id=args.store;const limit=args.limit??(name==='get_browser_reviews'&&['ozon','ozon_fresh'].includes(id)?30:10);const lavkaUI=name==='search_browser_products'&&id==='lavka';
+   const freshSearch=name==='search_browser_products'&&id==='ozon_fresh';
+   const samokatSearch=name==='search_browser_products'&&id==='samokat';
+   const pageDetails=name==='get_grocery_details'&&['ozon','ozon_fresh','samokat'].includes(id);
+   const groceryKind=name==='grocery_images'&&groceryGalleryStores.includes(id)?'images':groceryReaderStores.includes(id)?
+    ({get_grocery_details:'details',get_browser_reviews:'reviews'})[name]:null;
    const exactOzonSKU=name==='search_browser_products'&&id==='ozon'&&typeof args.query==='string'&&/^[1-9][0-9]{0,19}$/.test(args.query)?args.query:null;
    let lavkaState=null;
    if(lavkaUI&&!text(args.query))fail('INVALID_ARGUMENTS');
    if(name==='set_lavka_format')target=STORES.lavka.root;
    else if(name==='search_browser_products')target=lavkaUI?STORES.lavka.root:searchURL(id,args.query);
-   else if(name==='get_browser_product'||name==='get_browser_reviews'){
+   else if(name==='get_browser_product'||name==='get_browser_reviews'||pageDetails||groceryKind){
     kind=name==='get_browser_reviews'?'reviews':'product';
     let product;
     try{product=this.resolveProduct(id,args.url);}
@@ -1132,17 +658,28 @@ export class BrowserAdapter{
    // Fashion product pages can still hydrate after the short generic read budget.
    // Keep waiting only inside the original shared navigation deadline.
    const ozonReviews=kind==='reviews'&&['ozon','ozon_fresh'].includes(id);
+   const localReviews=kind==='reviews'&&localReviewOptions(args);
+   const reviewLimit=localReviews?150:30;
    const aliReviews=kind==='reviews'&&id==='aliexpress';
+   const revealGroceryReviews=id==='vkusvill'?revealVkusvill:id==='magnit'?revealMagnit:null;
+   let groceryRevealDocument=null;
    const lavkaReads=formatSelection?.changed?Math.ceil(35000/400):24;
    let maxReads=lavkaUI?lavkaReads:['aliexpress','lamoda'].includes(id)||id==='wildberries'&&kind==='product'||ozonReviews?32:8;
    let settleUntil=null,aliReviewSettleUntil=null,recheckedPageChange=false;
+   const settleFreshSearch=freshSearch&&navigated;
+   let freshSettleUntil=null,freshPendingError=null;
    diagnostic.navigation_settling={navigated,waited_reads:0,budget_exhausted:false};diagnostic.delivery_tab_activated=false;
    let reviewDispatchStarted=false,reviewDetailsRequested=false,reviewActivated=false,reviewWindowFocused=false,productTabActivated=false;
    let productDetailsStarted=false,productDetailsRevealed=false;
    let deliveryPrepareStarted=false,deliveryPreparedDocument=null,deliveryPrepareUntil=null;
    for(let attempt=0;attempt<maxReads;attempt++){
     this.stage(id,'dom_read');
-    abort(signal);await this.permitted(id);if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');const before=await this.tab(id);
+    abort(signal);await this.permitted(id);const readStart=this.clock();
+    if(freshPendingError&&readStart>=freshSettleUntil){
+     diagnostic.navigation_settling.budget_exhausted=true;
+     this.stage(id,'result_validation');fail(freshPendingError);
+    }
+    if(readStart>=deadline)fail('BROWSER_TIMEOUT');const before=await this.tab(id);
     diagnostic.phase='before_read';diagnostic.attempt=attempt+1;diagnostic.before=navigationView(id,target,before,matchesTarget);
     diagnostic.after=null;diagnostic.document_unchanged=null;diagnostic.reader_error=null;
     if(before.pendingUrl){
@@ -1165,11 +702,12 @@ export class BrowserAdapter{
     if(['catalog','filters'].includes(readKind)&&!catalogURL(id,before.url))fail('WRONG_PAGE');
     if(kind==='delivery'&&!catalogURL(id,before.url)&&!sameProductURL(id,before.url,before.url))fail('WRONG_PAGE');
     let evaluated;
-    try{evaluated=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',func:readPage,args:[{store:id,kind:readKind,limit:redirectedSearch?1:name==='search_browser_products'&&id==='ozon'?500:kind==='reviews'||name==='search_browser_products'?30:limit,expectedURL:before.url,...(name==='search_browser_products'&&id==='ozon'&&!redirectedSearch?{searchCollection:true}:{}),...(lavkaUI?{expectedQuery:args.query}:{}),...(['product','reviews'].includes(readKind)?{diagnostics:true}:{}),...(kind==='reviews'?{...(ozonReviews?{reviewCollection:true}:{})}:{})}]});}
+    try{evaluated=await this.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',...groceryKind?groceryScript(id,groceryKind,before.url,kind==='reviews'?reviewLimit:30):pageScript({store:id,kind:readKind,...(pageDetails?{groceryDetails:true}:{}),limit:redirectedSearch?1:name==='search_browser_products'&&bufferedStores.has(id)?500:kind==='reviews'?reviewLimit:name==='search_browser_products'?30:limit,expectedURL:before.url,...(name==='search_browser_products'&&scrollStores.has(id)&&!redirectedSearch?{searchCollection:true}:{}),...(lavkaUI||freshSearch||samokatSearch?{expectedQuery:args.query}:{}),...(settleFreshSearch?{settleFreshSearch}:{}),...(['product','reviews'].includes(readKind)?{diagnostics:true}:{}),...(kind==='reviews'?{...(ozonReviews?{reviewCollection:true}:{})}:{})})});}
     catch{fail('BROWSER_REQUEST_FAILED');}
     abort(signal);if(this.closed)fail('STOPPED');
     const r=evaluated?.find(x=>x.frameId===0)?.result;
     if(deliveryPreparedDocument&&evaluated?.find(x=>x.frameId===0)?.documentId!==deliveryPreparedDocument)fail('PAGE_CHANGED');
+    if(groceryRevealDocument&&evaluated?.find(x=>x.frameId===0)?.documentId!==groceryRevealDocument)fail('PAGE_CHANGED');
     diagnostic.reader_error=CODES.has(r?.error)?r.error:null;
     if(kind==='product'&&id==='aliexpress'&&plain(r?.price_ui)){
      const p=r.price_ui;
@@ -1177,6 +715,7 @@ export class BrowserAdapter{
     }
     if(kind==='reviews')diagnostic.review_ui=reviewUIView(r?.review_ui,before);
     const after=await this.tab(id);
+    freshPendingError=null;
     diagnostic.phase='after_read';diagnostic.after=navigationView(id,target,after,matchesTarget);diagnostic.document_unchanged=after.url===before.url;
     if(after.id!==before.id)fail('PAGE_CHANGED');
     if(after.pendingUrl){
@@ -1196,6 +735,18 @@ export class BrowserAdapter{
     if(ozonChannel&&target&&r?.error==='PAGE_CHANGED'&&!recheckedPageChange&&matchesTarget(after.url)&&
      attempt<maxReads-1&&this.clock()<deadline){
      recheckedPageChange=true;await this.sleep(Math.min(200,deadline-this.clock()),signal);continue;
+    }
+    // Only a new Fresh search gets a post-load window for missing widgets.
+    // Keep the reader's proof error if the widgets never mount.
+    if(settleFreshSearch&&r?.fresh_widgets_pending===true&&
+     (r.error==='FRESH_CHANNEL_UNVERIFIED'||r.error==='FRESH_OFFER_UNVERIFIED')){
+     const now=this.clock(),settling=diagnostic.navigation_settling;
+     freshSettleUntil??=Math.min(deadline,now+2000);
+     if(now<freshSettleUntil&&settling.waited_reads<10){
+      freshPendingError=r.error;settling.waited_reads++;maxReads++;
+      await this.sleep(Math.min(200,freshSettleUntil-now),signal);continue;
+     }
+     settling.budget_exhausted=true;
     }
     // AliExpress can mount rows before its client adds the selected sku_id
     // to the review URL. Do not register document-bound references yet.
@@ -1260,8 +811,9 @@ export class BrowserAdapter{
      diagnostic.product_details_revealed=productDetailsRevealed;
      if(productDetailsRevealed){settleUntil=null;continue;}
     }
+    const aliPriceMissing=id==='aliexpress'&&currentProduct!==null&&!currentProduct.price_text;
     const nativeSettling=allowedRead&&(navigated||productTabActivated||productDetailsRevealed)&&nativeReady&&
-     (headerMissing||deliveryMissing||descriptionMissing||characteristicsMissing||detailsPending),now=this.clock();
+     (headerMissing||deliveryMissing||descriptionMissing||characteristicsMissing||detailsPending||aliPriceMissing),now=this.clock();
     if(nativeSettling&&settleUntil===null)settleUntil=Math.min(deadline,now+2500);
     if(nativeSettling&&now>=deadline)fail('BROWSER_TIMEOUT');
     const waitForNavigation=nativeSettling&&now<settleUntil;
@@ -1314,7 +866,19 @@ export class BrowserAdapter{
       await this.sleep(Math.min(200,deliveryPrepareUntil-this.clock()),signal);continue;
      }
     }
-    if(ozonReviews&&r?.error==='REVIEWS_NOT_OBSERVED'&&attempt<maxReads-1){
+    if(groceryKind==='reviews'&&revealGroceryReviews&&!groceryRevealDocument&&r?.error==='REVIEWS_NOT_OBSERVED'&&attempt<maxReads-1){
+     const documentId=evaluated.find(x=>x.frameId===0)?.documentId;
+     if(documentId){
+      await this.permitted(id);abort(signal);if(this.closed)fail('STOPPED');
+      if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');
+      this.resolveProduct(id,target);
+      const action=await this.api.scripting.executeScript({target:{tabId:before.id,documentIds:[documentId]},world:'ISOLATED',
+       func:revealGroceryReviews,args:[{store:id,expectedURL:before.url}]});
+      if(action?.find(x=>x.frameId===0)?.documentId!==documentId)fail('PAGE_CHANGED');
+      groceryRevealDocument=documentId;
+     }
+    }
+    if(ozonReviews&&!localReviews&&r?.error==='REVIEWS_NOT_OBSERVED'&&attempt<maxReads-1){
      const ui=diagnostic.review_ui;
      if(!ui||!['loading','interactive','complete'].includes(ui.document_ready)||!['hidden','visible'].includes(ui.document_visibility))fail('REVIEWS_NOT_OBSERVED');
      if(!reviewDispatchStarted&&ui.document_ready==='complete'&&ui.score_candidate_count===1){
@@ -1374,9 +938,10 @@ export class BrowserAdapter{
      if(this.clock()>=deadline)fail('BROWSER_TIMEOUT');
      await this.sleep(400,signal);continue;
     }
-    if((r?.error==='CATALOG_NOT_READY'||aliReviews&&r?.error==='REVIEWS_NOT_OBSERVED')&&attempt<maxReads-1&&this.clock()<deadline){await this.sleep(400,signal);continue;}
+    if((r?.error==='CATALOG_NOT_READY'||(aliReviews||groceryKind==='reviews')&&r?.error==='REVIEWS_NOT_OBSERVED')&&attempt<maxReads-1&&this.clock()<deadline){await this.sleep(400,signal);continue;}
     this.stage(id,'result_validation');
     if(r?.error)fail(CODES.has(r.error)?r.error:'CATALOG_NOT_READY');
+    if(samokatSearch&&r?.search_query!==args.query)fail('SEARCH_QUERY_UNVERIFIED');
     if(lavkaUI){
      if(r?.search_query!==args.query||typeof r.catalog_signature!=='string')fail('SEARCH_QUERY_UNVERIFIED');
      if(lavkaState.needsFresh&&r.catalog_signature===lavkaState.signature){
@@ -1384,22 +949,44 @@ export class BrowserAdapter{
       fail('SEARCH_QUERY_UNVERIFIED');
      }
     }
+    if(groceryKind){
+     if(!sameProductURL(id,before.url,target))fail('PAGE_CHANGED');
+     await this.permitted(id);abort(signal);if(this.closed)fail('STOPPED');
+     const issued=this.resolveProduct(id,target);
+     if(id==='lavka')this.bindLavkaSKU(issued,r.sku);
+    }
+    if(groceryKind&&kind==='product'){
+     const details=groceryResult(id,r,before.url);
+     // The document may canonicalize www or a trailing slash. Keep the issued reference as the cache key.
+     details.url=target;
+     const key=id+'|'+target,until=this.refs.get(key);
+     if(groceryKind==='images'){
+      const urls=imageList(id,r.image_urls,30);
+      const documentId=evaluated.find(x=>x.frameId===0)?.documentId??null;
+      if(!urls.length||id==='samokat'&&!documentId)fail('IMAGE_NOT_AVAILABLE');
+      this.images.set(key,{url:urls[0],urls,until,snapshot:{tabID:before.id,documentURL:before.url,
+       documentId,kind:'product',groceryGallery:true,fingerprint:JSON.stringify(urls)}});
+     }
+     this.state(id,'READ');return details;
+    }
     if(['reviews','delivery','filters'].includes(kind)){
-     const batch=ozonReviews?await this.collectReviews(id,{frame:evaluated.find(x=>x.frameId===0),tab:before,limit,signal,deadline}):null;
+     const reviewOptions={sort:args.sort,photos_only:args.photos_only};
+     const batch=ozonReviews?await collectReviews(this,id,{frame:evaluated.find(x=>x.frameId===0),tab:before,limit,signal,deadline,...reviewOptions}):null;
      const reviewResult=batch?.result??r;
-     const data=supplementalResult(id,reviewResult,before.url,kind,kind==='reviews'&&ozonReviews?500:kind==='reviews'?30:limit,ozonReviews?500:150);
+     const data=supplementalResult(id,reviewResult,before.url,kind,kind==='reviews'&&ozonReviews?500:kind==='reviews'?reviewLimit:limit,ozonReviews?500:150);
      if(kind==='reviews'){
       if(!sameProductURL(id,data.product_url,id==='aliexpress'?aliReviewProduct(target):target))fail('PAGE_CHANGED');
+      if(groceryKind)data.product_url=target;
       if(diagnostic.review_action?.attempted===true&&diagnostic.review_action.outcome==='unknown')diagnostic.review_action.outcome='observed';
       const context=crypto.randomUUID(),{reviews,returned,...metadata}=data;
-      this.reviewSnapshots.set(id,{context,tabID:before.id,documentURL:before.url,documentId:batch?.documentId??evaluated?.find(x=>x.frameId===0)?.documentId??null,fingerprint:batch?.fingerprint??JSON.stringify(reviewResult.reviews),metadata,...(batch?{limit,navigation:batch.navigation,seen:new Set(reviews.map(x=>x.review_id).filter(Boolean))}:{})});
-      const page=this.reviews.registerPage({store:id,productURL:data.product_url,context,reviews,limit,...(batch?{canLoadMore:batch.canLoadMore,continuation_limited:batch.limited}:{})});
+      this.reviewSnapshots.set(id,{context,readLimit:reviewLimit,tabID:before.id,documentURL:before.url,documentId:batch?.documentId??evaluated?.find(x=>x.frameId===0)?.documentId??null,fingerprint:batch?.fingerprint??JSON.stringify(reviewResult.reviews),metadata,...(batch?{limit,navigation:batch.navigation,seen:new Set(reviews.map(x=>x.review_id).filter(Boolean))}:{})});
+      const page=this.reviews.registerPage({store:id,productURL:data.product_url,context,reviews,limit,...reviewOptions,...(batch?{canLoadMore:batch.canLoadMore,continuation_limited:batch.limited}:{})});
       this.state(id,'READ');return {...metadata,...page};
      }
      if(kind==='delivery'&&['ozon','ozon_fresh','lavka'].includes(id)){
       const frame=evaluated?.find(x=>x.frameId===0);
       // A context read may open the native chooser. It never clicks a row or changes the address.
-      const check=await this.inspectDeliveryAddress(id,{before,frame,label:data.delivery.label,
+      const check=await inspectDeliveryAddress(this,id,{before,frame,label:data.delivery.label,
        expected:args.expected_address,signal,deadline});
       const selection=check.source==='native_selected_courier';
       const pageMatch=check.status==='match';
@@ -1417,14 +1004,25 @@ export class BrowserAdapter{
      }
      this.state(id,'READ');return kind==='delivery'&&deliveryContext?{...data,context_revision:deliveryContext.context_revision}:data;
     }
-    const collectionMax=name==='search_browser_products'&&id==='ozon'?500:30;
+    const collectionMax=name==='search_browser_products'&&bufferedStores.has(id)?500:30;
     if(redirectedSearch&&!currentProduct)fail('PAGE_CHANGED');
     const data=validatePageResult(id,r,before.url,readKind==='product'?1:name==='search_browser_products'?collectionMax:limit,collectionMax);
     if(readKind==='product'&&!sameProductURL(id,data.items[0].url,readTarget))fail('PAGE_CHANGED');
+    if(id==='ozon_fresh'&&name!=='search_browser_products')this.checkFreshOffers(data.items,readKind==='product'?target:undefined);
+    if(pageDetails){
+     await this.permitted(id);abort(signal);if(this.closed)fail('STOPPED');
+     const item=data.items[0],url=this.resolveProduct(id,args.url);
+     if(!sameProductURL(id,url,item.url))fail('PAGE_CHANGED');
+     const details=groceryResult(id,r,before.url);
+     this.state(id,'READ');
+     // Samokat's separate gallery is not inspected by the food reader.
+     return {...details,url,rating:item.rating,photo_count:id==='samokat'?null:item.image_urls.length,
+      ...(id==='ozon_fresh'?{fresh_channel_verified:true}:{})};
+    }
     if(readKind==='product'&&data.items[0].delivery.status==='observed')data.items[0].delivery.context_revision=typeof currentHeader?.label==='string'&&currentHeader.label.trim()?deliveryContext?.context_revision??null:null;
     if(name==='get_browser_product'&&args.expected_address!==undefined){
      const item=data.items[0],option=item.delivery;
-     const check=await this.inspectDeliveryAddress(id,{before,frame:evaluated?.find(x=>x.frameId===0),label:currentHeader?.label,
+     const check=await inspectDeliveryAddress(this,id,{before,frame:evaluated?.find(x=>x.frameId===0),label:currentHeader?.label,
       expected:args.expected_address,signal,deadline});
      const selection=check.source==='native_selected_courier';
      const destination=matchDeliveryBuilding(args.expected_address,option.to_text);
@@ -1444,19 +1042,21 @@ export class BrowserAdapter{
      data.format_verified=!!data.lavka_format;
      this.lavkaQuery=args.query;
     }
+    abort(signal);if(this.closed)fail('STOPPED');
     for(const x of data.items){
      const key=id+'|'+x.url,until=this.clock()+600000;this.refs.set(key,until);
      const urls=imageList(id,[x.image_url,...x.image_urls]);
      if(urls.length)this.images.set(key,{url:urls[0],urls,until,snapshot:{tabID:before.id,documentURL:before.url,
-      documentId:evaluated?.find(frame=>frame.frameId===0)?.documentId??null,kind:readKind,fingerprint:JSON.stringify(urls)}});else this.images.delete(key);
+      documentId:evaluated?.find(frame=>frame.frameId===0)?.documentId??null,kind:readKind,variant:x.selected_variant??null,image_variant_id:x.image_variant_id??null,fingerprint:JSON.stringify(urls)}});else this.images.delete(key);
     }
+    this.rememberGroceryOffers(id,data.items);
     this.pruneProductReferences(id);
     if(readKind==='catalog')this.observeNavigationTargets(id,r.items,data.items);
     if(name==='search_browser_products'){
-     const contextKey=crypto.randomUUID(),binding={store:id,query:args.query,contextKey,limit};
+     const contextKey=crypto.randomUUID(),binding={store:id,query:args.query,contextKey,limit,filter};
      const search_ref=this.searches.create(binding),{items,...metadata}=data;
      const lavkaMetadata=id==='lavka'?{search_query:args.query,freshness_scope:'query_echo_and_changed_product_links',lavka_format:data.lavka_format,format_verified:data.format_verified}:id==='ozon_fresh'?{fresh_channel_verified:true}:{};
-     const navigation=this.searchNavigation(id,redirectedSearch?null:r,items);
+     const navigation=searchNavigation(id,redirectedSearch?null:r,items,evaluated.find(x=>x.frameId===0)?.documentId);
      this.searches.append({search_ref,...binding,items,metadata,...navigation});
      this.searchSnapshots.set(id,{search_ref,contextKey,query:args.query,tabID:before.id,documentURL:before.url,documentId:evaluated?.find(x=>x.frameId===0)?.documentId??null,fingerprint:JSON.stringify(data.items.map(row=>productIdentity(id,row.url))),lavkaMetadata,navigation,until:Math.min(...items.map(row=>this.refs.get(id+'|'+row.url)))});
      this.state(id,'READ');return {...this.searches.page({search_ref,...binding}),...lavkaMetadata};

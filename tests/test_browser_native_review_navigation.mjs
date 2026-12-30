@@ -95,10 +95,10 @@ test('challenge before or during dispatch and cancellation after dispatch are no
 });
 
 test('observed review href permits only numeric SKU or exact current PDP basename',()=>{
- for(const href of ['product/123/reviews','product/fixture-123/reviews'])withReviewDOM({href},(read,counts)=>{
+ for(const href of ['product/123/reviews','product/fixture-123/reviews',product+'reviews'])withReviewDOM({href},(read,counts)=>{
   const r=read();assert.equal(r.review_ui.score_raw_href_match_count,1);assert.equal(r.review_ui.score_same_sku_count,1);assert.equal(r.review_ui.score_candidate_count,1);assert.equal(r.review_action.attempted,true);assert.equal(counts().clicks,0);assert.equal(counts().scrolls,1);
  });
- for(const href of ['product/other-123/reviews','product/fixture-456/reviews','product/fixture-123/reviews?sort=all','/product/fixture-123/reviews','https://www.ozon.ru/product/fixture-123/reviews','https://foreign.invalid/product/fixture-123/reviews'])withReviewDOM({href},(read,counts)=>{
+ for(const href of ['product/other-123/reviews','product/fixture-456/reviews','product/fixture-123/reviews?sort=all','/product/fixture-123/reviews',product+'reviews?sort=all','https://www.ozon.ru/product/other-123/reviews','https://foreign.invalid/product/fixture-123/reviews'])withReviewDOM({href},(read,counts)=>{
   const r=read();assert.equal(r.review_ui.score_raw_href_match_count,0);assert.equal(r.review_ui.score_same_sku_count,0);assert.equal(r.review_ui.score_candidate_count,0);assert.equal(r.review_action.attempted,false);assert.equal(counts().clicks,0);
  });
 });

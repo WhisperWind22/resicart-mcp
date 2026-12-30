@@ -2,8 +2,12 @@
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ResiCart — MCP в Chrome</title><link rel="stylesheet" href="style.css"></head>
 <body><main>
 <header><p class="eyebrow">LOCALCART · BROWSER MCP <span id="parser-version"></span> · EXPERIMENTAL</p><h1>Магазины прямо из Chrome</h1><p class="lead">Без отдельного сервера и переноса cookies. Используется ваш вход в этом профиле Chrome.</p></header>
-<section class="notice"><strong>Каталоги и доставка.</strong> Поиск, расширенные карточки, сравнение, фотографии и загруженные отзывы. Продолжение поиска использует сохранённые карточки; Ozon может подгрузить следующую порцию. Фильтры и выбранная подпись доставки доступны только как наблюдения. Адрес доставки Ozon и Лавки можно менять по запросу из чата. Наличие и доставка по адресу не подтверждаются.</section>
-<div class="layout"><section class="card"><h2>1. Разрешите магазины</h2><p>Расширение работает только со своими вкладками выбранных магазинов. Другие вкладки не читаются. Для фотографий запрашивается отдельный доступ к публичным CDN магазинов.</p><div id="stores"></div><p class="small">Лавка: расширение пробует её видимый поисковый input. При неоднозначном поле или неподтверждённом обновлении выдачи вернётся ошибка. Чтение уже открытого каталога доступно отдельно.</p></section>
+<section class="notice"><strong>Каталоги и доставка.</strong> Поиск, расширенные карточки, сравнение, фотографии и загруженные отзывы. Продолжение поиска использует сохранённые карточки; Ozon может подгрузить следующую порцию. На Ozon можно применить однозначные фильтры. Видимая подпись доставки сама по себе не подтверждает дом. Адрес доставки Ozon и Лавки можно менять по запросу из чата. Наличие и доставка по адресу не подтверждаются.</section>
+<div class="layout"><section class="card"><h2>1. Разрешите магазины</h2><p>Расширение работает только со своими вкладками выбранных магазинов. Другие вкладки не читаются. Доступ к сайтам и их серверам фотографий запрашивается вместе.</p>
+<button type="button" id="enable-all-stores" aria-describedby="all-stores-help" disabled>Выбрать все 26 магазинов и запросить доступ</button>
+<p class="small" id="all-stores-help">Запрашиваются домены всех магазинов и их фотографий. Активное или сохранённое подключение не меняется.</p>
+<p class="small" id="all-stores-status" role="status"></p>
+<label for="store-filter">Найти магазин</label><input type="search" id="store-filter" placeholder="Название или код магазина" autocomplete="off"><p class="small" id="store-summary" aria-live="polite"></p><div id="stores"></div><p class="small">Поиск по списку не меняет разрешений. Новые каталоги и аптеки выключены по умолчанию. Запросы отправляются выбранным сайтам. Не включайте личные медицинские данные.</p><p class="small">Лавка: расширение пробует её видимый поисковый input. При неоднозначном поле или неподтверждённом обновлении выдачи вернётся ошибка. Чтение уже открытого каталога доступно отдельно.</p></section>
 <section class="card"><h2>2. Подключите свой туннель</h2>
 <label for="tunnel-id">Tunnel ID</label><input id="tunnel-id" type="text" placeholder="tunnel_…" maxlength="80" spellcheck="false" autocomplete="off">
 <label for="runtime-key">Личный runtime key: только Tunnels Read + Use</label><input id="runtime-key" type="password" maxlength="512" autocomplete="off" spellcheck="false">
@@ -24,6 +28,69 @@
 <p id="saved-status" class="small">Сохранённого подключения нет.</p>
 <p id="status" class="status" role="status" aria-live="polite">Не подключено</p><p id="code" class="small code"></p>
 </section></div>
+<section class="card" id="order-panel" aria-labelledby="order-title">
+<h2 id="order-title">Подготовка заказа</h2>
+<label for="order-store">Магазин</label><select id="order-store"><option value="vkusvill" selected>ВкусВилл</option><option value="lavka">Яндекс Лавка</option><option value="wildberries">Wildberries</option><option value="yandex_market">Яндекс Маркет</option><option value="ozon">Ozon</option><option value="ozon_fresh">Ozon Fresh</option><option value="aliexpress">AliExpress RU</option></select>
+<p id="order-warning"><strong id="order-empty-rule">Нужна пустая корзина.</strong> Это реальная корзина вашего аккаунта, а не отдельная копия. Не меняйте её параллельно. Подготовка добавляет товары, но не оформляет заказ. Отмена расчёта или отзыв разрешения не очищают корзину.</p>
+<p>Выберите этот магазин в списке выше и нажмите «Открыть», чтобы выдать доступ и войти в обычном профиле Chrome. Для подготовки из чата магазин должен быть включён в подключение MCP.</p>
+<p>Разрешение для выбранного магазина действует локально в текущем сеансе. После включения чат может запросить подготовку по свежим ссылкам на товары.</p>
+<p id="order-vkusvill-help">Во ВкусВилле оформление возможно только после отдельного подтверждения здесь.</p>
+<p id="order-lavka-help" hidden>В Лавке расширение только готовит корзину и по вашей кнопке открывает расчёт на сайте. Проверьте условия на сайте и оплатите заказ самостоятельно, если они подходят.</p>
+<p id="order-cart-help" hidden>Лимит проверяется по сумме корзины без доставки. Если магазин показывает более высокую цену без своей карты, для лимита учитывается она. Это не окончательная сумма заказа. Кнопка «Открыть корзину» переключает на проверенную вкладку корзины, не переходя к оформлению. Доставку и оплату выберите сами и оформите заказ на сайте.</p>
+<p id="order-wb-help" hidden>Wildberries: только раздел «Магазин». У других продавцов сверяются название раздела и счётчик, их товары не входят в лимит. Не переключайте вкладки корзины.</p>
+<p id="order-fresh-help" hidden>Ozon Fresh: разрешение отдельно от обычного Ozon. Общая корзина Ozon должна быть полностью пустой; добавляются только подтверждённые предложения Fresh. Не меняйте обычную корзину Ozon параллельно. После подготовки проверьте доставку и оформите заказ сами.</p>
+<div id="order-sharing">
+<h3>Проверка корзины без изменений</h3>
+<p>Сначала посмотрите состав и стоимость здесь. Для чтения не нужен лимит. Чат ничего не получит без отдельного разрешения.</p>
+<button type="button" id="order-preview" disabled>Показать корзину только мне</button>
+<div id="order-summary" hidden>
+<ul id="order-basket"></ul>
+<p id="order-total"></p>
+<div id="order-budget-fields">
+<label for="order-budget">Сравнить сумму с бюджетом, ₽ (необязательно)</label>
+<input id="order-budget" type="text" inputmode="decimal" autocomplete="off" maxlength="17" aria-describedby="order-balance">
+<p class="small" id="order-balance" role="status"></p>
+</div>
+<p id="order-privacy" role="status"></p>
+<div class="actions"><span id="order-grant"></span><button type="button" id="order-discard" disabled>Закрыть и отозвать доступ</button></div>
+</div>
+</div>
+<div id="order-existing-options" hidden>
+<label class="check"><input type="checkbox" id="order-existing" autocomplete="off" disabled>Разрешить добавление новых товаров к текущей корзине</label>
+<p class="small">Перед установкой лимита проверьте корзину на сайте. Лимит включает прежние товары. Если состав или цены изменятся, установите лимит заново. Магазин может пересчитать скидки; автоматического отката нет.</p>
+</div>
+<p id="order-state" class="status" role="status">Проверяю состояние заказа…</p>
+<p id="order-error" role="alert" hidden></p>
+<label for="order-cap" id="order-cap-label">Лимит итоговой суммы за один заказ, ₽ (до 10 000 ₽)</label>
+<input id="order-cap" type="text" inputmode="decimal" maxlength="17" autocomplete="off" aria-describedby="order-cap-help" disabled>
+<p class="small" id="order-cap-help">Введите сумму больше нуля: например, 1500 или 1500,50.</p>
+<div class="actions"><button type="button" id="order-enable" disabled>Разрешить подготовку заказа</button><button type="button" id="order-revoke" disabled>Отозвать разрешение</button></div>
+<p id="order-edit-help" hidden>Для изменения количества или удаления разрешите работу с текущей корзиной выше. Каждую правку нужно подтвердить здесь. Если потребуется несколько шагов, при сбое часть изменений может сохраниться.</p>
+<button type="button" id="order-cart" hidden disabled>Проверить и изменить корзину</button>
+<div id="order-details" hidden>
+<h3>Расчёт заказа</h3>
+<div class="order-table" tabindex="0" role="region" aria-label="Товары в заказе"><table>
+<thead><tr><th scope="col">Товар</th><th scope="col">SKU</th><th scope="col" id="order-package-label" hidden>Размер упаковки</th><th scope="col">Количество</th><th scope="col" id="order-unit-label">За единицу</th><th scope="col">Стоимость</th></tr></thead>
+<tbody id="order-lines"></tbody>
+</table></div>
+<dl id="order-quote"></dl>
+<div id="order-edit" hidden>
+<p id="order-change" role="status"></p>
+<div id="order-approval"></div>
+</div>
+</div>
+<div id="order-review" hidden>
+<button type="button" id="order-check" hidden disabled>Сверить предложение с корзиной</button>
+<p id="order-amount-help">Сверьте товары, адрес, время и оплату. Введите сумму из строки «Итого», без пробелов и знака ₽ (например, 1234,50). Нажатие может оформить реальный заказ с указанной оплатой.</p>
+<label for="order-amount" id="order-amount-label">Точная итоговая сумма, ₽</label><input id="order-amount" type="text" inputmode="decimal" maxlength="17" autocomplete="off" aria-describedby="order-amount-help" disabled>
+<div class="actions"><button type="button" class="primary" id="order-submit" disabled>Подтверждаю сумму — оформить заказ</button><button type="button" class="primary" id="order-handoff" hidden disabled>Открыть расчёт в Лавке</button><button type="button" id="order-cancel" disabled>Отменить подтверждение</button></div>
+</div>
+<div id="order-unknown" hidden>
+<p id="order-unknown-help"></p>
+<label class="check"><input type="checkbox" id="order-checked" autocomplete="off" disabled><span id="order-checked-label"></span></label>
+<button type="button" id="order-resolve" disabled>Завершить ручную сверку</button>
+</div>
+</section>
 <section class="card"><h2>Проверка без облака</h2><p>Откройте магазин кнопкой выше, войдите и выберите доставку. Эта проверка не требует ключа и ничего не покупает.</p><div class="test-row"><select id="test-store" aria-label="Магазин для проверки"></select><select id="test-mode" aria-label="Режим проверки"><option value="search">Поиск</option><option value="catalog">Открытый каталог</option><option value="delivery">Подпись доставки</option></select><input id="test-query" value="футболка" maxlength="200" aria-label="Запрос"><button id="test">Проверить чтение</button></div><pre id="test-result" aria-live="polite">Результат появится здесь. Секреты не выводятся.</pre></section>
 <section class="card"><h2>Диагностика подключения</h2><p>Скопируйте версию расширения, способ сохранения и коды состояния для разбора проблемы. В сводку не входят ключи, адрес доставки и содержимое страниц.</p><button id="copy-diagnostics">Скопировать диагностику</button><p id="diagnostic-status" class="small" role="status" aria-live="polite"></p><textarea id="diagnostic-output" aria-label="Диагностическая сводка для копирования" readonly hidden rows="10" spellcheck="false"></textarea></section>
 <details class="card"><summary>Подключение ChatGPT и ограничения</summary>

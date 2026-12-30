@@ -1,3 +1,34 @@
+export const scrollStores=new Set(['ozon','ozon_fresh','lavka','wildberries','lamoda','aliexpress','yandex_market']);
+// Samokat exposes a loaded grid, not a proven next-page action.
+export const bufferedStores=new Set([...scrollStores,'samokat']);
+
+// Only a product URL validated by the adapter in this same document. An
+// unmatched tail cannot authorize a page-wide scroll or a "next" click.
+export function scrollMarketSearch({store,expectedURL,tailURL}){
+ const ack=(attempted,outcome,error)=>({page_url:location.href,attempted,outcome,...(error?{error}:{})});
+ if(location.href!==expectedURL||document.visibilityState!=='visible')return ack(false,'not_ready','PAGE_CHANGED');
+ const hosts={wildberries:['www.wildberries.ru','wildberries.ru'],lamoda:['www.lamoda.ru','lamoda.ru'],aliexpress:['www.aliexpress.ru','aliexpress.ru'],yandex_market:['market.yandex.ru']};
+ const u=new URL(location.href),tail=new URL(tailURL);
+ const allowed=v=>v.protocol==='https:'&&!v.username&&!v.password&&!v.port&&!v.hash&&hosts[store]?.includes(v.hostname);
+ if(!allowed(u)||!allowed(tail))return ack(false,'not_ready','WRONG_PAGE');
+ const visible=node=>node.getClientRects().length&&getComputedStyle(node).visibility==='visible';
+ if(/captcha|подтвердите,? что вы|доступ ограничен|проверка браузера/i.test(document.title+' '+document.body.innerText.slice(0,1000))||
+    [...document.querySelectorAll('iframe[src*="captcha"],iframe[src*="challenge"]')].some(visible))return ack(false,'not_ready','CHALLENGE_REQUIRED');
+ if([...document.querySelectorAll('input[type=password]')].some(visible))return ack(false,'not_ready','LOGIN_REQUIRED');
+ const links=document.querySelectorAll('a[href]');
+ if(links.length>2500)return ack(false,'not_ready','SEARCH_BUFFER_LIMIT');
+ for(const link of links){
+  if(!visible(link)||link.closest('aside,nav,footer,header'))continue;
+  let url;try{url=new URL(link.href);}catch{continue;}
+  if(!allowed(url))continue;
+  const path=store==='aliexpress'?url.pathname.replace(/^\/item\/[01]_/, '/item/'):url.pathname;
+  if(path!==tail.pathname)continue;
+  link.scrollIntoView({block:'end',behavior:'instant'});
+  return location.href===expectedURL?ack(true,'dispatched'):ack(true,'unknown','PAGE_CHANGED');
+ }
+ return ack(false,'not_ready','CATALOG_NOT_READY');
+}
+
 /** One observed Ozon virtual-paginator scroll. No fetch, clicks or arbitrary targets. */
 export function scrollOzonSearch({store,expectedURL,expectedTailSKU}){
  if(store!=='ozon'||location.href!==expectedURL)return {error:'PAGE_CHANGED',attempted:false,outcome:'not_ready',refusal:'url_changed',page_url:location.href};

@@ -17,10 +17,10 @@ function fixture(id='lamoda'){
    return [{frameId:0,documentId:'fixture-document',result:{page_url:tab.url,details_action:{attempted:true,outcome:'dispatched'}}}];
   }
   const kind=options.args[0].kind,sequence=sequences.get(kind),value=sequence?.length?sequence.length>1?sequence.shift():sequence[0]:known;
-  const {widget,error,metadata=true,cost=readCost,priceNotReady,foreignProduct,description,characteristics,detailsPending,...header}=value;reads.push(kind);time+=cost;
+  const {widget,error,metadata=true,cost=readCost,priceNotReady,price='100 ₽',foreignProduct,description,characteristics,detailsPending,...header}=value;reads.push(kind);time+=cost;
   if(priceNotReady)return [{frameId:0,documentId:'fixture-document',result:{error:'CATALOG_NOT_READY'}}];
   const common={page_url:tab.url,...(metadata?{delivery_context:header}:{}),...(id==='ozon_fresh'?{fresh_channel_verified:true}:{}),...(error?{error}:{}),...(detailsPending?{product_details_pending:true,product_details_visibility:'visible'}:{})};
-  const row={url:foreignProduct??product,name:'Fixture '+kind+' '+reads.length,...(description!==undefined?{description}:{}),...(characteristics!==undefined?{characteristics}:{}),...(id==='ozon_fresh'?{fresh_offer:{sku,delivery_schema:'456',purchase_capacity:2}}:{}),
+  const row={url:foreignProduct??product,price_text:price,name:'Fixture '+kind+' '+reads.length,...(description!==undefined?{description}:{}),...(characteristics!==undefined?{characteristics}:{}),...(id==='ozon_fresh'?{fresh_offer:{sku,delivery_schema:'456',purchase_capacity:2}}:{}),
    ...(kind==='product'&&widget!==false?{delivery:{product_sku:sku,options:[{method_text:'Fixture delivery method',fulfillment_mode:'unknown',when_text:'Завтра',cost_text:'Входит в заказ',selected:null,source:'visible_dom'}]}}:{})};
   const result=kind==='delivery'?{...common,...(header.label?{delivery:{label:header.label,selection_state:'unknown'}}:{error:error??'DELIVERY_NOT_OBSERVED'})}:{...common,items:[row]};
   return [{frameId:0,documentId:'fixture-document',result}];
@@ -112,6 +112,14 @@ test('navigation settling cancellation cannot return an early widget-free PDP',a
 });
 test('legacy readers without native readiness metadata do not start a settling wait',async()=>{
  const f=fixture('ozon');await f.search();f.setSequence('product',[{...known,widget:false,metadata:false}]);const result=await f.productRead();assert.equal(result.items[0].delivery.status,'not_observed');assert.equal(f.waits.length,0);
+});
+
+test('AliExpress title and delivery alone do not finalize a still mounting price',async()=>{
+ const f=fixture('aliexpress');await f.search();
+ f.setSequence('product',[{...known,price:null},{...known,price:'188 ₽'}]);
+ const result=await f.productRead();
+ assert.equal(result.items[0].price_text,'188 ₽');
+ assert.equal(result.items[0].delivery.status,'observed');
 });
 
 test('the one settling window starts at native delivery evidence after slow price hydration, not at navigation',async()=>{

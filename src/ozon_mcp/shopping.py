@@ -15,6 +15,9 @@ register_fashion_tools(server.mcp)
 from .account_history_tools import register_tools as register_history_tools
 register_history_tools(server.mcp)
 
+from .personal_tools import register_tools as register_personal_tools
+register_personal_tools(server.mcp)
+
 from .grocery_media import register_tools as register_grocery_media
 register_grocery_media(server.mcp)
 

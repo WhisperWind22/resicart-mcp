@@ -1,10 +1,24 @@
 /** Fetch one already-observed public product photograph, never merchant cookies. */
 import {fail} from './schema.mjs';
+import {publicSamokatImageURL} from './samokat-gallery.mjs';
 export const MAX_IMAGE_BYTES=1024*1024;
+// Guest catalogs use exact, store-specific public media paths. Never fetch a
+// general same-origin URL (especially a nested URL in an image transformer).
+const groceryMedia={
+ vkusvill:['img.vkusvill.ru',/^\/pim\/images\/site\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.(?:webp|jpe?g|png)$/i],
+ magnit:['images-foodtech.magnit.ru',/^\/[\w-]{43}\/rs:fit:1600:1600\/plain\/s3:\/\/img-dostavka\/catalog\/(?:pim\/goods\/\d+\/image\/[0-9a-f]{32}|uf\/[0-9a-f]{3}\/[0-9a-f]{32}\/[0-9a-f]{32})\.(?:jpeg|jpg|png)@webp$/],
+ lenta:['cdn.api.lenta.com',/^\/resample\/webp\/(?:250x250|900x900)\/photo\/\d+\/catalog-image\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpg|jpeg)$/],
+ auchan:['www.auchan.ru',/^\/files\/original\/\d+\/$/],
+ metro:['cdn.metro-cc.ru',/^\/ru\/ru_pim_\d+_\d+\.(?:png|jpe?g|webp)$/i]
+};
 const HOST={ozon_fresh:/^ir(?:-[0-9]+)?\.ozone\.ru$/,ozon:/^ir(?:-[0-9]+)?\.ozone\.ru$/,wildberries:/^(?:basket-\d{2,3}\.wbbasket|[a-z]{3}-basket-cdn-\d{2,3}\.geobasket)\.ru$/,
  lamoda:/^[a-z0-9-]+\.lmcdn\.ru$/,lavka:/^avatars\.mds\.yandex\.net$/,yandex_market:/^avatars\.mds\.yandex\.net$/,
  aliexpress:/^(?:[a-z0-9-]+\.)?(?:alicdn\.com|aliexpress-media\.com)$/};
-export const IMAGE_ORIGINS=Object.freeze({ozon_fresh:['https://*.ozone.ru/*'],ozon:['https://*.ozone.ru/*'],wildberries:['https://*.wbbasket.ru/*'],
+export const IMAGE_ORIGINS=Object.freeze({
+ samokat:['https://damcdn.samokat.ru/*'],
+ ...Object.fromEntries(Object.entries(groceryMedia).map(([store,[host]])=>[store,[`https://${host}/*`]])),
+ magnit:['https://images-foodtech.magnit.ru/*','https://ugc-media.prod.ya.magnit.ru/*'],
+ ozon_fresh:['https://*.ozone.ru/*'],ozon:['https://*.ozone.ru/*'],wildberries:['https://*.wbbasket.ru/*'],
  lamoda:['https://*.lmcdn.ru/*'],lavka:['https://avatars.mds.yandex.net/*'],yandex_market:['https://avatars.mds.yandex.net/*'],
  aliexpress:['https://*.alicdn.com/*','https://alicdn.com/*','https://*.aliexpress-media.com/*','https://aliexpress-media.com/*']});
 export function imagePermissions(ids,regional=false){
@@ -13,8 +27,14 @@ export function imagePermissions(ids,regional=false){
  return {origins:[...origins]};
 }
 export function publicImageURL(store,value){
+ if(store==='samokat')return publicSamokatImageURL(value);
  try{const u=new URL(value);
-  if(typeof value!=='string'||value.length>2000||u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash||!HOST[store]?.test(u.hostname))return null;
+  if(typeof value!=='string'||value.length>2000||u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash)return null;
+  if(store==='magnit'&&u.hostname==='ugc-media.prod.ya.magnit.ru')
+   return /^\/reviews\/x200\/[a-z0-9]{2}\/[a-z0-9]{2}\/[a-z0-9]{24,64}\.jpeg$/.test(u.pathname)?u.href:null;
+  const media=groceryMedia[store];
+  if(media)return u.hostname===media[0]&&media[1].test(u.pathname)?u.href:null;
+  if(!HOST[store]?.test(u.hostname))return null;
   if(store==='wildberries'&&u.hostname.endsWith('.geobasket.ru')&&!/^\/vol\d+\/part\d+\/\d+\/images\/(?:big|c\d+x\d+)\/\d+\.(?:webp|jpg|avif)$/i.test(u.pathname))return null;
   return u.href;
  }catch{return null;}
@@ -84,6 +104,7 @@ export async function fetchProductImage(store,url,{fetcher=globalThis.fetch,sign
   if(bound.aborted)fail(signal?.aborted?'STOPPED':'BROWSER_TIMEOUT');
   if(!response.ok||response.redirected||response.url&&response.url!==url)fail('IMAGE_NOT_AVAILABLE');
   let mime=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if(store==='auchan'&&mime==='image/pjpeg')mime='image/jpeg';
   // Observed Lamoda CDN JPEGs also use generic binary metadata; inspect only this bounded body.
   const lamodaBinary=store==='lamoda'&&mime==='application/octet-stream';
   if(!lamodaBinary&&!['image/jpeg','image/png','image/webp','image/avif'].includes(mime))fail('IMAGE_TYPE_UNSUPPORTED');

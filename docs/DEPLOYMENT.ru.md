@@ -187,6 +187,71 @@ chmod 600 "$HOME/.config/ozon-mcp/ozon.env"
 
 `--check` не обращается к магазину. Для локального MCP-клиента укажите абсолютный путь `.venv/bin/python`, аргументы `scripts/localcart-native.py shopping` с абсолютным путём скрипта. Для ChatGPT выполните [настройку Tunnel](CHATGPT-TUNNEL.ru.md).
 
+### Ozon через Chrome Relay для Orca/omp
+
+Это отдельный локальный MCP stdio для двух read-only инструментов, а не
+переключатель транспорта Python HTTP MCP и не плагин Browser MCP в ChatGPT.
+Нужны checkout ResiCart с `.venv`, Node.js 24 и **уже запущенный** локальный
+[omp Chrome Relay](https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/browser-relay/README.md)
+в том профиле Chrome, которым вы хотите пользоваться. Не включайте
+remote debugging Chrome и не публикуйте и не перенаправляйте порт Relay.
+
+В Eval Orca/omp на время откройте пустую вкладку, чтобы увидеть порт нужного
+Relay в сообщении инструмента, и сразу закройте её:
+
+```js
+const tab = await browser.open({ name: "resicart-relay-check", app: "relay" });
+await tab.close();
+```
+
+Из корня checkout подставьте номер порта вместо `PORT`:
+
+```bash
+o2ctl mcp mount resicart-ozon-browser -- "$PWD/.venv/bin/python" \
+  "$PWD/scripts/localcart-market-browser.py" --relay-port PORT
+```
+
+Вызовите `search_browser_products` с `{"query":"ночник маяк","limit":5,"max_price":4000}`,
+затем `get_browser_product` с `{"url":"<url из последней выдачи>"}`. Каждый вызов
+открывает и закрывает собственную вкладку Chrome. Поиск читает не более 30
+загруженных карточек без прокрутки; `max_price` оставляет только видимые суммы
+в рублях без явных условий **в самой плитке**. Карточка может раскрыть
+банковские или другие условия, не показанные в выдаче. Пустой отфильтрованный
+список не означает, что на Ozon нет таких товаров.
+Наличие, адрес и цена оформления не проверяются. Витрина может потребовать
+вход или проверку пользователя; сервер прекращает такой запрос без повтора
+и без HTTP fallback.
+
+Порт может измениться после перезапуска Chrome. Вновь определите его и
+подключите сервер с актуальным номером. Отключение MCP:
+`o2ctl mcp unmount resicart-ozon-browser`. Ключи туннеля, cookies, настройки
+Chrome и сессия магазина для подключения не копируются и не меняются.
+
+Профильные офлайн-проверки из корня checkout:
+
+```bash
+.venv/bin/python -m pytest -q tests/test_market_browser_launcher.py
+node --test tests/test_market_browser_relay.mjs tests/test_browser_native_catalog_price.mjs
+```
+
+### Другие магазины через Chrome Relay
+
+В `--stores` перечислите нужные магазины. Включать все необязательно. Без флага сохраняются два прежних инструмента Ozon без аргумента `store`.
+
+```bash
+.venv/bin/python scripts/localcart-market-browser.py --relay-port PORT --check
+o2ctl mcp mount resicart-market-browser -- "$PWD/.venv/bin/python" \
+  "$PWD/scripts/localcart-market-browser.py" --relay-port PORT \
+  --stores ozon aliexpress wildberries lamoda yandex_market
+```
+
+`--check` и `browser_relay_status` проверяют соединение, не доступность каталога. Если порт меняется, вместо `--relay-port` укажите `--relay-port-file` с абсолютным путём к личному файлу вне Git (одна десятичная строка, владелец — текущий пользователь, 0600, без ссылок). Заменяйте его атомарно после выбора нового Relay. При смене подключения повторите поиск.
+
+- `search_browser_products` без `store` ищет во всех включённых магазинах. Пример: `{"query":"наушники","min_rating":4.7,"max_price":5000,"sort":"price_asc","limit":5}`. Другие варианты сортировки: `relevance`, `rating_desc`, `popularity_desc` (число отзывов). `payment`: `ordinary`, `store_card`, `wallet`, `promo`, `subscription`. Цены сравниваются внутри одного класса. `load_more:true` запрашивает одну прокрутку на магазин и может кратко активировать созданную вкладку Ozon.
+- `continue_browser_search` принимает `cursor` из `next_cursor`. Это порции собранного снимка, не новые страницы сайта. Новый поиск заменяет курсор. Ссылки на показанные товары действуют до десяти минут.
+- `get_browser_product`, `get_browser_reviews`, `view_browser_product_images` принимают `store` и `url` из выдачи. Отзывы неполные; фото выдаются порциями до четырёх. `compare_browser_products` принимает `products` из 2–5 таких пар. Совпадение заявленных GTIN или бренда и артикула производителя не гарантирует одинаковый вариант.
+- Адрес, наличие и вход в аккаунт не проверяются. Для отключения используйте `o2ctl mcp unmount resicart-market-browser`.
+
 ### Автозапуск macOS после входа
 
 Установите официальный `tunnel-client`; убедитесь, что `command -v tunnel-client` возвращает путь. Создайте LaunchAgent, не помещая runtime key в plist:

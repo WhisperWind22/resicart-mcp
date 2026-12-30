@@ -350,6 +350,15 @@ def test_unknown_lower_bound_or_excessive_delivery_estimate_is_excluded_before_s
     assert fake.product_calls == []
 
 
+def test_exact_sku_skips_unrelated_offers_before_stock_io():
+    fake = FakeClient(search_page([tile(1000 + i) for i in range(10)]))
+    result = run_search(fake, exact_sku='1009', available_only=False)
+    assert [item['sku'] for item in result['items']] == [1009]
+    assert result['offers_checked'] == 1
+    missing = run_search(fake, exact_sku='2000', available_only=False)
+    assert missing['items'] == [] and missing['offers_checked'] == 0
+
+
 def test_offset_cursor_preserves_unexamined_rows_at_offer_budget():
     fake = FakeClient(search_page([tile(1000 + i) for i in range(10)]))
     first = run_search(fake, limit=100)
