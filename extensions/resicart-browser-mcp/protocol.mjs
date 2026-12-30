@@ -1,4 +1,4 @@
-import {VERSION,plain,text,safeCode,groceryStores} from './schema.mjs';
+import {VERSION,plain,text,safeCode,groceryStores,guestGroceryStores} from './schema.mjs';
 import {capabilities} from './capabilities.mjs';
 import {gallery,galleryHTML} from './product-gallery.mjs';
 import {tools,productTools,imageTools,statusTools,fashionStore,catalogLimit} from './tool-definitions.mjs';
@@ -124,6 +124,9 @@ export class MCP{
     if(imageTools.has(params.name)){
      result={content:[...(data.images??[data.image]),{type:'text',text:JSON.stringify(data.metadata)}],structuredContent:data.metadata,isError:false};
     }else{
+     if(guestGroceryStores.includes(args.store)&&Array.isArray(data.reviews)){
+      data={...data,reviews:data.reviews.map(({image_urls,...review})=>({...review,photo_count:image_urls.length}))};
+     }
      const prepared=previews?.reduce((n,photo)=>photo?n+1:n,0)??0;
      if(options.onPreviews){
       data={...data,gallery:{previews_prepared:prepared,display:'unknown'}};

@@ -416,6 +416,18 @@ test('all-stores button grants exactly known merchant hosts, leaves active tunne
  assert.equal(requests(f,'forget').length,0);
 }));
 
+test('grocery photo grants are opt-in, scoped to CDNs and never reconnect the tunnel',()=>withUI({},async f=>{
+ await f.get('enable-all-stores').onclick(trusted);
+ const button=f.get('grocery-photos');
+ await button.onclick(synthetic);assert.equal(f.permissionsRequested.length,1);
+ await button.onclick(trusted);
+ const {origins}=f.permissionsRequested[1];
+ assert.ok(origins.includes('https://img.vkusvill.ru/*'));
+ assert.ok(origins.includes('https://cdn.metro-cc.ru/*'));
+ assert.ok(!origins.some(origin=>origin.includes('ozone.ru')||origin.includes('api.openai.com')));
+ assert.deepEqual(f.messages.filter(m=>!['status','order-view'].includes(m.action)),[]);
+}));
+
 test('declining all store permissions leaves selected stores and saved tunnel unchanged',()=>withUI({allowed:false},async f=>{
  await f.get('enable-all-stores').onclick(trusted);
  assert.equal(f.inputs.filter(input=>input.checked).length,1);

@@ -37,6 +37,7 @@ const groceryList={
 };
 const goodsBudget={type:'integer',minimum:0,maximum:1000000000};
 export const tools=Object.freeze([
+ tool('get_grocery_details','Ingredients, nutrition with observed basis, rating and photo count from a recent grocery URL. Missing fields are unknown. Request reviews and images separately.',{store:{type:'string',enum:guestGroceryStores},url:product},['store','url']),
  tool('plan_grocery_list','Estimate whole packs from exact URLs observed in this connection within 10 min. Kopecks, no delivery. Unknown price: partial sum only. No shop request or cart change.',{...groceryList,max_goods_minor:goodsBudget},['store','items']),
  tool('compare_grocery_lists','Compare 2–5 stores. Align equivalent products by position, using recent URLs. Kopecks excluding delivery. No automatic substitutions or cart changes. Ranking requires matching pack totals and known prices.',{
   lists:{type:'array',minItems:2,maxItems:5,items:{type:'object',properties:groceryList,required:['store','items'],additionalProperties:false}},
@@ -76,9 +77,9 @@ export const tools=Object.freeze([
  tool('view_browser_review_images','Photos by review_ref from get_browser_reviews in the same document within 10 minutes. Variant unknown.',{store,review_ref:string,limit:imageLimit},['store','review_ref']),
  tool('get_reviews','Partial Ozon reviews by recent URL/SKU with bounded scrolling.',{product,limit},['product']),
  tool('get_store_reviews','Loaded reviews by recent URL/SKU. Ozon/Fresh may scroll. No sorting or variant guarantee.',{store,product,limit},['store','product']),
- tool('view_browser_product_images','Inspect photos by recent URL/SKU. Ozon/WB/Lamoda open the card; elsewhere call get_browser_product first. Pass next_offset until null.',{store,url:product,limit:imageLimit,offset:imageOffset},['store','url']),
+ tool('view_browser_product_images','Inspect photos by recent URL/SKU. Opens the product if needed. Pass next_offset until null.',{store,url:product,limit:imageLimit,offset:imageOffset},['store','url']),
  tool('view_product_images','Ozon photos by recent URL/SKU. Continue with next_offset until null.',{product,limit:imageLimit,offset:imageOffset},['product']),
- tool('view_grocery_product_images','Loaded Lavka photos by recent reference.',{store:{type:'string',enum:['lavka']},product,limit:imageLimit},['store','product']),
+ tool('view_grocery_product_images','Grocery photos by recent reference. Use next_offset to continue.',{store:{type:'string',enum:['lavka',...guestGroceryStores]},product,limit:imageLimit,offset:imageOffset},['store','product']),
  {...tool('set_lavka_format','Switch Yandex Lavka only on explicit request, without searching. Confirm the native header selection. Does not change address or cart. Read current format via get_browser_delivery_context(store=lavka).',{lavka_format:lavkaFormat},['lavka_format']),annotations:formatAction},
  {...tool('search_grocery_products','Search Lavka. Default current keeps the selection. Only if requested, switch to nearby or large before searching. To compare both, call twice and retain the results separately. The last format stays selected. Check format_verified; no stock or address guarantee. Cursor continues only that snapshot.',{store:{type:'string',enum:['lavka']},query:string,limit,cursor:string,lavka_format:{...lavkaFormat,enum:['current',...lavkaFormat.enum],default:'current'}},['store','query']),annotations:formatAction},
  tool('get_browser_delivery_context','Read the current delivery building without changing it. For Ozon/Fresh may open the native address picker to verify the selected courier row. Optional expected_address compares city/street/house and corpus. Lavka compares the displayed building; item stock remains unknown.',{store,expected_address:string},['store']),

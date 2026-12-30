@@ -26,6 +26,7 @@ HARNESSES = [
     "check-browser-parity-dom.py",
     "check-browser-parity-ui.py",
     "check-browser-product-accuracy-dom.py",
+    "check-grocery-ml-dom.py",
 ]
 
 

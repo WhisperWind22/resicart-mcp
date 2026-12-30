@@ -4,7 +4,7 @@ import {publicImageURL} from './product-image.mjs';
 import {normalizeObservedPrices,ordinaryVisiblePriceMinor} from './price-observations.mjs';
 const str=(v,n)=>text(v,n)?v:null;
 export const productName=v=>text(v,300)&&!/^\s*[0-5](?:[.,]\d{1,2})?(?:\s*\/\s*5)?\s*$/.test(v);
-export function imageList(store,values,max=['ozon','wildberries','lamoda'].includes(store)?30:8){
+export function imageList(store,values,max=guestGroceryStores.includes(store)||['ozon','wildberries','lamoda'].includes(store)?30:8){
  return Array.isArray(values)?[...new Set(values.slice(0,Math.max(16,2*max)).map(v=>publicImageURL(store,v)).filter(Boolean))].slice(0,max):[];
 }
 export function freshOffer(row){
@@ -140,9 +140,12 @@ export function normalizeReview(store,row){
  if(!plain(row))return null;
  const review_id=str(row.review_id,128),body=str(row.text,2000);
  const rating=typeof row.rating==='number'&&Number.isFinite(row.rating)&&row.rating>=0&&row.rating<=5?row.rating:null;
- if(!body&&!(row.text===null&&['ozon','ozon_fresh'].includes(store)&&review_id?.trim()&&Number.isInteger(rating)&&rating>=1))return null;
+ const image_urls=imageList(store,row.image_urls,4);
+ if(!body&&!(row.text===null&&(
+  ['ozon','ozon_fresh'].includes(store)&&review_id?.trim()&&Number.isInteger(rating)&&rating>=1||
+  guestGroceryStores.includes(store)&&(image_urls.length||review_id?.trim()&&Number.isInteger(rating)&&rating>=1))))return null;
  return {review_id,text:body,rating,date_text:str(row.date_text,100),variant_text:str(row.variant_text,200),
-  scope:'unknown',purchase_verified:false,image_urls:imageList(store,row.image_urls,4)};
+  scope:'unknown',purchase_verified:false,image_urls};
 }
 export function supplementalResult(store,r,expected,kind,limit,reviewCollectionMax=150){
  if(!plain(r)||r.page_url!==expected)fail('PAGE_CHANGED');

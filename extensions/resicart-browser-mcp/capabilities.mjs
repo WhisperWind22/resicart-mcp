@@ -23,6 +23,7 @@ export function capabilities(){
    ozon_fresh:'native supermarket search and per-offer SKU/schema proof; public PDP/photos; search buffer-only cursor; reviews in bounded batches; no verified stock/address',
    lavka_search:'current by default; set_lavka_format or search_grocery_products can select nearby or large. Native radio readback, query echo and format-specific product links; no generic submit'},
   stores:Object.keys(STORES),
+  grocery_details:'get_grocery_details: ingredients, nutrition, rating and observed gallery size. Request product photos, loaded reviews and review photos separately. Coverage varies by product and store.',
   grocery_list:'plan_grocery_list and compare_grocery_lists: VkusVill, Magnit, Lenta, Auchan and METRO. Recent public prices per pack, kg or litre. Storefront counts do not confirm delivery. No login or cart changes.',
   cart_read:'read_browser_cart: once per explicitly shared snapshot in the current connection. All six order stores. Goods, known delivery and VkusVill packaging in kopecks. No address, payment or final checkout verification.',
   order_variants:'list_browser_order_variants: use only observed IDs for the exact recent URL; availability is not guaranteed.',

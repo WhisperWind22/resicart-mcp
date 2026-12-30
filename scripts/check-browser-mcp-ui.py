@@ -345,6 +345,8 @@ async def main():
             for title in ('Лента','METRO'):
                 await page.get_by_role('checkbox', name=title, exact=True).check()
             await page.get_by_role('checkbox', name='ВкусВилл', exact=True).check()
+            await page.get_by_role('button', name='Разрешить фото продуктовых сетей').click()
+            await expect(page.locator('#grocery-photos-status')).to_contain_text('Разрешены фото: ВкусВилл')
             key='fixture-personal-runtime-key-not-real'
             await page.locator('#tunnel-id').fill('tunnel_'+'a'*32)
             await page.locator('#runtime-key').fill(key)

@@ -1,5 +1,5 @@
 import {imagePermissions} from './product-image.mjs';
-import {STORES,selected,permissions,safeCode,VERSION} from './schema.mjs';
+import {STORES,selected,permissions,safeCode,VERSION,guestGroceryStores} from './schema.mjs';
 import {validateConfig} from './tunnel.mjs';
 import {readLocalConfig} from './config-file.mjs';
 import {diagnosticSummary} from './diagnostics.mjs';
@@ -32,12 +32,14 @@ const control=async(action,data={})=>{
  if(action==='status'){workerVerified=r?.version===VERSION;if(!workerVerified)throw Error('EXTENSION_RELOAD_REQUIRED');}
  if(!r?.ok)throw Error(r?.error??'BROWSER_REQUEST_FAILED');return r.data;
 };
-const grants=ids=>({origins:[...permissions(ids).origins,...imagePermissions(ids,true).origins]});
+const photoButton=$('grocery-photos');
+const grants=ids=>({origins:[...permissions(ids).origins,...imagePermissions(ids.filter(id=>!guestGroceryStores.includes(id)),true).origins]});
 const chosen=()=>selected(connected?activeStores:[...checks].filter(([,c])=>c.checked).map(([id])=>id));
 const say=code=>{$('status').textContent=labelsRU[code]??'Операция остановлена.';$('code').textContent=code;if(code==='EXTENSION_RELOAD_REQUIRED'){reloadRequired=true;$('saved-status').textContent='Сохранённое подключение не проверено: требуется перезагрузка расширения.';lockUI(true);}};
 const state=r=>{const out=labels.get(r.store);if(out)out.textContent=labelsRU[r.code]??r.code;};
 function lockUI(value){value=value||stopping||reloadRequired;for(const c of checks.values())c.disabled=value||allBusy;for(const id of ['tunnel-id','runtime-key','config-file','consent','remember-connection','connection-storage'])$(id).disabled=value;$('connect').disabled=value||allBusy;$('disconnect').disabled=!value||stopping;$('test').disabled=value||localBusy||allBusy;
  if(allButton)allButton.disabled=!workerVerified||connecting||stopping||reloadRequired||localBusy||allBusy;
+ if(photoButton)photoButton.disabled=!workerVerified||connecting||stopping||reloadRequired||localBusy||allBusy;
  $('reconnect-saved').disabled=value||localBusy||allBusy||!remembered?.saved;$('forget-connection').disabled=connecting||stopping||allBusy||!remembered?.can_forget;
  $('forget-system-copy').disabled=connecting||stopping||localBusy||allBusy||!remembered?.system_cleanup_pending;
  $('copy-diagnostics').disabled=diagnosticBusy||connecting||stopping;
@@ -91,6 +93,18 @@ if(allButton&&allStatus)allButton.onclick=async event=>{
   for(const c of checks.values())c.checked=true;
   filterStores();showAllSelection();
  }catch{allStatus.textContent='Не удалось получить доступ. Выбор магазинов и подключение не изменились.';}
+ finally{allBusy=false;lockUI(connected||connecting);}
+};
+if(photoButton)photoButton.onclick=async event=>{
+ if(!event?.isTrusted||photoButton.disabled||allBusy)return;
+ const status=$('grocery-photos-status');
+ allBusy=true;lockUI(connected||connecting);
+ try{
+  const stores=chosen().filter(id=>guestGroceryStores.includes(id));
+  if(!stores.length){status.textContent='Сначала выберите продуктовую сеть.';return;}
+  const granted=await chrome.permissions.request(imagePermissions(stores));
+  status.textContent=granted?'Разрешены фото: '+stores.map(id=>STORES[id].title).join(', ')+'.':'Доступ к фото не выдан.';
+ }catch{status.textContent='Не удалось запросить доступ к фото. Проверьте выбор магазинов.';}
  finally{allBusy=false;lockUI(connected||connecting);}
 };
 $('store-filter').oninput=filterStores;
