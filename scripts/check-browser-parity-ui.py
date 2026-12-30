@@ -16,7 +16,9 @@ MOCK = r'''(()=>{
     defer(action){this.deferred=action;},release(){this.resolve();this.pending=false;}};
   const interval=window.setInterval.bind(window);
   window.setInterval=(fn,ms)=>{if(ms===2000)fixture.poll=fn;return interval(fn,ms);};
-  window.chrome={storage:{local:{get:async()=>({})}},permissions:{request:async()=>true},
+  window.chrome={storage:{local:{get:async()=>({})}},permissions:{request:async grant=>{
+    fixture.requested=structuredClone(grant);return true;
+  }},
     runtime:{sendMessage:async m=>{
       if(m.target!=='localcart-control')throw Error('Unexpected fixture target');
       fixture.calls.push(structuredClone(m));let data;
@@ -115,16 +117,27 @@ class UITests(ChromiumTestCase):
         self.assertNotIn('zdravcity', call['stores'])
         self.assertIn('ozon', call['stores'])
 
-    def test_samokat_requires_consent_and_uses_the_open_catalog(self):
+    def test_samokat_opt_in_site_search_and_manual_catalog(self):
         consent = self.page.get_by_role('checkbox', name='Самокат', exact=True)
         self.assertFalse(consent.is_checked())
         self.page.select_option('#test-store', 'samokat')
-        self.assertEqual(self.page.input_value('#test-mode'), 'catalog')
-        self.assertTrue(self.page.locator('#test-query').is_disabled())
+        self.assertTrue(self.page.locator('#test-mode option[value=delivery]').is_disabled())
+        self.assertEqual(self.page.input_value('#test-mode'), 'search')
+        self.page.fill('#test-query', 'кефир')
         consent.check()
         self.page.click('#test')
         self.page.wait_for_function("fixture.calls.some(m=>m.action==='test')")
         call = self.page.evaluate("fixture.calls.find(m=>m.action==='test')")
+        self.assertEqual(call['method'], 'search_browser_products')
+        self.assertEqual(call['args'], {'store': 'samokat', 'limit': 3, 'query': 'кефир'})
+        self.assertEqual(self.page.evaluate('fixture.requested'), {
+            'origins': ['https://samokat.ru/*', 'https://damcdn.samokat.ru/*']
+        })
+        self.page.select_option('#test-mode', 'catalog')
+        self.assertTrue(self.page.locator('#test-query').is_disabled())
+        self.page.click('#test')
+        self.page.wait_for_function("fixture.calls.filter(m=>m.action==='test').length===2")
+        call = self.page.evaluate("fixture.calls.filter(m=>m.action==='test').at(-1)")
         self.assertEqual(call['method'], 'read_browser_catalog')
         self.assertEqual(call['args'], {'store': 'samokat', 'limit': 3})
 

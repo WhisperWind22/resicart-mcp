@@ -32,6 +32,41 @@ function fixture({kind='catalog',url=root,bar={context,text:'milk'},grids=[{item
   for(const [key,value]of saved)if(value)Object.defineProperty(globalThis,key,value);else delete globalThis[key];
  }
 }
+test('Ozon food labels use a single visible composition and explicit basis, independent of column order',()=>{
+ for(const store of ['ozon','ozon_fresh']){
+  const url=store==='ozon'?product.split('?')[0]:product;
+  fixture({kind:'product',url},read=>{
+   const node=(innerText,...children)=>({innerText,children,getClientRects:()=>[{}]});
+   const h={...node('Состав'),nextElementSibling:{...node('Молоко'),tagName:'P'}};
+   const title=node('Пищевая ценность продукта на 100 мл:');
+   const rows=node('',node('',node('45'),node('ккал')),node('',node('1,5'),node('жиры')));
+   const query=document.querySelectorAll;
+   document.querySelectorAll=s=>s==='[data-widget="webDescription"] h3'?[h]:
+    s==='[data-widget="webNutritionInfo"]'?[node('',title,rows)]:query(s);
+   const food=()=>read({store,groceryDetails:true});
+   assert.equal(read({store}).ingredients,undefined);
+   assert.equal(food().ingredients,'Молоко');
+   assert.deepEqual(food().nutrition,{basis:'на 100 мл',energy_kcal:'45',fat_g:'1,5'});
+   rows.children.push(rows.children[0]);assert.equal(food().nutrition,undefined);
+   rows.children.pop();title.innerText='Пищевая ценность';assert.equal(food().nutrition,undefined);
+   h.nextElementSibling.tagName='H3';assert.equal(food().ingredients,null);
+  });
+ }
+});
+test('a bare grid is not a Fresh search: only a bound continuation with valid offers can lack a search bar',()=>{
+ const url=root+'&page=2&paginator_token=1234567';
+ for(const grids of [[{items:[offer()]}],[{items:[]}]]){
+  fixture({url,bar:null,grids},read=>{
+   const query=document.querySelectorAll;
+   document.querySelectorAll=s=>s==='[data-widget="tileGridDesktop"]'?[{}]:query(s);
+   assert.equal(read({expectedQuery:'milk'}).error,'FRESH_CHANNEL_UNVERIFIED');
+   const r=read({expectedQuery:'milk',freshFragment:true});
+   if(grids[0].items.length)assert.equal(r.items[0].fresh_offer.sku,'123');
+   else assert.equal(r.error,'FRESH_OFFER_UNVERIFIED');
+   assert.equal(read({expectedQuery:'bread',freshFragment:true}).error,'SEARCH_QUERY_UNVERIFIED');
+  });
+ }
+});
 test('Fresh catalog needs native context and a matching Fresh offer, preserving miniapp',()=>{
  fixture({},read=>{const r=read();assert.equal(r.fresh_channel_verified,true);assert.equal(r.items.length,1);assert.equal(r.items[0].url,product);
   assert.deepEqual(r.items[0].fresh_offer,{sku:'123',delivery_schema:'131',purchase_capacity:10});assert.equal(r.items[0].fresh_membership_source,'native_catalog_offer');});

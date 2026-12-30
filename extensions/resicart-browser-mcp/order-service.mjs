@@ -20,9 +20,16 @@ const stores={
   /^https:\/\/market\.yandex\.ru\/card\/[a-z0-9-]+\/([1-9][0-9]{0,19})$/),
  ozon:settings('https://www.ozon.ru/cart/',ozonOrderPage,'Ozon',
   /^https:\/\/www\.ozon\.ru\/product\/(?:[a-zA-Z0-9-]+-)?([1-9][0-9]{0,15})\/$/),
+ ozon_fresh:settings('https://www.ozon.ru/cart/',ozonOrderPage,'OzonFresh',
+  /^https:\/\/(?:www\.)?ozon\.ru\/product\/(?:[a-zA-Z0-9-]+-)?([1-9][0-9]{0,15})\/?\?miniapp=supermarket$/),
  aliexpress:settings('https://aliexpress.ru/cart',aliexpressOrderPage,'Aliexpress',
   /^https:\/\/aliexpress\.ru\/item\/([1-9][0-9]{8,19})\.html$/),
 };
+// Both Ozon channels use the same physical /cart. Their consent and reviews do
+// not cross channels, but their basket operations cannot race in this profile.
+const ozonBasketOperations=new WeakSet();
+const ozonBasket=store=>store==='ozon'||store==='ozon_fresh';
+const freshSchema=v=>typeof v==='string'&&/^[1-9][0-9]{0,99}$/.test(v);
 const TTL=120_000, PREPARE_MS=75_000, PAGE_MS=8_000, CLICK_MS=6_000, POLL_MS=150;
 const CAP=1_000_000, MAX_LINES=5, MAX_QUANTITY=10;
 const localErrors=new Set([
@@ -62,6 +69,7 @@ function productRedirect(store,requested,settled){
  if(typeof settled!=='string')return false;
  const pattern=stores[store].product,sku=productId(pattern,requested);
  if(!sku)return false;
+ if(store==='ozon_fresh')return productId(pattern,settled)===sku;
  const q=settled.indexOf('?');
  const url=q<0?settled:settled.slice(0,q),query=q<0?'':settled.slice(q);
  if(store==='ozon')return productId(pattern,url)===sku&&(!query||/^\?sh=[A-Za-z0-9_-]{10}$/.test(query));
@@ -100,7 +108,10 @@ function requestedLines(lines,store){
   const identity=store==='lavka'&&lavkaSku(sku.toLowerCase())?sku.toLowerCase():sku;
   if(requested.has(identity))fail('INVALID_ORDER_LINES');
   if(line.variant_id!==undefined&&!validOption(store,line.variant_id,sku))fail('INVALID_ORDER_LINES');
-  requested.set(identity,{url,sku,quantity:line.quantity,variant_id:line.variant_id});
+  const fresh=store==='ozon_fresh';
+  if(fresh&&!freshSchema(line.delivery_schema))fail('INVALID_ORDER_LINES');
+  requested.set(identity,{url,sku,quantity:line.quantity,variant_id:line.variant_id,
+   ...(fresh?{delivery_schema:line.delivery_schema}:{})});
  }
  return requested;
 }
@@ -127,7 +138,7 @@ function readSnapshot(result,store,cartRead){
    !Number.isSafeInteger(line.quantity)||line.quantity<1||!amount(line.unit_minor)||!amount(line.line_minor)||
    lavka&&(cartRead?Object.hasOwn(line,'amount')&&!packageText(line.amount):!text(line.amount,160))||
    (market||cartRead)&&(!positive(line.unit_minor)||line.line_minor!==line.quantity*line.unit_minor)||
-   market&&!variantText(line.variant))fail('ORDER_PAGE_UNAVAILABLE');
+   market&&!variantText(line.variant)||store==='ozon_fresh'&&!freshSchema(line.variant))fail('ORDER_PAGE_UNAVAILABLE');
   seen.add(line.sku);total+=line.quantity;
   const item={sku:line.sku,title:line.title,quantity:line.quantity,unit_minor:line.unit_minor,line_minor:line.line_minor};
   if(lavka&&line.amount!==undefined)item.amount=line.amount;
@@ -146,7 +157,9 @@ function readSnapshot(result,store,cartRead){
     if(!amount(q.delivery_minor)||!amount(q.total_minor+q.delivery_minor))fail('ORDER_QUOTE_UNAVAILABLE');
     quote.delivery_minor=q.delivery_minor;
    }
-  }
+   }
+  if(store==='ozon_fresh'&&(result.empty?q!==null:quote?.total_minor!==subtotal||quote.products_minor!==subtotal))
+   fail('ORDER_QUOTE_UNAVAILABLE');
  }else if(cartRead){
   if(!result.empty&&plain(q)&&amount(q.total_minor)&&amount(q.delivery_minor)&&
    (lavka?amount(q.products_minor):!Object.hasOwn(q,'packaging_minor')||amount(q.packaging_minor))){
@@ -241,11 +254,25 @@ export class OrderService{
    if(consent===undefined)return {...guard,limit_minor:0,account:null};
    if(plain(consent)&&consent.store===this.#store&&amount(consent.limit_minor)&&consent.limit_minor>0&&
     consent.limit_minor<=CAP&&hex(consent.account)&&
-    (consent.baseline===undefined||this.#settings.product&&hex(consent.baseline))){
+    (consent.baseline===undefined||this.#allowsExisting()&&hex(consent.baseline))){
     return {...guard,limit_minor:consent.limit_minor,account:consent.account,baseline:consent.baseline};
    }
   }catch{}
   fail('ORDER_STORAGE_FAILED');
+ }
+
+ #allowsExisting(){return !!this.#settings.product&&this.#store!=='ozon_fresh';}
+
+ async #checkOzonPeer(){
+  if(!ozonBasket(this.#store))return;
+  const peer=this.#store==='ozon'?'ozon_fresh':'ozon', key=stores[peer].guard;
+  let saved;
+  try{saved=await this.#local.get(key);}catch{fail('ORDER_STORAGE_FAILED');}
+  if(!plain(saved))fail('ORDER_STORAGE_FAILED');
+  if(!Object.hasOwn(saved,key))return;
+  const guard=saved[key];
+  if(!guardShape(guard,peer))fail('ORDER_STORAGE_FAILED');
+  if(guard.pending)fail(['preparing','submitting','unknown'].includes(guard.pending.phase)?'ORDER_OUTCOME_UNKNOWN':'ORDER_PENDING');
  }
 
  async #save(guard){
@@ -321,12 +348,14 @@ export class OrderService{
  async #exclusive(work,{revocation=false,cartRead=false}={}){
   const {operations,revocations}=this.#settings;
   if(!this.#local||!this.#session)fail('ORDER_STORAGE_FAILED');
-  if(operations.has(this.#local)||!revocation&&revocations.has(this.#local))fail('ORDER_BUSY');
+  const shared=ozonBasket(this.#store)&&!revocation;
+  if(operations.has(this.#local)||!revocation&&revocations.has(this.#local)||shared&&ozonBasketOperations.has(this.#local))fail('ORDER_BUSY');
+  if(shared)ozonBasketOperations.add(this.#local);
   const active={phase:null,limit_minor:0,revoked:false,cartRead,done:null};
   operations.set(this.#local,active);
   active.done=Promise.resolve().then(()=>work(active));
   try{return await active.done;}catch(e){fail(localErrors.has(e?.message)?e.message:'ORDER_PAGE_UNAVAILABLE');}
-  finally{operations.delete(this.#local);}
+  finally{operations.delete(this.#local);if(shared)ozonBasketOperations.delete(this.#local);}
  }
 
  #check(ctx){
@@ -355,7 +384,7 @@ export class OrderService{
  }
 
  #samePage(actual,expected){
-  return actual===expected||this.#store==='ozon'&&expected===this.#settings.cart&&actual==='https://www.ozon.ru/cart';
+  return actual===expected||ozonBasket(this.#store)&&expected===this.#settings.cart&&actual==='https://www.ozon.ru/cart';
  }
 
  async #ready(ctx,id,url,{wait=true,redirect=false}={}){
@@ -425,6 +454,7 @@ export class OrderService{
    const target=doc?{tabId:id,documentIds:[doc]}:{tabId:id,frameIds:[0]};
    const {documentId,value}=await this.#script(ctx,target,{op:'inspect'});
    if(!value.error)return {documentId,snapshot:readSnapshot(value,this.#store,cartRead)};
+   if(this.#store==='ozon_fresh'&&value.error==='ORDER_ACCOUNT_CHANGED')fail('ORDER_ACCOUNT_CHANGED');
    if(value.error!=='ORDER_PAGE_UNAVAILABLE')fail('ORDER_PAGE_UNAVAILABLE');
    await this.#wait(ctx);
   }
@@ -486,23 +516,60 @@ export class OrderService{
   }
  }
 
- async #click(ctx,id,url,doc,command,claim,onDispatch){
+ async #click(ctx,id,url,doc,command,claim,onDispatch,freshCart){
+  if(this.#store==='ozon_fresh'&&command.op==='add'&&!freshCart)fail('ORDER_CART_CHANGED');
   const stage=this.#stage(ctx,CLICK_MS);
   await this.#permitted(stage);
   await this.#ready(stage,id,url);
   await claim(stage.deadline);
   await this.#ready(stage,id,url);
+  if(freshCart){
+   const {cartOwner:owner,prior}=freshCart,cartStage={...stage,owner};
+   // A separate tab keeps the PDP ready while a new cart document proves
+   // exact rows, offers and prices after navigation, just before dispatch.
+   await this.#inspect(cartStage,owner.id,prior.documentId);
+   await this.#reloadCart(cartStage,owner.id);
+   for(;;){
+    const current=await this.#inspect(cartStage,owner.id);
+    if(current.snapshot.account!==prior.snapshot.account)fail('ORDER_ACCOUNT_CHANGED');
+    if(canonical(current.snapshot)!==canonical(prior.snapshot))fail('ORDER_CART_CHANGED');
+    if(current.documentId!==prior.documentId)break;
+    await this.#wait(cartStage);
+   }
+   this.#check(cartStage);
+  }
   const target=doc?{tabId:id,documentIds:[doc]}:{tabId:id,frameIds:[0]};
   const ack=await this.#script(stage,target,{...command,notAfter:stage.deadline},onDispatch);
   if(ack.value.clicked===false){
    onDispatch(false);
    if(this.#settings.product&&ack.value.error==='ORDER_LIMIT_EXCEEDED')fail('ORDER_LIMIT_EXCEEDED');
+   if(this.#store==='ozon_fresh'&&ack.value.error==='ORDER_ACCOUNT_CHANGED')fail('ORDER_ACCOUNT_CHANGED');
   }
   if(ack.value.error||ack.value.clicked!==true)fail('ORDER_PAGE_UNAVAILABLE');
   return ack.value;
  }
 
+ async #freshAdd(ctx,cartOwner,url,command,prior,claim,dispatch){
+  const owner={},pdp={...ctx,owner};
+  let possible=false;
+  const track=(value=true)=>{possible=value;dispatch(value);};
+  try{
+   const stage=this.#stage(pdp,PAGE_MS);
+   await this.#newTab(stage,owner,url);
+   const tab=await this.#ready(stage,owner.id,url,{redirect:true});
+   owner.url=tab.url;
+   const proof=await this.#click(pdp,owner.id,tab.url,null,{...command,url:tab.url,account:prior.snapshot.account},
+    claim,track,{cartOwner,prior});
+   possible=false;
+   return proof;
+  }finally{
+   owner.finished=true;
+   try{if(!possible)await this.#close(owner);}finally{owner.detach?.();}
+  }
+ }
+
  async variants(url,{signal,variant_id}={}){
+  if(this.#store==='ozon_fresh')fail('ORDER_INVALID_ACTION');
   const sku=productId(this.#settings.product,url);
   if(!sku||variant_id!==undefined&&!validOption(this.#store,variant_id,sku))fail('INVALID_ORDER_LINES');
   const target=optionURL(this.#store,url,variant_id);
@@ -602,6 +669,7 @@ export class OrderService{
  }
 
  async readCart({signal,max_total_minor}={}){
+  if(this.#store==='ozon_fresh')fail('ORDER_INVALID_ACTION');
   return this.#exclusive(async active=>{
    if(active.revoked)fail('STOPPED');
    const share=this.#sharing();
@@ -618,12 +686,13 @@ export class OrderService{
 
  async prepare(lines,{signal}={}){
   this.#revokeShare();
-  const {cart,product}=this.#settings,market=!!product,lavka=this.#store==='lavka';
+  const {cart,product}=this.#settings,market=!!product,lavka=this.#store==='lavka',fresh=this.#store==='ozon_fresh';
   const requested=requestedLines(lines,this.#store);
   return this.#exclusive(async active=>{
    let guard=await this.#stored();
    if(guard.pending)fail(['preparing','submitting','unknown'].includes(guard.pending.phase)?'ORDER_OUTCOME_UNKNOWN':'ORDER_PENDING');
    if(!guard.limit_minor)fail('ORDER_DISABLED');
+   await this.#checkOzonPeer();
    for(const {url,variant_id} of requested.values())this.#checkOption(url,variant_id);
    const owner={},ctx={active,signal,owner,deadline:this.#clock()+PREPARE_MS};
    let guarded=false,dirty=false,unconfirmed=false;
@@ -653,7 +722,7 @@ export class OrderService{
     await this.#saveSession({id,nonce,review:null});
     guard={...guard,pending:{id,phase:'preparing',review:null,notAfter:0}};
     await this.#save(guard);guarded=true;
-    for(const {url,sku:slug,quantity,variant_id} of requested.values()){
+    for(const {url,sku:slug,quantity,variant_id,delivery_schema} of requested.values()){
      let sku=slug;
      if(counts.has(lavka?sku.toLowerCase():sku))fail('ORDER_CART_CHANGED');
      for(let n=0;n<quantity;n++){
@@ -661,26 +730,36 @@ export class OrderService{
       let proof,budget;
       if(market){
        // Recheck the budget and all existing offers in the same cart document before each write.
-       const {snapshot}=await this.#inspect(this.#stage(ctx,PAGE_MS),owner.id,prior.documentId);
-       if(snapshot.account!==account)fail('ORDER_ACCOUNT_CHANGED');
-       if(canonical(snapshot)!==canonical(prior.snapshot))fail('ORDER_CART_CHANGED');
+       if(!fresh||n>0){
+        const {snapshot}=await this.#inspect(this.#stage(ctx,PAGE_MS),owner.id,prior.documentId);
+        if(snapshot.account!==account)fail('ORDER_ACCOUNT_CHANGED');
+        if(canonical(snapshot)!==canonical(prior.snapshot))fail('ORDER_CART_CHANGED');
+       }
        if(!prior.snapshot.empty&&!prior.snapshot.quote)fail('ORDER_QUOTE_UNAVAILABLE');
        const remaining_minor=guard.limit_minor-(prior.snapshot.quote?.total_minor??0);
        if(remaining_minor<=0||n>0&&prior.snapshot.lines.find(line=>line.sku===sku).unit_minor>remaining_minor)fail('ORDER_LIMIT_EXCEEDED');
        budget={remaining_minor};
       }
       if(n===0){
-       const settled=await this.#navigate(ctx,owner,optionURL(this.#store,url,variant_id));
-       this.#checkOption(url,variant_id);
-       proof=await this.#click(ctx,owner.id,settled,null,{op:'add',account,sku,quantity:1,...(variant_id?{variant_id}:{}),
-        url:this.#store==='ozon'?settled.split('?')[0]:url,previousQuantity,...(market?{previousLines:prior.snapshot.lines.length}:{}),...budget,...externalFields(prior.snapshot)},claim,dispatch);
+       if(fresh){
+        proof=await this.#freshAdd(ctx,owner,url,{op:'add',sku,quantity:1,previousQuantity,
+         delivery_schema,requestedQuantity:quantity,...budget},prior,claim,dispatch);
+       }else{
+        const settled=await this.#navigate(ctx,owner,optionURL(this.#store,url,variant_id));
+        this.#checkOption(url,variant_id);
+        proof=await this.#click(ctx,owner.id,settled,null,{op:'add',account,sku,quantity:1,...(variant_id?{variant_id}:{}),
+         url:this.#store==='ozon'?settled.split('?')[0]:url,previousQuantity,
+         ...(market?{previousLines:prior.snapshot.lines.length}:{}),...budget,...externalFields(prior.snapshot)},claim,dispatch);
+       }
        if(lavka&&(!text(proof.title,400)||!amount(proof.unit_minor)||!text(proof.amount,160))||
         market&&(!text(proof.title,400)||!positive(proof.unit_minor)||!variantText(proof.variant)))fail('ORDER_PAGE_UNAVAILABLE');
-       if(variant_id&&proof.variant!==variant_id)fail('ORDER_CART_CHANGED');
-       if(market&&proof.unit_minor>budget.remaining_minor)fail('ORDER_LIMIT_EXCEEDED');
-       await this.#navigate(ctx,owner,cart);
+       if(variant_id&&proof.variant!==variant_id||fresh&&proof.variant!==delivery_schema)fail('ORDER_CART_CHANGED');
+       if(market&&proof.unit_minor*(fresh?quantity:1)>budget.remaining_minor)fail('ORDER_LIMIT_EXCEEDED');
+       if(fresh)await this.#reloadCart(this.#stage(ctx,PAGE_MS),owner.id);
+       else await this.#navigate(ctx,owner,cart);
       }else{
-       await this.#click(ctx,owner.id,cart,prior.documentId,{op:'increment',account,sku,fingerprint:prior.snapshot.fingerprint,...budget},claim,dispatch);
+       await this.#click(ctx,owner.id,cart,prior.documentId,{op:'increment',account,
+        sku,fingerprint:prior.snapshot.fingerprint,...(fresh?{delivery_schema}:{}),...budget},claim,dispatch);
       }
       if(lavka||market){
        observed=await this.#offerAfter(ctx,owner.id,prior,{sku,proof,market});
@@ -734,7 +813,7 @@ export class OrderService{
  // Only the local settings page sees the cart and nonce. An MCP proposal
  // may stage a review, but never reaches a mutation in the store.
  async proposeEdit(sku,quantity,{signal}={}){
-  if(!this.#settings.product)fail('INVALID_ORDER_LINES');
+  if(!this.#allowsExisting())fail('INVALID_ORDER_LINES');
   this.#revokeShare();
   if(!marketSku(sku)||!amount(quantity)||quantity>MAX_QUANTITY)fail('INVALID_ORDER_LINES');
   return this.#exclusive(async active=>{
@@ -787,6 +866,7 @@ export class OrderService{
  }
 
  async #applyEdit(active,guard,review){
+  await this.#checkOzonPeer();
   const {sku,quantity}=review.edit;
   const owner={id:review.tabId,url:this.#settings.cart};
   const ctx={active,owner,deadline:Math.min(review.expires,this.#clock()+PREPARE_MS)};
@@ -832,6 +912,7 @@ export class OrderService{
   try{
    await this.#permitted(ctx);await this.#newTab(ctx,owner);
    const {snapshot}=await this.#inspect(ctx,owner.id);
+   if(this.#store==='ozon_fresh'&&!snapshot.empty)fail('ORDER_CART_NOT_EMPTY');
    const account=await accountKey(this.#store,snapshot.account);
    let baseline;
    if(allowExisting){
@@ -939,11 +1020,11 @@ export class OrderService{
 
  async control(action,data={}){
   const storeAction=this.#store==='vkusvill'?'order-submit':'order-handoff';
-  const cartAction=['cart-preview','cart-share','cart-discard'].includes(action);
-  if(data.store!==undefined&&data.store!==this.#store||
-   Object.hasOwn(data,'allow_existing')&&(action!=='order-limit'||!this.#settings.product||typeof data.allow_existing!=='boolean')||
+  const cartAction=['cart-preview','cart-share','cart-discard'].includes(action),existing=this.#allowsExisting();
+  if(data.store!==undefined&&data.store!==this.#store||cartAction&&this.#store==='ozon_fresh'||
+   Object.hasOwn(data,'allow_existing')&&(action!=='order-limit'||!existing||typeof data.allow_existing!=='boolean')||
    !(action===storeAction||cartAction||['order-view','order-limit','order-cancel','order-resolve'].includes(action)||
-     this.#settings.product&&['order-cart','order-check','order-plan','order-apply'].includes(action)))fail('ORDER_INVALID_ACTION');
+     existing&&['order-cart','order-check','order-plan','order-apply'].includes(action)))fail('ORDER_INVALID_ACTION');
   if(action===storeAction||['order-check','order-plan','order-apply'].includes(action))this.#revokeShare();
   if(action==='order-limit'){
    if(!amount(data.limit_minor)||data.limit_minor>CAP)fail('INVALID_ORDER_LIMIT');

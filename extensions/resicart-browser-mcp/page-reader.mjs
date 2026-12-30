@@ -1,5 +1,5 @@
 /** Chrome isolated world. No fetch/cookies/storage. Text is untrusted. */
-export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuery,requestedFormat,diagnostics=false,revealReviews=false,revealDetails=false,searchCollection=false,reviewCollection=false,advanceReviews=false,expectedReviewTail,publicProductOnly=false,settleFreshSearch=false}){
+export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuery,requestedFormat,diagnostics=false,revealReviews=false,revealDetails=false,searchCollection=false,reviewCollection=false,advanceReviews=false,expectedReviewTail,publicProductOnly=false,settleFreshSearch=false,groceryDetails=false,freshFragment=false}){
  const fresh=store==='ozon_fresh';if(fresh)store='ozon';
  const clean=(v,n=300)=>typeof v==='string'?v.toWellFormed().replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').trim().slice(0,n):'';
  const bounded=(v,n)=>{const value=clean(v,n+1);return value&&value.length<=n?value:null;};
@@ -84,6 +84,11 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   const singleQuery=checkQuery&&current.searchParams.getAll('text').length===1;
   if(checkQuery&&expectedQuery!==undefined&&(!singleQuery||pageQuery!==expectedQuery))return {error:'SEARCH_QUERY_UNVERIFIED'};
   const canSettle=settleFreshSearch&&kind==='catalog'&&expectedQuery!==undefined&&document.readyState==='complete';
+  // A native continuation can contain just a tile grid. Only the adapter
+  // following the verified parent document's exact nextPage may request it.
+  const fragment=freshFragment&&kind==='catalog'&&expectedQuery!==undefined&&singleQuery&&
+   current.searchParams.get('page')==='2'&&current.searchParams.has('paginator_token')&&
+   document.querySelectorAll('[data-widget="tileGridDesktop"]').length===1;
   let barMissing=false,stateBytes=0;
   const offerError=()=>({error:barMissing?'FRESH_CHANNEL_UNVERIFIED':'FRESH_OFFER_UNVERIFIED'});
   const states=(prefix,max)=>{
@@ -107,7 +112,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    const bars=states('searchBarDesktop',2),bar=bars[0];
    barMissing=!bars.length;
    if(barMissing&&awaitingWidgets)return {error:'CATALOG_NOT_READY'};
-   if(barMissing?!canSettle:bars.length!==1||bar.context?.contextTitle?.toLowerCase()!=='ozon fresh'||
+   if(barMissing?!canSettle&&!fragment:bars.length!==1||bar.context?.contextTitle?.toLowerCase()!=='ozon fresh'||
     bar.context.link!=='/category/supermarket-25000/?miniapp=supermarket&text={value}')return {error:'FRESH_CHANNEL_UNVERIFIED'};
    if(bar&&checkQuery&&(!singleQuery||bar.text!==pageQuery))return {error:'SEARCH_QUERY_UNVERIFIED'};
    if(['product','reviews'].includes(kind)){
@@ -147,7 +152,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
     freshSource='native_catalog_offer';
    }
   }catch{return offerError();}
-  if(barMissing){
+  if(barMissing&&!fragment){
    // A missing bar is transient only if the present tile states are valid.
    return {error:'FRESH_CHANNEL_UNVERIFIED',...(freshOffers.size?{fresh_widgets_pending:true}:{})};
   }
@@ -386,16 +391,46 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   const nativeCard=node=>store==='ozon'&&node.getAttribute('data-review-uuid')&&visible(node.closest('[data-widget="webListReviews"]'));
   const nativeNodes=nodes.filter(node=>visible(node)&&!node.parentElement?.closest(selector)&&nativeCard(node));
   const reviewText=node=>visible(node)?clean(node.innerText,2000):'';
-  const genericReviewText=node=>reviewText(node.querySelector('[itemprop="reviewBody"],[data-review-text],[data-testid="review-text"],.feedback__text'));
-  const nativeReviewText=node=>{
-   if(!nativeCard(node))return '';
+  const own=(node,slot)=>[...node.querySelectorAll(slot)].filter(el=>visible(el)&&el.closest(selector)===node);
+  const single=nodes=>nodes.length===1?nodes[0]:null;
+  const latestContent=':scope > div.rpProduct_ae1';
+  const latestComment=latestContent+' > div.rpProduct_da3 > div.rpProduct_da4';
+  const latestHeader=':scope > div.rpProduct_ea0 > div.rpProduct_da1';
+  const latestLayout=node=>node.querySelector(latestComment)||node.querySelector(latestHeader);
+  const genericSlot=(node,slot)=>{
+   const el=node.querySelector(slot);
+   const owner=el?.closest?.(selector);
+   return owner&&owner!==node?null:el;
+  };
+  const genericReviewText=node=>reviewText(genericSlot(node,'[itemprop="reviewBody"],[data-review-text],[data-testid="review-text"],.feedback__text'));
+  const nativeReviewText=(node,latest)=>{
+   if(latest){
+    const body=single(own(node,latestComment+' > div > span.rpProduct_d3a'));
+    // The observed text slot is a leaf, not the reviewer header or a text-bearing wrapper.
+    return body&&!body.childElementCount?reviewText(body):'';
+   }
    const older=node.querySelectorAll('span.rpProduct_d2a');
-   // A second native card layout nests the public text separately from author and votes.
    const nested=node.querySelectorAll('div.rpProduct_d3a > div > span.rpProduct_a3d');
    if(older.length+nested.length>150)return '';
-   const ownedNested=[...nested].filter(body=>body.closest('[data-review-uuid]')===node);
-   const bodies=[...new Set([...older,...ownedNested])].filter(visible);
-   return bodies.length===1?reviewText(bodies[0]):'';
+   const bodies=[...new Set([...older,...nested])].filter(body=>visible(body)&&(!body.closest||body.closest(selector)===node));
+   return reviewText(single(bodies));
+  };
+  const nativeReviewRating=(node,latest)=>{
+   const prefix=latest?'a5d6_0_2':'a5d5_5_8';
+   const group=single(own(node,latest?latestHeader+' > div.rpProduct_da2 > div.a5d6_0_2-a':
+    ':scope .rpProduct_d0a > .rpProduct_d1a > .a5d5_5_8-a'));
+   if(!group)return null;
+   const stars=[...group.children];
+   return stars.length===5&&stars.every(el=>el.matches(`svg.${prefix}-a8`)&&visible(el))?
+    stars.filter(el=>el.classList.contains(`${prefix}-a9`)).length||null:null;
+  };
+  const nativeReviewPhotos=node=>{
+   const gallery=single(own(node,latestContent+' > div.rpProduct_ba6 > div.rpProduct_ab7'));
+   if(!gallery)return [];
+   const images=gallery.querySelectorAll(':scope > button.rpProduct_a7b > div.rpProduct_ab8 > img.rpProduct_ba7');
+   if(images.length>30)return [];
+   // Only unadorned image thumbnails, not avatars or media with an overlay.
+   return [...images].filter(img=>visible(img)&&img.closest(selector)===node&&img.parentElement.childElementCount===1);
   };
   const paginators=new Set(nativeNodes.map(node=>node.closest('[data-widget="paginator"]')).filter(Boolean));
   const nativeTail=nativeNodes.at(-1),tailID=clean(nativeTail?.getAttribute('data-review-uuid'),128)||null;
@@ -414,7 +449,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    const count=values=>Math.min(100,values.length),anchors=[...document.querySelectorAll('[data-widget="webSingleProductScore"] a[href]')].slice(0,30);
    const sku=identity(product),label=a=>typeof a.innerText==='string'?a.innerText.slice(0,200):'';
    const basename=current.pathname.split('/').filter(Boolean).at(-1);
-   const expectedHrefs=['product/'+sku+'/reviews','product/'+basename+'/reviews'];
+   const expectedHrefs=['product/'+sku+'/reviews','product/'+basename+'/reviews',current.origin+'/product/'+basename+'/reviews'];
    const exactHref=a=>expectedHrefs.includes(a.getAttribute('href'));
    const labelPattern=a=>/^[0-5](?:[.,][0-9])?\s*[•·]\s*[0-9\s\u2009\u202f]+\s+отзыв(?:а|ов)?$/i.test(label(a).trim());
    const sameSKU=exactHref;
@@ -430,8 +465,9 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    let generic=0,fallback=0,nonempty=0;
    for(const node of nodes){
     if(!visible(node)||node.parentElement?.closest(selector))continue;
-    const hasGeneric=!!genericReviewText(node);if(hasGeneric)generic++;
-    const hasFallback=!!nativeReviewText(node);if(hasFallback)fallback++;
+    const native=!!nativeCard(node),latest=native&&latestLayout(node);
+    const hasGeneric=!latest&&!!genericReviewText(node);if(hasGeneric)generic++;
+    const hasFallback=native&&!!nativeReviewText(node,latest);if(hasFallback)fallback++;
     if(hasGeneric||hasFallback)nonempty++;
    }
    review_ui={document_ready:['loading','interactive','complete'].includes(document.readyState)?document.readyState:'unknown',
@@ -448,36 +484,29 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   }
   for(const node of nodes){
    if(!visible(node)||node.parentElement?.closest(selector))continue;
-   const bodyText=genericReviewText(node)||nativeReviewText(node);
+   const native=!!nativeCard(node),latest=native&&latestLayout(node);
+   const bodyText=(!latest&&genericReviewText(node))||(native&&nativeReviewText(node,latest));
    const id=clean(node.getAttribute('data-review-id')||node.getAttribute('data-review-uuid')||node.getAttribute('data-feedback-id'),128)||null;
    if(id&&ids.has(id))continue;
-   const ratingNode=node.querySelector('[itemprop="ratingValue"],.feedback__rating,[data-testid="review-rating"]');
+   const ratingNode=latest?null:genericSlot(node,'[itemprop="ratingValue"],.feedback__rating,[data-testid="review-rating"]');
    const ratingText=clean(ratingNode?.getAttribute('content')||ratingNode?.getAttribute('aria-label')||ratingNode?.innerText,80);
    const match=ratingText.match(/^([0-5](?:[.,]\d)?)\s*(?:из\s*5|\/\s*5|зв[её]зд[аы]?)?$/i);
-   const time=node.querySelector('time');
+   const time=latest?null:genericSlot(node,'time');
    let rating=match?Number(match[1].replace(',','.')):null,date=clean(time?.getAttribute('datetime')||time?.innerText,100)||null;
-   const native=!!nativeCard(node);
    if(native){
-    const own=selector=>[...node.querySelectorAll(selector)].filter(el=>visible(el)&&el.closest('[data-review-uuid]')===node);
     if(!date){
-     const dates=own(':scope .rpProduct_d0a > .rpProduct_a1d');
-     if(dates.length===1)date=reviewText(dates[0]).slice(0,100)||null;
+     const day=single(own(node,latest?latestHeader+' > div.rpProduct_d1a':':scope .rpProduct_d0a > .rpProduct_a1d'));
+     if(day&&(!latest||!day.childElementCount))date=reviewText(day).slice(0,100)||null;
     }
-    if(rating===null){
-     const groups=own(':scope .rpProduct_d0a > .rpProduct_d1a > .a5d5_5_8-a');
-     if(groups.length===1){
-      const stars=[...groups[0].children];
-      if(stars.length===5&&stars.every(el=>el.matches('svg.a5d5_5_8-a8')&&visible(el)))
-       rating=stars.filter(el=>el.classList.contains('a5d5_5_8-a9')).length||null;
-     }
-    }
+    if(rating===null)rating=nativeReviewRating(node,latest);
    }
    if(!bodyText&&!(native&&id&&rating!==null))continue;
    if(id)ids.add(id);
+   const images=native?nativeReviewPhotos(node):own(node,'img');
    reviews.push({review_id:id,text:bodyText||null,rating,date_text:date,
-    variant_text:clean(node.querySelector('[data-testid="review-variant"],.feedback__params')?.innerText,200)||null,
+    variant_text:latest?null:clean(genericSlot(node,'[data-testid="review-variant"],.feedback__params')?.innerText,200)||null,
     scope:'unknown',purchase_verified:false,
-    image_urls:[...new Set([...node.querySelectorAll('img')].filter(visible).map(x=>photo(x.currentSrc||x.src)).filter(Boolean))].slice(0,4)});
+    image_urls:[...new Set(images.map(x=>photo(x.currentSrc||x.src)).filter(Boolean))].slice(0,4)});
    if(reviews.length>=limit)break;
   }
   if(!reviews.length&&revealReviews===true&&store==='ozon'){
@@ -498,7 +527,14 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    ...(store==='ozon'&&!fresh&&!standalone&&reviewCandidates.length===1?{native_review_route_observed:true}:{}),
    ...(review_ui?{review_ui}:{})};
  }
- if(expectedQuery!==undefined&&!fresh){
+ if(store==='samokat'&&kind==='catalog'&&(expectedQuery!==undefined||current.pathname==='/search')){
+  const query=current.searchParams.get('value');
+  if(current.pathname!=='/search'||current.hash||current.searchParams.size!==1||!query?.trim()||
+    expectedQuery!==undefined&&query!==expectedQuery)return {error:'SEARCH_QUERY_UNVERIFIED'};
+  const input=uniqueVisible('header input[placeholder="Искать в Самокате"]');
+  if(!input)return {error:'CATALOG_NOT_READY'};
+  if(input.value!==query)return {error:'SEARCH_QUERY_UNVERIFIED'};
+ }else if(expectedQuery!==undefined&&!fresh){
   if(store!=='lavka')return {error:'SEARCH_QUERY_UNVERIFIED'};
   const inputs=[...document.querySelectorAll('input[type="search"],input[role="searchbox"],input[placeholder*="Поиск"],input[placeholder*="Найти"]')].filter(visible);
   if(inputs.length!==1||inputs[0].value!==expectedQuery)return {error:'SEARCH_QUERY_UNVERIFIED'};
@@ -671,15 +707,66 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   if(!raw||raw.length>max)return null;
   try{return JSON.parse(raw);}catch{return null;}
  };
+ const ozonWidgetState=(name,max)=>{
+  const nodes=document.querySelectorAll('[id^="state-'+name+'-"][data-state]');
+  if(nodes.length!==1||!outsideCommerce(nodes[0]))return null;
+  // The state registry may be detached from the visible widget. Each caller
+  // must corroborate the SKU and rendered content independently.
+  const host=nodes[0].closest?.('[data-widget]');
+  return host&&host.getAttribute('data-widget')!==name?null:publicState(nodes[0],max);
+ };
+ const ozonColorCaption=(widget,color)=>{
+  const captions=(widget.innerText??'').split('\n').filter(line=>/^Цвет(?:\s|:)/iu.test(line.trim()));
+  return captions.length===1&&bounded(captions[0],90)?.replace(/^Цвет\s*:?\s*/iu,'').toLowerCase()===color.toLowerCase();
+ };
+ const ozonApparelVariant=(widget,id)=>{
+  const items=ozonWidgetState('universalAspects')?.items;
+  if(!Array.isArray(items)||items.length>24)return null;
+  const active=type=>{
+   const rows=items.filter(item=>item?.type===type);
+   if(!rows.length)return [];
+   if(rows.length!==1)return null;
+   const variants=rows[0][type]?.variants;
+   return Array.isArray(variants)&&variants.length<=100?variants.filter(v=>v?.common?.isSelected===true):null;
+  };
+  const colors=active('imageAspect'),sizes=active('sizeAspect');
+  if(!colors||colors.length>1||!sizes||sizes.length>1)return null;
+  let size=null,color=null;
+  // The chosen size is a swatch, not one of the neighboring size links.
+  const renderedSizes=[...widget.querySelectorAll('.pdp_fa8 .tsCompactControl400Small')].filter(visible);
+  if(renderedSizes.length!==sizes.length)return null;
+  if(sizes.length){
+   const option=sizes[0],link=option.common.refreshDeeplink;
+   if(typeof link!=='string'||identity(link)!==id)return null;
+   size=bounded(option.text?.text,80);
+   if(!size||bounded(renderedSizes[0].innerText,80)!==size)return null;
+  }
+  if(colors.length){
+   const link=colors[0].common.refreshDeeplink;
+   if(typeof link!=='string')return null;
+   if(identity(link)!==id){
+    // When the selected color is collapsed into “all options”, the modal
+    // link identifies the current SKU instead of linking to the PDP.
+    let target;try{target=new URL(link,location.href);}catch{return null;}
+    if(target.origin!==current.origin||target.username||target.password||target.hash||target.pathname!=='/modal/apparel-aspects'||
+     !['aspect_start_sku','from_sku','product_id'].every(key=>{const values=target.searchParams.getAll(key);return values.length===1&&values[0]===id;}))return null;
+   }
+   const captions=items.map(item=>item?.type==='text'?item.text?.text?.tappableText?.text?.text:null)
+    .filter(text=>typeof text==='string').map(text=>/^<span style="color: var\(--textSecondary\);">Цвет<\/span>\s+([^<>]{1,80})$/u.exec(text)?.[1]).filter(Boolean);
+   if(captions.length!==1)return null;
+   color=bounded(captions[0],80);
+   if(!color||!ozonColorCaption(widget,color))return null;
+  }
+  return size||color?variantRecord(id,size,color,'ozon_web_aspects'):null;
+ };
  const ozonVariant=url=>{
-  const widget=uniqueVisible('[data-widget="webAspects"]');
-  if(!widget)return null;
-  const nodes=[...document.querySelectorAll('[id^="state-webAspects-"][data-state]')];
-  if(nodes.length!==1||!(nodes[0]===widget||nodes[0]===widget.parentElement||widget.contains(nodes[0])))return null;
-  const aspects=publicState(nodes[0])?.aspects;
+  const widget=uniqueVisible('[data-widget="webAspects"],[data-widget="universalAspects"]');
+  const id=variantID(identity(url));
+  if(!widget||!id||!outsideCommerce(widget))return null;
+  if(widget.getAttribute('data-widget')==='universalAspects')return ozonApparelVariant(widget,id);
+  const aspects=ozonWidgetState('webAspects')?.aspects;
   if(!Array.isArray(aspects)||aspects.length>24)return null;
-  const choices={size:null,color:null},id=variantID(identity(url));
-  if(!id)return null;
+  const choices={size:null,color:null};
   for(const aspect of aspects){
    const key=typeof aspect?.aspectKey==='string'?aspect.aspectKey.toLowerCase():'';
    if(key!=='size'&&key!=='color')continue;
@@ -690,6 +777,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    choices[key]=bounded(active[0].data?.searchableText,80);
    if(!choices[key])return null;
   }
+  if(choices.color&&!ozonColorCaption(widget,choices.color))return null;
   return choices.size||choices.color?variantRecord(id,choices.size,choices.color,'ozon_web_aspects'):null;
  };
  const selectedVariant=(url,wbRoot)=>{
@@ -738,8 +826,56 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
  const samokatMain=()=>uniqueVisible('main');
  const samokatCard=':is([data-testid="product-card"],article[itemtype="https://schema.org/Product"])';
  const samokatPrice='[data-testid="product-price"],[itemprop="price"]';
+ function samokatAmount(root){
+  const price=uniqueVisible('[class*="ProductCardActions_text__"]',root);
+  if(!price||price.children.length!==1)return '';
+  const amounts=price.firstElementChild.children;
+  if(amounts.length!==1&&!(amounts.length===2&&amounts[0].matches('[class*="ProductCardActions_oldPrice__"]')))return '';
+  const current=amounts[amounts.length-1];
+  if(!current.matches('span')||current.children.length||current.matches('[class*="ProductCardActions_oldPrice__"]'))return '';
+  const value=readPriceText(current,80,null,64);
+  return /^\d+(?: \d{3})*(?:[.,]\d{1,2})? ₽$/u.test(value)?value:'';
+ }
+ function samokatTitle(title,pack){
+  if(!title)return '';
+  const name=bounded(title.innerText,260),size=pack&&bounded(pack.innerText,35);
+  if(!name)return '';
+  return size&&/^\d+(?:[.,]\d+)? (?:мл|л|г|кг|шт\.?)$/iu.test(size)?`${name}, ${size}`:name;
+ }
+ function samokatFood(root){
+  const labels=[...root.querySelectorAll('[class*="ProductAttribute_title__"]')].filter(el=>visible(el)&&clean(el.innerText)==='Состав');
+  const body=labels.length===1?labels[0].nextElementSibling:null;
+  const ingredients=visible(body)&&body.matches('[class*="AnimatedDropdownText_content__"]')&&body.scrollHeight<=body.clientHeight+1?bounded(body.innerText,4000):null;
+  const panel=uniqueVisible(':scope > [class*="ProductNutritionsV2_root__"]',root);
+  const selected=panel&&uniqueVisible('[class*="ProductNutritionsV2_item_active__"]',panel);
+  const basis=selected&&bounded(selected.innerText,100);
+  if(!basis)return {ingredients};
+  const nutrition={basis},keys=new Map([['Ккал','energy_kcal'],['Белки','protein_g'],['Жиры','fat_g'],['Углеводы','carbs_g']]);
+  const rows=panel.querySelectorAll('[class*="ProductNutritionsV2_nutrition__"]');
+  if(rows.length>8)return {ingredients};
+  for(const row of rows){
+   if(!visible(row)||row.children.length!==2)continue;
+   const [amount,label]=row.children,key=keys.get(clean(label.innerText));
+   if(!key||!visible(label)||!visible(amount))continue;
+   if(key in nutrition)return {ingredients};
+   const value=clean(amount.innerText,30);
+   if(key==='energy_kcal'||value.endsWith(' г'))nutrition[key]=value.replace(/ г$/u,'');
+  }
+  return {ingredients,nutrition};
+ }
  const samokatProduct=()=>{
   const url=canonical(location.href);if(!url)return {error:'WRONG_PAGE'};
+  const drawers=document.querySelectorAll('[class*="ProductDetailsDrawer_content__"]');
+  if(drawers.length){
+   const content=drawers[0],links=document.querySelectorAll('link[rel="canonical"]');
+   if(drawers.length!==1||!visible(content)||links.length!==1||links[0].getAttribute('href')!==url)return {error:'CATALOG_NOT_READY'};
+   const title=uniqueVisible(':scope > [class*="ProductTitle_root__"]',content);
+   const name=title&&samokatTitle(uniqueVisible(':scope > h1',title),uniqueVisible(':scope > span',title));
+   if(!meaningful(name))return {error:'CATALOG_NOT_READY'};
+   const actions=uniqueVisible(':scope > [class*="ProductDetailsDrawer_priceButtonContainer__"]',content);
+   add(url,name,actions?samokatAmount(actions):'',null);
+   return finish({items:rows,...(groceryDetails?samokatFood(content):{})});
+  }
   const root=samokatMain(),heading=root&&uniqueVisible('h1',root);
   const name=heading&&outsideCommerce(heading)&&bounded(heading.innerText,300);
   if(!meaningful(name))return {error:'CATALOG_NOT_READY'};
@@ -750,6 +886,28 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    price_candidates:caption?[{text:caption,source:'visible_dom'}]:[],image_url:null,image_urls:[],available:null,price_verified:false}]});
  };
  const outsideCommerce=node=>!node.closest?.('aside,[role="dialog"],[data-testid="cart"],[data-testid="mini-cart"],[data-testid="checkout"],[data-testid="recommendations"]');
+ function ozonFood(){
+  const headings=[...document.querySelectorAll('[data-widget="webDescription"] h3')].filter(h=>visible(h)&&clean(h.innerText)==='Состав');
+  const body=headings.length===1?headings[0].nextElementSibling:null;
+  const ingredients=body?.tagName==='P'&&visible(body)&&body.nextElementSibling?.tagName!=='P'?clean(body.innerText,4001):null;
+  const panels=[...document.querySelectorAll('[data-widget="webNutritionInfo"]')].filter(visible);
+  if(panels.length!==1)return {ingredients};
+  const [title,values]=panels[0].children;
+  const basis=visible(title)&&clean(title.innerText).match(/^Пищевая ценность продукта (на 100 (?:г|мл)):?$/iu)?.[1];
+  if(!basis||!visible(values))return {ingredients};
+  const keys=new Map([['белки','protein_g'],['жиры','fat_g'],['углеводы','carbs_g'],['ккал','energy_kcal']]);
+  const nutrition={basis};
+  for(const row of values.children){
+   if(!visible(row)||row.children.length!==2)continue;
+   const [amount,label]=row.children;
+   if(!visible(amount)||!visible(label))continue;
+   const key=keys.get(clean(label.innerText).toLowerCase());
+   if(!key)continue;
+   if(key in nutrition)return {ingredients};
+   nutrition[key]=clean(amount.innerText,20);
+  }
+  return {ingredients,nutrition};
+ }
  const rows=[],seen=new Set();let search_navigation=null,price_ui=null,catalog_signature,catalogAnchors;
  const marketPriceBlock='[data-zone-name="price"]';
  const marketOfferPrice='[data-auto="product-page"] [data-auto="main"] [data-zone-name="productSnippet"] '+marketPriceBlock;
@@ -873,7 +1031,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   }
   for(const selector of priceSelectors){
    // In the native Ozon price widget this historical amount uses a drawn strike.
-   const excluded=store==='ozon'&&selector===priceSelectors[0]?'.pdp_j6b > span.pdp_jb4.pdp_b5j.pdp_j3b':null;
+   const excluded=store==='ozon'&&selector===priceSelectors[0]?'.pdp_j6b > span.pdp_jb4.pdp_b5j.pdp_j3b,.pdp_bi5 > span.pdp_i2b.pdp_ib3.pdp_bi2':null;
    const nodes=document.querySelectorAll(selector);
    if(nodes.length>64)break;
    const matches=[...nodes].filter(visible)
@@ -891,21 +1049,20 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   const priceIDs=[elementVariant(priceNode),elementVariant(nativeAliPrice)].filter(id=>id!==undefined);
   let price_variant_id=selectedID&&priceIDs.length&&priceIDs.every(id=>id===selectedID)?selectedID:null;
   if(selectedID&&priceIDs.length&&!price_variant_id)visiblePrice='';
-  if(!price_variant_id&&selected_variant?.source==='ozon_web_aspects'&&visiblePrice){
-   const widgets=document.querySelectorAll('[id^="state-webPrice-"][data-state]');
-   if(widgets.length===1&&(widgets[0]===priceNode||widgets[0]===priceNode.parentElement||priceNode.contains?.(widgets[0]))){
-    const state=publicState(widgets[0]),simple=value=>typeof value==='string'?value.replace(/\s/g,''):'';
-    const regular=simple(state?.price),card=simple(state?.cardPrice),rendered=simple(visiblePrice).toLowerCase();
-    let bound=false;
-    try{
-     const link=new URL(state?.link,location.href);
-     bound=link.origin===current.origin&&link.pathname==='/modal/pdpListOfBanks'&&link.searchParams.size===1&&link.searchParams.get('product_id')===selectedID;
-    }catch{}
-    if(bound&&(
-     regular&&(rendered===regular+'безкарты'||!card&&rendered===regular)||
-     card&&(rendered===card+'скартой'||regular&&(rendered===card+'скартой'+regular+'безкарты'||rendered===regular+'безкарты'+card+'скартой'))
-    ))price_variant_id=selectedID;
-   }
+  if(!price_variant_id&&selected_variant?.source==='ozon_web_aspects'&&visiblePrice&&
+   uniqueVisible('[data-widget="webPrice"]')===priceNode&&outsideCommerce(priceNode)){
+   const state=ozonWidgetState('webPrice'),simple=value=>typeof value==='string'?value.replace(/\s/g,''):'';
+   const amount=value=>{const text=simple(value);return /^\d+(?:[.,]\d{1,2})?₽$/.test(text)?text:'';};
+   const regular=amount(state?.price),card=amount(state?.cardPrice),rendered=simple(visiblePrice).toLowerCase();
+   let bound=false;
+   try{
+    const link=new URL(state?.link,location.href);
+    bound=link.origin===current.origin&&!link.username&&!link.password&&!link.hash&&link.pathname==='/modal/pdpListOfBanks'&&link.searchParams.size===1&&link.searchParams.get('product_id')===selectedID;
+   }catch{}
+   if(bound&&[['скартой','безкарты'],['сбанками','сдругимибанками']].some(([cardLabel,regularLabel])=>
+    regular&&(rendered===regular+regularLabel||!card&&rendered===regular)||
+    card&&(rendered===card+cardLabel||regular&&(rendered===card+cardLabel+regular+regularLabel||rendered===regular+regularLabel+card+cardLabel))
+   ))price_variant_id=selectedID;
   }
   const offered=Array.isArray(structured?.offers)?structured.offers.length===1?structured.offers[0]:null:structured?.offers;
   // A bound Product does not authorize a different SKU/variant in its Offer.
@@ -940,7 +1097,30 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
     if(matchingSKU(state?.sku)&&Array.isArray(state.images))for(const item of state.images.slice(0,maxPhotos)){
      const value=photo(item?.src);if(value&&/^https:\/\/ir(?:-\d+)?\.ozone\.ru\//.test(value))images.push(value);
     }
-    boundGallery=selected_variant?.source==='ozon_web_aspects'&&images.length>0;
+    if(selected_variant?.source==='ozon_web_aspects'&&images.length&&outsideCommerce(widgets[0])){
+     const root=uniqueVisible(gallery[0]),galleryID=elementVariant(root);
+     if(root&&outsideCommerce(root)&&(galleryID===undefined||galleryID===selectedID)){
+      // Match observed derivatives against the published originals without
+      // inventing URLs. Ignore video cover cards, which are not photos.
+      const asset=value=>{
+       const src=photo(value);
+       if(!src||!/^https:\/\/ir(?:-\d+)?\.ozone\.ru\//.test(src))return null;
+       return new URL(src).pathname.replace(/\/wc\d+\//,'/');
+      };
+      const originals=new Set(images.map(asset)),firstAsset=asset(images[0]);
+      const shots=root.querySelectorAll('img');
+      let hasFirst=false,consistent=shots.length<=64;
+      if(consistent)for(const img of shots){
+       if(!visible(img))continue;
+       const declared=asset(img.src),decoded=asset(img.currentSrc||img.src);
+       if(declared&&decoded&&/^\/s3\/video-\d+\//.test(declared)&&/^\/s3\/video-\d+\//.test(decoded))continue;
+       const imgID=elementVariant(img);
+       if(imgID!==undefined&&imgID!==selectedID||!originals.has(declared)||!originals.has(decoded)){consistent=false;break;}
+       if(declared===firstAsset&&decoded===firstAsset)hasFirst=true;
+      }
+      boundGallery=consistent&&hasFirst;
+     }
+    }
    }
   }
   const addStructuredImages=()=>{
@@ -1036,14 +1216,27 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    const searching=expectedQuery!==undefined||/^\/search\/?$/.test(current.pathname);
    const areas=[...document.querySelectorAll(searching?'main [data-testid="search-result"]':'main')].filter(visible);
    if(areas.length!==1)return {error:'CATALOG_NOT_READY'};
-   catalogAnchors=[...areas[0].querySelectorAll('[data-testid="product-card"] a[href]')].filter(visible);
+   const links=areas[0].querySelectorAll('[data-testid="product-card"] a[href]');
+   catalogAnchors=[...links].filter(a=>visible(a)&&outsideCommerce(a));
+   if(searchCollection&&expectedQuery!==undefined){
+    const route=current.pathname==='/'&&!current.search||/^\/search\/?$/.test(current.pathname)&&
+     current.searchParams.size===1&&current.searchParams.get('text')===expectedQuery;
+    const root_present=route&&!!switcher?.selected&&outsideCommerce(areas[0]);
+    const tail_sku=root_present&&links.length<=2500&&catalogAnchors.length?identity(catalogAnchors.at(-1).href):null;
+    search_navigation={root_present,tail_sku,scan_limited:links.length>2500,document_visibility:document.visibilityState};
+   }
   }else if(store==='yandex_market'){
    catalogAnchors=[...document.querySelectorAll('[data-auto="searchOrganic"] [data-zone-name="productSnippet"] a[data-auto="snippet-link"][href]')];
   }else if(store==='samokat'){
    const root=samokatMain();
-   catalogAnchors=root?[...root.querySelectorAll(samokatCard+' a[href],a'+samokatCard+'[href]')]:[];
+   if(current.pathname==='/search'){
+    const results=root&&uniqueVisible('[class*="InlineSearch_content__"]',root);
+    const grid=results&&uniqueVisible('[class*="responsiveLayout_responsiveGrid__"]',results);
+    if(!grid||!outsideCommerce(grid))return {error:'CATALOG_NOT_READY'};
+    catalogAnchors=[...grid.querySelectorAll(':scope > a[href]')];
+   }else catalogAnchors=root?[...root.querySelectorAll(samokatCard+' a[href],a'+samokatCard+'[href],a[href^="/product/"]:has(> [class*="ProductCard_root__"])')]:[];
   }else catalogAnchors=[...document.querySelectorAll('a[href]')];
-  if(expectedQuery!==undefined&&!fresh)catalog_signature=[...new Set(catalogAnchors.slice(0,2500).map(a=>canonical(a.href)).filter(Boolean))].sort().join('\n');
+  if(expectedQuery!==undefined&&store==='lavka')catalog_signature=[...new Set(catalogAnchors.slice(0,2500).map(a=>canonical(a.href)).filter(Boolean))].sort().join('\n');
   if(searchCollection===true&&store==='ozon'){
    const roots=[...document.querySelectorAll('#paginator[data-widget="infiniteVirtualPaginator"] #contentScrollPaginator')];
    search_navigation={root_present:roots.length===1,tail_sku:null,scan_limited:false,document_visibility:['visible','hidden'].includes(document.visibilityState)?document.visibilityState:'unknown'};
@@ -1056,6 +1249,14 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
     if(cards.length<=500&&visible(tail)&&links.length<=30&&ids.length&&ids.every(id=>id===ids[0]))search_navigation.tail_sku=ids[0];
    }
    search_navigation.scan_limited=search_navigation.scan_limited||catalogAnchors.length>2500;
+   if(fresh&&roots.length<=1&&!search_navigation.scan_limited){
+    const pages=document.querySelectorAll('[id^="state-infiniteVirtualPaginator-"][data-state]');
+    if(pages.length===1){
+     const raw=pages[0].getAttribute('data-state');
+     try{if(raw?.length<=16384&&typeof JSON.parse(raw)?.nextPage==='string')search_navigation.native_next=true;}
+     catch{/* Invalid optional pagination cannot authorize a transition. */}
+    }
+   }
   }
   // These readers must travel together: Chrome serializes readPage without module scope.
   function marketCard(a,url){
@@ -1068,6 +1269,15 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
     add(url,title.innerText,prices.length===1?marketPrice(prices[0]):'',visible(image)?productPhoto(image,url):null,cardFacts(card,url));
   }
   function samokatCatalogCard(a,url){
+    const native=uniqueVisible(':scope > [class*="ProductCard_root__"]',a);
+    if(native){
+     if(!outsideCommerce(a)||native.querySelector('a[href]'))return;
+     const title=uniqueVisible('[class*="ProductCard_name__"]',native);
+     const pack=uniqueVisible('[class*="ProductCard_specification__"] > span:first-child',native);
+     const name=samokatTitle(title,pack);
+     if(catalogName(name))add(url,name,samokatAmount(native),null);
+     return;
+    }
     const card=a.closest(samokatCard);
     if(!visible(card)||!outsideCommerce(a))return;
     const links=card.querySelectorAll('a[href]');
@@ -1132,10 +1342,11 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
  if(location.href!==expectedURL)return {error:'PAGE_CHANGED'};
  if(fresh)for(const row of rows){row.fresh_offer=freshOffers.get(identity(row.url));row.fresh_membership_source=freshSource;}
  if(!rows.length)return {error:'CATALOG_NOT_READY'};
+ if(store==='lavka'&&search_navigation&&rows.length>=500){search_navigation.scan_limited=true;search_navigation.tail_sku=null;}
  if(kind==='catalog'&&searchCollection===true&&['wildberries','yandex_market','lamoda','aliexpress'].includes(store))search_navigation={
   root_present:true,tail_sku:identity(rows.at(-1).url),scan_limited:rows.length>=500||catalogAnchors.length>2500,
   document_visibility:['visible','hidden'].includes(document.visibilityState)?document.visibilityState:'unknown'
  };
  if(search_navigation?.tail_sku&&!rows.some(row=>identity(row.url)===search_navigation.tail_sku))search_navigation.tail_sku=null;
- return finish({items:rows.slice(0,limit),...detailsState,...(price_ui?{price_ui}:{}),...(fresh?{fresh_membership_source:freshSource}:{}),...(search_navigation?{search_navigation}:{}),...(expectedQuery!==undefined?{search_query:expectedQuery,...(!fresh?{catalog_signature}:{})}:{})});
+ return finish({items:rows.slice(0,limit),...(groceryDetails&&kind==='product'&&store==='ozon'?ozonFood():{}),...detailsState,...(price_ui?{price_ui}:{}),...(fresh?{fresh_membership_source:freshSource}:{}),...(search_navigation?{search_navigation}:{}),...(expectedQuery!==undefined?{search_query:expectedQuery,...(!fresh?{catalog_signature}:{})}:{})});
 }

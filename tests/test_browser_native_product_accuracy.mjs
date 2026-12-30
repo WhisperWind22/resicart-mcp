@@ -82,7 +82,7 @@ test('PDP excludes old descendant prices without discarding current payment cond
  assert.equal(validated.items[0].stock_verified,false);assert.equal(validated.address_verified,false);
 });
 test('native Ozon PDP price excludes the drawn historical amount and keeps both bank conditions',()=>{
- const historical=Object.assign(element('5 000 ₽'),{matches:selector=>selector==='.pdp_j6b > span.pdp_jb4.pdp_b5j.pdp_j3b'});
+ const historical=Object.assign(element('5 000 ₽'),{matches:selector=>selector.split(',').includes('.pdp_j6b > span.pdp_jb4.pdp_b5j.pdp_j3b')});
  const price=element('',{children:[element('891 ₽ С банками'),element('',{children:[element('990 ₽'),historical]}),element('С другими банками')]});
  assert.equal(readProduct({prices:[price]}).items[0].price_text,'891 ₽ С банками 990 ₽ С другими банками');
 });

@@ -1,5 +1,5 @@
 /** Bounded, ephemeral references to reviews actually observed in one document. */
-import {text,store as knownStore,productURL as canonicalProduct,fail,guestGroceryStores} from './schema.mjs';
+import {text,store as knownStore,productURL as canonicalProduct,fail,groceryReaderStores} from './schema.mjs';
 import {normalizeReview} from './observations.mjs';
 const TTL=600000,MAX_PAGES=20,MAX_REFS=500,MAX_ROWS=500,MAX_CURSORS=500;
 const limits=new Set(['REVIEW_NO_NEW_ITEMS','REVIEW_BUFFER_LIMIT','REVIEW_LOAD_LIMIT','REVIEW_SCAN_LIMIT']);
@@ -59,7 +59,7 @@ export class ReviewState{
     state.seen.add(review_id);while(state.seen.size>MAX_REFS)state.seen.delete(state.seen.values().next().value);
    }
    // Guest rows without a merchant ID are bound to the entire revalidated DOM snapshot.
-   if(review_id||guestGroceryStores.includes(store)&&row.image_urls.length){
+   if(review_id||groceryReaderStores.includes(store)&&row.image_urls.length){
     row.review_ref=this.token('review_');
     this.refs.set(row.review_ref,{store,productURL:b.productURL,context,review_id,image_urls:row.image_urls,page:pageKey,until:state.until});
     while(this.refs.size>MAX_REFS)this.refs.delete(this.refs.keys().next().value);

@@ -20,7 +20,9 @@ RUNNER = ROOT / "scripts/check-browser.py"
 HARNESSES = [
     "check-browser-mcp-dom.py",
     "check-browser-mcp-ui.py",
+    "check-browser-restart.py",
     "check-ozon-order.py",
+    "check-ozon-fresh-cart.py",
     "check-aliexpress-order.py",
     "check-marketplace-edits.py",
     "check-browser-parity-dom.py",

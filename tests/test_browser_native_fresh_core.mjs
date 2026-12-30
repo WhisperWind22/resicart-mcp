@@ -18,13 +18,47 @@ function fixture(readResult=()=>null){
  },scripting:{executeScript:async o=>{scripts.push(o);const t=tabs.get(o.target.tabId),fresh=o.args[0].store==='ozon_fresh';
   let items=o.args[0].kind==='product'?[row(123)]:[row(123),row(124),row(125)];
   if(!fresh)items=items.map(r=>({...r,url:r.url.split('?')[0]}));
-  const r=readResult(o.args[0],scripts.length)??(fresh?page(t.url,items):{page_url:t.url,items});if(dropProof)delete r.fresh_channel_verified;
+  const r=readResult(o.args[0],scripts.length)??(fresh?{...page(t.url,items),search_query:o.args[0].expectedQuery}:{page_url:t.url,items});if(dropProof)delete r.fresh_channel_verified;
   return [{frameId:0,documentId:'doc-'+t.id,result:r}];
  }}};
  return {api,tabs,scripts,updates,waits,a:new BrowserAdapter(api,['ozon','ozon_fresh'],{
   clock:()=>now,sleep:async ms=>{waits.push(ms);now+=ms;}
  }),dropProof:()=>dropProof=true};
 }
+test('food details require current product references and native Fresh proof, without leaking the full PDP',async()=>{
+ for(const store of ['ozon','ozon_fresh']){
+  const url=store==='ozon'?product(123).split('?')[0]:product(123);
+  const f=fixture(args=>args.groceryDetails?{...page(url,[{...row(123),url,fresh_membership_source:'native_product_offer'}]),
+   ingredients:'Молоко',nutrition:{basis:'на 100 г',protein_g:'2.9',fat_g:'n/a'}}:null);
+  const m=new MCP(f.a),details=async()=> (await m.handle(rpc('get_grocery_details',{store,url}))).result.structuredContent;
+  assert.equal((await details()).error,'PRODUCT_REFERENCE_EXPIRED');
+  await f.a.execute('search_browser_products',{store,query:'milk'});
+  const result=await details();
+  assert.equal(result.ingredients,'Молоко');
+  assert.deepEqual(result.nutrition,{basis:'на 100 г',protein_g:'2.9'});
+  assert.equal(result.items,undefined);
+  if(store==='ozon_fresh'){
+   f.dropProof();assert.equal((await details()).error,'FRESH_CHANNEL_UNVERIFIED');
+  }
+ }
+});
+test('Fresh preparation binds the observed schema, rejects cross-channel and forged lines before writing',async()=>{
+ const f=fixture(),m=new MCP(f.a),calls=[];
+ f.a.orders=new Map([['ozon_fresh',{prepare:async lines=>{calls.push(lines);return {state:'review_required'};}}]]);
+ const url=product(123),line={url,quantity:2};
+ const prepare=extra=>m.handle(rpc('prepare_browser_order',{store:'ozon_fresh',items:[{...line,...extra}]}));
+ await f.a.execute('search_browser_products',{store:'ozon',query:'milk'});
+ assert.equal((await prepare()).result.structuredContent.error,'PRODUCT_REFERENCE_EXPIRED');
+ await f.a.execute('search_browser_products',{store:'ozon_fresh',query:'milk'});
+ assert.equal((await prepare({delivery_schema:'132'})).error.code,-32602);
+ assert.equal((await prepare({url:url.split('?')[0]})).result.isError,true);
+ assert.equal((await prepare({variant_id:'123'})).result.isError,true);
+ f.a.groceryOffers.get('ozon_fresh|'+url).purchase_capacity=1;
+ assert.equal((await prepare()).result.structuredContent.error,'FRESH_OFFER_UNVERIFIED');
+ assert.deepEqual(calls,[]);
+ assert.equal((await prepare({quantity:1})).result.structuredContent.state,'review_required');
+ assert.deepEqual(calls,[[{url,quantity:1,delivery_schema:'131'}]]);
+});
 test('Fresh is a separate opt-in store with existing Ozon/CDN permission scope',()=>{
  assert.equal(STORES.ozon_fresh.root,root);assert.deepEqual(permissions(['ozon_fresh']),permissions(['ozon']));
  assert.deepEqual(imagePermissions(['ozon_fresh']),imagePermissions(['ozon']));
@@ -44,6 +78,29 @@ test('Fresh searches allow only the observed query-preserving native supermarket
  for(const url of [b.replace('молоко','сыр'),b.replace('miniapp=supermarket&',''),b+'&miniapp=supermarket',b+'&sorting=price',b.replace('supermarket-molochnye-produkty-i-yaytsa','molochnye-produkty-i-yaytsa'),b.replace('deny_category_prediction=true','deny_category_prediction=false')])assert.equal(samePageURL('ozon_fresh',a,url),false,url);
  assert.equal(catalogURL('ozon_fresh','https://www.ozon.ru/?miniapp=supermarket'),false);
 });
+test('Fresh accepts one numeric attempt marker only on a verified predicted supermarket category',async()=>{
+ const store='ozon_fresh',query='молоко',target=searchURL(store,query);
+ const actual='https://www.ozon.ru/category/supermarket-molochnye-produkty-i-yaytsa-9276000/?abt_att=1&category_was_predicted=true&deny_category_prediction=true&miniapp=supermarket&text='+encodeURIComponent(query);
+ assert.ok(samePageURL(store,target,actual));
+ for(const bad of [target+'&abt_att=1',actual+'&abt_att=1',actual+'&sort=price',actual+'&text=milk',
+  actual.replace('abt_att=1','abt_att='),actual.replace('abt_att=1','abt_att=12'),actual.replace('abt_att=1','abt_att=x'),
+  actual.replace('category_was_predicted=true&',''),actual.replace('deny_category_prediction=true','deny_category_prediction=false'),
+  actual.replace('miniapp=supermarket&',''),actual.replace('supermarket-molochnye-produkty-i-yaytsa-9276000','hleb-94622000'),
+  actual.replace('supermarket-molochnye-produkty-i-yaytsa-9276000','supermarket-25000/protein-rex-145241765').replace('category_was_predicted','brand_was_predicted')]){
+  assert.equal(catalogURL(store,bad),false,bad);
+  assert.equal(samePageURL(store,target,bad),false,bad);
+ }
+ assert.equal(samePageURL(store,target,actual.replace(encodeURIComponent(query),'milk')),false);
+ const f=fixture(),create=f.api.tabs.create;
+ f.api.tabs.create=options=>create({...options,url:options.url===target?actual:options.url});
+ const first=await f.a.execute('search_browser_products',{store,query,limit:1});
+ assert.equal(f.scripts[0].args[0].expectedURL,actual);
+ assert.equal(first.items[0].fresh_offer.sku,'123');
+ const second=await f.a.execute('search_browser_products',{store,query,cursor:first.next_cursor,limit:1});
+ assert.equal(second.items[0].sku,'124');
+ f.dropProof();
+ await assert.rejects(f.a.execute('search_browser_products',{store,query}),/FRESH_CHANNEL_UNVERIFIED/);
+});
 test('Fresh PDP share redirects retain context and exact SKU, rejecting seller/filter rewrites',()=>{
  assert.equal(samePageURL('ozon_fresh',product(123),product(123).replace('www.','')+'&sh=synthetic'),true);
  for(const url of [product(124),product(123)+'&seller=2',product(123)+'&sh=synthetic&sh=other',product(123).split('?')[0]])assert.equal(samePageURL('ozon_fresh',product(123),url),false);
@@ -57,6 +114,76 @@ test('Fresh public rows require channel and per-offer proof with matching SKU an
   const bad=page(url);bad.items[0].fresh_offer=offer;assert.throws(()=>validatePageResult('ozon_fresh',bad,url,3),/FRESH_OFFER_UNVERIFIED/);
  }
  const missing=page(url);delete missing.fresh_channel_verified;assert.throws(()=>validatePageResult('ozon_fresh',missing,url,3),/FRESH_CHANNEL_UNVERIFIED/);
+});
+test('Fresh native pagination keeps the verified parent, applies the original filters and never exposes paginator state',async()=>{
+ const f=fixture(),store='ozon_fresh',m=new MCP(f.a);
+ const call=async args=>(await m.handle(rpc('search_ozon_fresh_products',{query:'milk',limit:1,...args}))).result.structuredContent;
+ let opened=0;
+ f.api.tabs.remove=async id=>{assert.notEqual(id,1);f.tabs.delete(id);};
+ f.api.scripting.executeScript=async ({target,args:[args]})=>{
+  const url=f.tabs.get(target.tabId).url;
+  const result=value=>[{frameId:0,documentId:'doc-'+target.tabId,result:value}];
+  if(target.documentIds){
+   const next_url=url+'&layout_page_index=2&page=2&paginator_token=1234567&search_page_state='+'a'.repeat(136)+'&start_page_id='+'b'.repeat(32);
+   return result({page_url:url,next_url});
+  }
+  if(args.freshFragment)opened++;
+  const ids=args.freshFragment?[126,127,128]:[123];
+  const items=ids.map(id=>{
+   const price_text=id===127?'201 ₽':'100 ₽';
+   return {...row(id),price_source:'visible_dom',price_text,price_candidates:[{source:'visible_dom',text:price_text}]};
+  });
+  return result({...page(url,items),search_query:'milk',search_navigation:{root_present:true,native_next:!args.freshFragment}});
+ };
+ const first=await call({max_price:150,title_contains:'milk'});
+ assert.equal(first.items[0].sku,'123');assert.ok(first.next_cursor);
+ assert.equal((await call({cursor:first.next_cursor,max_price:300})).error,'SEARCH_CURSOR_EXPIRED');
+ const second=await call({cursor:first.next_cursor});
+ assert.equal(second.items[0].sku,'126');assert.equal(second.filter_scope,'observed_search_cards');
+ assert.doesNotMatch(JSON.stringify(second),/paginator_token|search_page_state/);
+ assert.equal(f.tabs.size,1);assert.deepEqual(await call({cursor:first.next_cursor}),second);
+ const third=await call({cursor:second.next_cursor});
+ assert.equal(third.items[0].sku,'128');assert.equal(third.next_cursor,null);assert.equal(opened,1);
+ assert.equal(f.a.resolveProduct(store,product(128)),product(128));
+});
+test('a Fresh cursor cannot replace a buffered offer and authorize a different cart schema or quantity',async()=>{
+ for(const change of [{delivery_schema:'132'},{purchase_capacity:1}]){
+  let replacement=false;
+  const store='ozon_fresh',query='milk',f=fixture(args=>{
+   if(!replacement)return null;
+   const items=[row(123),row(124),row(125)];
+   Object.assign(items[1].fresh_offer,change);
+   return {...page(args.expectedURL,items),search_query:query};
+  });
+  const first=await f.a.execute('search_browser_products',{store,query,limit:1});
+  const next=()=>f.a.execute('search_browser_products',{store,query,cursor:first.next_cursor});
+  const second=await next();
+  assert.equal(second.items[0].fresh_offer.delivery_schema,'131');
+  replacement=true;
+  await assert.rejects(next(),/FRESH_OFFER_UNVERIFIED/);
+  assert.throws(()=>f.a.resolveProduct(store,second.items[0].url),/PRODUCT_REFERENCE_EXPIRED/);
+  await assert.rejects(next(),/SEARCH_CURSOR_EXPIRED/);
+ }
+});
+test('Fresh catalog capacity is not the same measure as PDP free stock',async()=>{
+ const store='ozon_fresh',f=fixture(args=>{
+  if(args.kind!=='product')return null;
+  const item=row(123);item.fresh_offer.purchase_capacity=3;
+  return page(args.expectedURL,[item]);
+ });
+ const {items}=await f.a.execute('search_browser_products',{store,query:'milk'});
+ const pdp=await f.a.execute('get_browser_product',{store,url:items[0].url});
+ assert.equal(pdp.items[0].fresh_offer.purchase_capacity,3);
+});
+test('a Fresh PDP cannot replace the delivery schema of a recent search result',async()=>{
+ const store='ozon_fresh',f=fixture(args=>{
+  if(args.kind!=='product')return null;
+  const item=row(123);item.fresh_offer.delivery_schema='132';
+  return page(args.expectedURL,[item]);
+ });
+ const {items}=await f.a.execute('search_browser_products',{store,query:'milk'});
+ await assert.rejects(f.a.execute('get_browser_product',{store,url:items[0].url}),/FRESH_OFFER_UNVERIFIED/);
+ assert.throws(()=>f.a.resolveProduct(store,items[0].url),/PRODUCT_REFERENCE_EXPIRED/);
 });
 test('Fresh uses its own tab, references and buffered cursors; no Fresh scroll is dispatched',async()=>{
  const f=fixture(),normal=await f.a.execute('search_browser_products',{store:'ozon',query:'milk',limit:1});

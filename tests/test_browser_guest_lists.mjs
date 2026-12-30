@@ -30,6 +30,41 @@ test('guest comparison accounts for pack quantities, budget, ties and requested 
  assert.doesNotMatch(JSON.stringify(full),/never export/);
  assert.deepEqual((await fixture({price:'50 ₽'}).compare()).lowest_goods_stores,['vkusvill','magnit']);
 });
+test('Samokat and both Lavka formats support equal-volume comparison without dropping the PDP binding',async()=>{
+ for(const prefix of ['','supermarket/']){
+  const adapter=new BrowserAdapter({extension:{inIncognitoContext:false},permissions:{contains:async()=>true}},['lavka','samokat'],{clock:()=>0});
+  const mcp=new MCP(adapter);
+  const lavka=`https://lavka.yandex.ru/${prefix}good/milk`;
+  const samokat='https://samokat.ru/product/milk';
+  const put=(store,url,name,price_text,captions=[price_text])=>{
+   const row={url,name,price_text,price_source:'visible_dom',price_candidates:captions.map(text=>({text,source:'visible_dom'}))};
+   const {items}=validatePageResult(store,{page_url:url,items:[row]},url,1);
+   adapter.refs.set(store+'|'+url,600000);adapter.rememberGroceryOffers(store,items);
+  };
+  const lists=[{store:'lavka',items:[{url:lavka,quantity:2}]},{store:'samokat',items:[{url:samokat,quantity:1}]}];
+  const call=async(name,args)=>(await mcp.handle({id:1,jsonrpc:'2.0',method:'tools/call',params:{name,arguments:args}})).result.structuredContent;
+  const compare=()=>call('compare_grocery_lists',{lists,detail:'full'});
+  put('lavka',lavka,'Молоко 500 мл','49,50 ₽');
+  adapter.bindLavkaSKU(lavka,'a'.repeat(44));
+  put('samokat',samokat,'Молоко, 1 л','100 ₽');
+  const plan=await call('plan_grocery_list',lists[0]);
+  assert.equal(plan.goods_minor,9900);assert.equal(plan.stock_verified,false);
+  assert.deepEqual((await compare()).lowest_goods_stores,['lavka']);
+  put('lavka',lavka,'Молоко 500 мл','55 ₽');
+  assert.deepEqual((await compare()).lowest_goods_stores,['samokat']);
+  for(const captions of [['90 ₽'],['100 ₽','по акции']]){
+   put('samokat',samokat,'Молоко, 1 л','100 ₽',captions);
+   const unknown=await compare();
+   assert.deepEqual(unknown.lowest_goods_stores,[]);
+   assert.deepEqual(unknown.issues,['unknown_price']);
+   assert.equal(unknown.lists[1].goods_minor,null);
+  }
+  put('samokat',samokat,'Молоко, 930 мл','95 ₽');
+  assert.deepEqual((await compare()).issues,['different_pack_totals']);
+  assert.throws(()=>adapter.bindLavkaSKU(lavka,'b'.repeat(44)),/PRODUCT_REFERENCE_EXPIRED/);
+  assert.equal((await compare()).error,'PRODUCT_REFERENCE_EXPIRED');
+ }
+});
 test('no ranking across insufficient, unknown, or mismatched packs and unknown prices',async()=>{
  for(const [options,issue] of [[{units:1},'insufficient_displayed'],[{name:'Молоко'},'unknown_pack'],[{name:'Молоко 450 мл'},'different_pack_totals'],[{name:'Молоко 500 г'},'different_pack_totals'],[{price:'по акции'},'unknown_price']]){
   const result=await fixture(options).compare();assert.deepEqual(result.lowest_goods_stores,[]);assert.deepEqual(result.issues,[issue]);

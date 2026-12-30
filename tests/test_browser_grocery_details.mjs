@@ -6,18 +6,18 @@ import {publicImageURL} from '../extensions/resicart-browser-mcp/product-image.m
 
 const urls={vkusvill:'https://vkusvill.ru/goods/moloko-2-36296/',magnit:'https://magnit.ru/product/123-milk',
  lenta:'https://lenta.com/product/moloko-012345/',auchan:'https://auchan.ru/product/moloko-bezlakt-3-2-1l-mol-mir/',metro:'https://online.metro-cc.ru/products/moloko-parmalat-500ml'};
-function fixture(store,{canonical=url=>url,revokeAfterRead=false,imagesAllowed=true}={}){
- const url=urls[store],reads=[],downloads=[];
+function fixture(store,{url=urls[store],canonical=url=>url,revokeAfterRead=false,imagesAllowed=true}={}){
+ const reads=[],downloads=[];
  const observations={details:{ingredients:'Молоко, соль',nutrition:{basis:'на порцию 250 мл',energy_kcal:'120',protein_g:'8,5',fat_g:'0',carbs_g:'неизвестно',private:'SECRET'},rating:{value:4.8,count:23,source:'visible_dom'},author:'SECRET'},
   reviews:{product_url:url,reviews:[1,2,3].map(i=>({review_id:`r${i}`,text:`Отзыв ${i}`,rating:i,date_text:null,image_urls:[],profile:'SECRET'}))}};
  let tab,now=0,permitted=true;
- const api={extension:{inIncognitoContext:false},permissions:{contains:async({origins})=>permitted&&(imagesAllowed||!origins.includes('https://img.vkusvill.ru/*'))},tabs:{
+ const api={extension:{inIncognitoContext:false},permissions:{contains:async({origins})=>permitted&&(imagesAllowed||!origins.some(x=>['https://img.vkusvill.ru/*','https://damcdn.samokat.ru/*'].includes(x)))},tabs:{
   create:async options=>({...tab={...options,url:canonical(options.url),id:5,incognito:false,status:'complete'}}),get:async()=>({...tab}),update:async(_,opts)=>({...Object.assign(tab,opts,opts.url?{url:canonical(opts.url)}:{})})},
   scripting:{executeScript:async({args:[{kind,expectedURL}]})=>{
    reads.push(kind);
    if(revokeAfterRead)permitted=false;
    const row={url,name:'Молоко 1 л',price_text:'99 ₽'};
-   return [{frameId:0,documentId:'fixture',result:{page_url:expectedURL,...(observations[kind]??{items:[row]})}}];
+   return [{frameId:0,documentId:'fixture',result:{page_url:expectedURL,...(store==='lavka'?{sku:'a'.repeat(44)}:{}),...(observations[kind]??{items:[row]})}}];
   }}};
  const adapter=new BrowserAdapter(api,[store],{clock:()=>now,sleep:async ms=>{now+=ms;},imageFetcher:async(src,opts)=>{
   assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');downloads.push(src);
@@ -31,6 +31,62 @@ function fixture(store,{canonical=url=>url,revokeAfterRead=false,imagesAllowed=t
  return {call,reads,observations,downloads,url,grant:()=>adapter.refs.set(store+'|'+url,now+600000),expire:()=>{now+=600000;},deny:()=>{permitted=false;}};
 }
 
+test('Samokat requests a bound PDP gallery, rejects thumbnails and pages beyond image eight',async()=>{
+ const url='https://samokat.ru/product/fixture-milk';
+ const pics=Array.from({length:10},(_,i)=>`https://damcdn.samokat.ru/dam-storage-ext-env-prod/2026/06/10000000-0000-4000-8000-00000000000${i}?resolution=1000x1000`);
+ const f=fixture('samokat',{url});f.grant();
+ f.observations.images={image_urls:[pics[0].replace('1000x1000','480x480'),...pics,pics[0]+'&other=1']};
+ const view=(session,offset)=>session.call('view_grocery_product_images',{product:url,offset});
+ const first=await view(f,0);
+ assert.equal(first.observed_count,10);assert.equal(first.next_offset,4);
+ const last=await view(f,8);
+ assert.equal(last.returned,2);assert.equal(last.next_offset,null);
+ assert.deepEqual(f.downloads,[...pics.slice(0,4),...pics.slice(8)]);
+ assert.ok(!JSON.stringify(last).includes('damcdn'));
+ const denied=fixture('samokat',{url,imagesAllowed:false});denied.grant();
+ assert.equal((await view(denied,0)).error,'IMAGE_PERMISSION_REQUIRED');
+ assert.deepEqual(denied.reads,[]);assert.deepEqual(denied.downloads,[]);
+ const drift=fixture('samokat',{url});drift.grant();
+ let reads=0;
+ Object.defineProperty(drift.observations,'images',{get:()=>({image_urls:[pics[reads++]]})});
+ assert.equal((await view(drift,0)).error,'IMAGE_NOT_AVAILABLE');
+ assert.deepEqual(drift.downloads,[]);
+});
+test('Lavka binds food, gallery and anonymous review images to the original storefront',async()=>{
+ for(const prefix of ['','supermarket/']){
+  const url='https://lavka.yandex.ru/'+prefix+'good/milk',photo='https://avatars.mds.yandex.net/get-grocery-goods/fixture/600x600';
+  const f=fixture('lavka',{url});f.grant();
+  f.observations.images={image_urls:[photo]};
+  f.observations.reviews.reviews=[{review_id:null,text:'Молоко',image_urls:[photo]}];
+  assert.equal((await f.call('get_grocery_details')).ingredients,'Молоко, соль');
+  assert.equal((await f.call('view_grocery_product_images',{product:url})).observed_count,1);
+  const {reviews}=await f.call('get_browser_reviews');
+  assert.equal(reviews[0].photo_count,1);
+  assert.equal(reviews[0].image_urls,undefined);
+  assert.ok(reviews[0].review_ref);
+  assert.equal((await f.call('view_browser_review_images',{review_ref:reviews[0].review_ref})).error,undefined);
+  assert.deepEqual(f.downloads,[photo,photo]);
+  const other=fixture('lavka',{url,canonical:()=>prefix?url.replace('supermarket/',''):url.replace('/good/','/supermarket/good/')});
+  other.grant();assert.equal((await other.call('get_grocery_details')).error,'PAGE_CHANGED');
+ }
+});
+test('Lavka rejects a replacement SKU even when slug, reviews, document and image URLs stay identical',async()=>{
+ const url='https://lavka.yandex.ru/supermarket/good/milk';
+ const image='https://avatars.mds.yandex.net/get-grocery-goods/1234/10000000-0000-0000-0000-000000000001/500x500';
+ const f=fixture('lavka',{url});f.grant();
+ f.observations.images={image_urls:[image]};
+ assert.equal((await f.call('view_browser_product_images')).observed_count,1);
+ f.observations.images.sku='b'.repeat(44);
+ assert.equal((await f.call('view_browser_product_images')).error,'PRODUCT_REFERENCE_EXPIRED');
+ assert.deepEqual(f.downloads,[image]);
+ const g=fixture('lavka',{url});g.grant();
+ g.observations.reviews.reviews[0].image_urls=[image];
+ const first=await g.call('get_browser_reviews',{url,limit:1});
+ g.observations.reviews.sku='b'.repeat(44);
+ assert.equal((await g.call('view_browser_review_images',{review_ref:first.reviews[0].review_ref})).error,'REVIEW_REFERENCE_EXPIRED');
+ assert.equal((await g.call('get_grocery_details')).error,'PRODUCT_REFERENCE_EXPIRED');
+ assert.deepEqual(g.downloads,[]);
+});
 test('public grocery details are opt-in, tied to fresh URLs and preserve the observed portion',async()=>{
  for(const store of Object.keys(urls)){
   const f=fixture(store);

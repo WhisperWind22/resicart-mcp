@@ -18,7 +18,7 @@ const transportErrors = new Set(['RELAY_UNAVAILABLE', 'RELAY_CHANGED', 'BROWSER_
   'IMAGE_NOT_AVAILABLE', 'IMAGE_TYPE_UNSUPPORTED', 'IMAGE_TOO_LARGE', ...bodyErrors]);
 const safeError = error => transportErrors.has(error?.message) ? error.message : 'BROWSER_REQUEST_FAILED';
 
-async function connect(port) {
+export async function connect(port) {
   const base = `127.0.0.1:${port}`;
   const endpoint = `ws://${base}/cdp`;
   try {
@@ -79,9 +79,84 @@ function exchange(socket, event, select, start, timeout = 3000) {
   });
 }
 
+function pickupDate(value) {
+  if (typeof value !== 'string' || value.length > 16) return null;
+  const match = value.match(/^([1-9]|[12]\d|3[01]) (янв(?:аря)?|фев(?:раля)?|мар(?:та)?|апр(?:еля)?|мая|июн(?:я)?|июл(?:я)?|авг(?:уста)?|сен(?:т(?:ября)?)?|окт(?:ября)?|ноя(?:бря)?|дек(?:абря)?)\.?$/iu);
+  return match ? `${match[1]} ${match[2].toLowerCase()}` : null;
+}
+
+// Runs inside the owned tab; only the validated date and fee cross CDP.
+function readPickupSummary({store, expectedURL}, dateOf) {
+  const visible = node => {
+    if (!node.getClientRects().length || node.checkVisibility?.({opacityProperty: true, visibilityProperty: true}) === false)
+      return false;
+    const style = getComputedStyle(node);
+    return style.visibility === 'visible' && style.display !== 'none' && style.opacity !== '0';
+  };
+  const unique = (root, selector, accepts = visible) => {
+    const nodes = root.querySelectorAll(selector);
+    if (nodes.length > 20) return null;
+    let match;
+    for (const node of nodes) {
+      if (!accepts(node)) continue;
+      if (match) return null;
+      match = node;
+    }
+    return match ?? null;
+  };
+  const caption = node => node?.innerText?.replace(/\s+/g, ' ').trim() ?? '';
+  const feeOf = value => {
+    if (/^(?:входит в заказ|бесплатно)$/iu.test(value)) return 0;
+    const match = value.match(/^\+?(\d{1,8}|\d{1,2}(?: \d{3}){1,2})(?:[,.](\d{1,2}))? ?₽$/u);
+    return match ? Number(`${match[1].replaceAll(' ', '')}.${match[2] ?? '0'}`) : null;
+  };
+  const offer = (dateText, feeText) => {
+    const date = dateOf(dateText), fee = feeOf(feeText);
+    return date !== null && fee !== null ? {date, fee} : null;
+  };
+  const pickup = /^(?:(?:в )?пункт(?:ы)? выдачи(?: и постаматы)?|пвз|(?:в )?постамат(?:ы)?)$/iu;
+  if (location.href !== expectedURL) return null;
+  let summary;
+  if (store === 'ozon') {
+    const root = unique(document, '[data-widget="webStickyColumn"]',
+      node => visible(node) && caption(unique(node, 'h2')) === 'Доставка и возврат');
+    if (!root) return null;
+    const rows = root.querySelectorAll('div:has(> span > span.tsCompact400Small):has(> span > span.tsBody300XSmall)');
+    if (rows.length > 20) return null;
+    for (const row of rows) {
+      if (row.querySelector('.pdp_t7') || !visible(row)) continue; // Never read the address row.
+      const body = unique(row, ':scope > span:has(> span.tsCompact400Small)');
+      if (!body) continue;
+      const method = caption(unique(body, ':scope > span.tsCompact400Small'));
+      if (!pickup.test(method)) continue;
+      if (summary !== undefined) return null;
+      const when = caption(unique(body, ':scope > span.tsBody300XSmall'));
+      const cost = caption(unique(row, ':scope > div [title]'));
+      const compact = value => value.replaceAll(' ', '');
+      if (compact(caption(row)) !== compact(method + when + cost)) return null;
+      summary = offer(when.replace(/^(?:сегодня|завтра|послезавтра), /iu, ''), cost);
+    }
+  } else if (store === 'yandex_market') {
+    const root = unique(document, '[data-auto="product-page"] [data-zone-name="main"] [data-auto="snippet-delivery-options"][data-zone-name="snippetDeliveryOptions"]');
+    if (!root) return null;
+    const text = root.innerText;
+    if (!text || text.length > 1500) return null;
+    const lines = text.split(/\r?\n/).map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    if (lines[0] !== 'Доставка Маркета') return null;
+    for (let i = 1; i < lines.length; i++) {
+      const comma = lines[i].indexOf(', ');
+      if (comma < 0 || !pickup.test(lines[i].slice(comma + 2))) continue;
+      if (summary !== undefined) return null;
+      const price = lines[i + 1] ?? '';
+      summary = offer(lines[i].slice(0, comma), lines[i + 2] === '₽' ? `${price} ₽` : price);
+    }
+  }
+  return location.href === expectedURL ? summary ?? null : null;
+}
+
 // Fixed checked-in projection. A product navigation hint is private to the
-// launcher; account, delivery and reviewer identity fields are never copied.
-function project(reader, evidence, args, advance) {
+// launcher. No account, reviewer identity, address or raw delivery data.
+function project(reader, evidence, args, advance, pickup, dateOf) {
   const result = reader(args);
   if (result.error) return {error: result.error, native_review_route_observed: result.native_review_route_observed === true};
   if (args.store === 'ozon' && args.kind === 'catalog' && !result.search_navigation?.root_present)
@@ -91,7 +166,8 @@ function project(reader, evidence, args, advance) {
       date_text: row.date_text, variant_text: row.variant_text}))};
   const extra = args.unified ? evidence(args, result, advance) : {};
   if (advance) return extra;
-  return {page_url: result.page_url, ...extra, search_navigation: result.search_navigation, items: result.items.map(row => ({
+  const projected = {page_url: result.page_url, ...extra, ...(pickup ? {pickup: pickup(args, dateOf)} : {}),
+    search_navigation: result.search_navigation, items: result.items.map(row => ({
     name: row.name, url: row.url, price_text: row.price_text, price_source: row.price_source,
     price_candidates: row.price_candidates, image_url: row.image_url, image_urls: row.image_urls,
     brand: row.brand, description: row.description, description_source: row.description_source,
@@ -99,6 +175,29 @@ function project(reader, evidence, args, advance) {
     selected_variant: row.selected_variant, image_variant_id: row.image_variant_id, price_variant_id: row.price_variant_id,
     ...(args.store === 'aliexpress' && args.kind === 'catalog' ? {navigation_url: row.navigation_url} : {}),
   }))};
+  // The price often mounts before pickup. Stay in this isolated document and
+  // only return a fresh projection once the widget settles or the budget ends.
+  if (pickup && !projected.pickup && typeof MutationObserver !== 'undefined' && document.body) {
+    return new Promise(resolve => {
+      let timer;
+      const finish = () => {
+        observer.disconnect();
+        clearTimeout(timer);
+        clearTimeout(deadline);
+        const current = project(reader, evidence, args, advance);
+        resolve(current.error ? current : {...current, pickup: pickup(args, dateOf)});
+      };
+      const observer = new MutationObserver(() => {
+        if (!timer) timer = setTimeout(() => {
+          timer = undefined;
+          if (pickup(args, dateOf)) finish();
+        }, 120);
+      });
+      const deadline = setTimeout(finish, 1800);
+      observer.observe(document.body, {subtree: true, childList: true, characterData: true});
+    });
+  }
+  return projected;
 }
 
 function aliNavigation(base, candidate) {
@@ -141,7 +240,8 @@ function catalogMetadata(result, items, store) {
 }
 
 export async function readOwnedTab(cdp, target, kind, limit, {store = 'ozon', settleMs = 6500,
-  unified = false, loadMore = false} = {}) {
+  unified = false, loadMore = false, pickupSummary = false} = {}) {
+  const observePickup = pickupSummary && unified && kind === 'product' && (store === 'ozon' || store === 'yandex_market');
   const {targetId} = await cdp.request('Target.createTarget', {url: 'about:blank', background: true});
   let failed = false;
   try {
@@ -152,8 +252,11 @@ export async function readOwnedTab(cdp, target, kind, limit, {store = 'ozon', se
     const frame = async () => (await request('Page.getFrameTree', {})).frameTree.frame;
     const frameURL = f => f.url + (f.urlFragment ?? '');
     const sameDocument = (a, b) => a.id === b.id && a.loaderId === b.loaderId && frameURL(a) === frameURL(b);
-    const read = (contextId, expression) => request('Runtime.evaluate', {contextId, expression, returnByValue: true});
-    const projection = (args, advance) => `(${project})(${readPage},${publicEvidence},${JSON.stringify(args)},${JSON.stringify(advance)})`;
+    const read = (contextId, expression) => request('Runtime.evaluate', {contextId, expression, returnByValue: true,
+      ...(observePickup ? {awaitPromise: true} : {})});
+    const pickupArgs = observePickup ? `,${readPickupSummary},${pickupDate}` : '';
+    const projection = (args, advance) =>
+      `(${project})(${readPage},${publicEvidence},${JSON.stringify(args)},${JSON.stringify(advance)}${pickupArgs})`;
     const deadline = performance.now() + settleMs;
     const pending = kind === 'reviews' ? 'REVIEWS_NOT_OBSERVED' : 'CATALOG_NOT_READY';
     let seenPage = false;
@@ -204,6 +307,10 @@ export async function readOwnedTab(cdp, target, kind, limit, {store = 'ozon', se
         item.identity_evidence = identityEvidence(raw.identity_evidence);
         item.standard_visible_price_rub = comparisonPrice(item);
         item.review_count = Number.isSafeInteger(raw.review_count) && raw.review_count >= 0 && raw.review_count <= 1e9 ? raw.review_count : null;
+        if (observePickup) {
+          const date = pickupDate(raw.pickup?.date), fee = raw.pickup?.fee;
+          item.pickup = date !== null && Number.isFinite(fee) && fee >= 0 && fee < 1e8 ? {date, fee} : null;
+        }
       }
       return {validated, navigation, before, contextId, args, raw};
     }
@@ -382,7 +489,8 @@ export async function runRequest(cdp, input) {
     return data.next_reviews_page ? readOwnedTab(cdp, data.next_reviews_page, 'reviews', input.limit, opts) : data;
   }
   if (input.operation === 'photos' && (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 4)) fail('INVALID_ARGUMENTS');
-  const data = await readOwnedTab(cdp, native ?? base, 'product', 1, opts);
+  const data = await readOwnedTab(cdp, native ?? base, 'product', 1,
+    {...opts, pickupSummary: input.operation === 'product' && input.pickup_summary === true});
   if (input.operation === 'product') return data;
   const item = data.items[0];
   const urls = imageList(store, item.image_urls.length ? item.image_urls : [item.image_url], input.limit);

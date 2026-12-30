@@ -1,4 +1,6 @@
-export const scrollStores=new Set(['ozon','wildberries','lamoda','aliexpress','yandex_market']);
+export const scrollStores=new Set(['ozon','ozon_fresh','lavka','wildberries','lamoda','aliexpress','yandex_market']);
+// Samokat exposes a loaded grid, not a proven next-page action.
+export const bufferedStores=new Set([...scrollStores,'samokat']);
 
 // Only a product URL validated by the adapter in this same document. An
 // unmatched tail cannot authorize a page-wide scroll or a "next" click.

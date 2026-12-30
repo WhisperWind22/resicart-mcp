@@ -2,8 +2,11 @@
 import {GROCERY_STORES} from './grocery-stores.mjs';
 import {RETAIL_STORES} from './retail-stores.mjs';
 import {PHARMACY_STORES} from './pharmacy-stores.mjs';
-export const VERSION='0.4.59';
+export const VERSION='0.4.63';
 export const guestGroceryStores=['vkusvill','magnit','lenta','auchan','metro'];
+export const groceryReaderStores=['lavka',...guestGroceryStores];
+export const groceryGalleryStores=['samokat',...groceryReaderStores];
+export const groceryListStores=['lavka','samokat',...guestGroceryStores];
 export const groceryStores=['lavka','ozon_fresh','samokat',...Object.keys(GROCERY_STORES)];
 export const STORES=Object.freeze({
  ozon_fresh:{title:'Ozon Fresh',hosts:['www.ozon.ru','ozon.ru'],root:'https://www.ozon.ru/category/supermarket-25000/?miniapp=supermarket',search:'/category/supermarket-25000/?miniapp=supermarket',query:'text',product:/^\/product\/[a-zA-Zа-яА-ЯёЁ0-9-]*\d+\/?$/},
@@ -13,7 +16,7 @@ export const STORES=Object.freeze({
  lavka:{title:'Яндекс Лавка',hosts:['lavka.yandex.ru'],root:'https://lavka.yandex.ru/',search:null,product:/^\/(?:(?:supermarket\/)?good|product|products|item|goods)\/[a-zA-Z0-9_-]+\/?$/},
  yandex_market:{title:'Яндекс Маркет',hosts:['market.yandex.ru'],root:'https://market.yandex.ru/',search:'/search',query:'text',product:/^\/(?:card\/|product--)[a-z0-9-]+\/[1-9][0-9]{0,19}\/?$/},
  aliexpress:{title:'AliExpress RU',hosts:['aliexpress.ru','www.aliexpress.ru'],root:'https://aliexpress.ru/',search:'/wholesale',query:'SearchText',product:/^\/item\/(?:[01]_)?[1-9][0-9]{8,19}\.html$/},
- samokat:{title:'Самокат',hosts:['samokat.ru'],root:'https://samokat.ru/',search:null,product:/^\/product\/[a-z0-9][a-z0-9_-]{0,199}\/?$/},
+ samokat:{title:'Самокат',hosts:['samokat.ru'],root:'https://samokat.ru/',search:'/search',query:'value',product:/^\/product\/[a-z0-9][a-z0-9_-]{0,199}\/?$/},
  ...GROCERY_STORES,...RETAIL_STORES,...PHARMACY_STORES
 });
 export const CODES=new Set(['STORE_NOT_CONNECTED','STORE_PERMISSION_REQUIRED','INVALID_ARGUMENTS','SEARCH_UI_REQUIRED','CATALOG_NOT_READY','CHALLENGE_REQUIRED','LOGIN_REQUIRED','PAGE_CHANGED','TAB_CLOSED','BROWSER_TIMEOUT','BROWSER_REQUEST_FAILED','WRONG_PAGE','TUNNEL_AUTH_REQUIRED','TUNNEL_NETWORK_ERROR','TUNNEL_PROTOCOL_ERROR','TUNNEL_RATE_LIMITED','TUNNEL_REPLY_UNCONFIRMED','TUNNEL_DUPLICATE_CONFLICT','STOPPED','IMAGE_NOT_AVAILABLE','IMAGE_TYPE_UNSUPPORTED','IMAGE_TOO_LARGE','IMAGE_PERMISSION_REQUIRED','PRODUCT_REFERENCE_EXPIRED','REVIEWS_NOT_OBSERVED','FILTERS_NOT_OBSERVED','DELIVERY_NOT_OBSERVED','SEARCH_QUERY_UNVERIFIED']);
@@ -103,9 +106,12 @@ export function samePageURL(id,expected,actual){
   if(!catalogURL(id,expected)||!catalogURL(id,actual))return false;
   if(a.pathname===b.pathname&&a.search===b.search)return true;
   return a.pathname==='/category/supermarket-25000/'&&a.searchParams.size===2&&a.searchParams.getAll('text').length===1&&
-   text(a.searchParams.get('text'))&&b.searchParams.size===4&&
-   b.searchParams.get('text')===a.searchParams.get('text')&&b.searchParams.get('deny_category_prediction')==='true'&&
-   (b.searchParams.get('category_was_predicted')==='true'||b.searchParams.get('brand_was_predicted')==='true');
+   b.searchParams.get('text')===a.searchParams.get('text')&&b.searchParams.get('deny_category_prediction')==='true';
+ }
+ if(id==='samokat'&&storeURL(id,expected)&&new URL(expected).pathname==='/search'){
+  if(!catalogURL(id,expected)||!catalogURL(id,actual))return false;
+  const a=new URL(expected),b=new URL(actual);
+  return b.pathname===a.pathname&&a.searchParams.get('value')===b.searchParams.get('value');
  }
  if(expected===actual)return true;
  if(STORES[id]?.catalog&&storeURL(id,expected)&&storeURL(id,actual)){
@@ -207,7 +213,11 @@ export function selected(ids){
 export function catalogURL(id,value){
  if(!storeURL(id,value))return false;const u=new URL(value),p=u.pathname;
  if(STORES[id].catalog)return STORES[id].catalog.test(p);
- if(id==='samokat')return /^\/(?:search\/?|category\/[a-z0-9_-]+\/?)?$/.test(p);
+ if(id==='samokat'){
+  if(p!=='/search')return /^\/(?:category\/[a-z0-9_-]+\/?)?$/.test(p);
+  const query=u.searchParams.get('value');
+  return u.searchParams.size===1&&text(query)&&query.trim().length>0;
+ }
  if(id==='yandex_market')return p==='/'||/^\/category\/[a-z0-9-]+\/?$/.test(p)||
   /^\/search\/?$/.test(p)&&u.searchParams.getAll('text').length===1&&text(u.searchParams.get('text'));
  if(id==='ozon_fresh'){
@@ -216,7 +226,10 @@ export function catalogURL(id,value){
   const predictedBrand=/^\/category\/supermarket-25000\/[a-z0-9][a-z0-9-]*-[0-9]+\/$/.test(p)&&u.searchParams.get('brand_was_predicted')==='true';
   if(!nativeCategory&&!predictedCategory&&!predictedBrand)return false;
   const keys=[...u.searchParams.keys()];
-  if(!keys.every(k=>['miniapp','text','category_was_predicted','brand_was_predicted','deny_category_prediction'].includes(k)&&u.searchParams.getAll(k).length===1))return false;
+  if(!keys.every(k=>['miniapp','text','category_was_predicted','brand_was_predicted','deny_category_prediction','abt_att'].includes(k)&&u.searchParams.getAll(k).length===1))return false;
+  // The attempt marker was observed on predicted supermarket categories, not brand or direct searches.
+  if(u.searchParams.has('abt_att')&&(!predictedCategory||!p.startsWith('/category/supermarket-')||
+   !/^[0-9]$/.test(u.searchParams.get('abt_att'))))return false;
   if(u.searchParams.has('text')&&!text(u.searchParams.get('text')))return false;
   const flags=['category_was_predicted','brand_was_predicted'].filter(k=>u.searchParams.has(k));
   return flags.length===0?nativeCategory&&p!=='/category/frukty-i-yagody-92012000/'&&!u.searchParams.has('deny_category_prediction'):

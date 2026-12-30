@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {runInNewContext} from 'node:vm';
 import {readOwnedTab, runRequest} from '../scripts/market-browser-relay.mjs';
 import {identityEvidence, withinBudget} from '../scripts/market-browser-observations.mjs';
 import {searchURL} from '../extensions/resicart-browser-mcp/schema.mjs';
@@ -24,7 +25,7 @@ function fixture({frames = [frame, frame], value = result} = {}) {
         case 'Page.navigate': return {loaderId: frames[0].loaderId};
         case 'Page.getFrameTree': return {frameTree: {frame: frames.shift()}};
         case 'Page.createIsolatedWorld': return {executionContextId: 7};
-        case 'Runtime.evaluate': return {result: {value: typeof value === 'function' ? value(params, sessionId) : value}};
+        case 'Runtime.evaluate': return {result: {value: typeof value === 'function' ? await value(params, sessionId) : value}};
         case 'Target.closeTarget': return {success: true};
         default: assert.fail(method);
       }
@@ -83,6 +84,154 @@ test('a challenge or sign-in stops after a single browser read', async () => {
     assert.equal(cdp.calls.filter(x => x.method === 'Page.navigate').length, 1);
     assert.equal(cdp.calls.filter(x => x.method === 'Runtime.evaluate').length, 1);
     assert.equal(cdp.calls.at(-1).method, 'Target.closeTarget');
+  }
+});
+
+function deliveryNode(innerText, selectors = {}, hidden = false) {
+  return {
+    innerText,
+    getClientRects: () => hidden ? [] : [{}],
+    querySelectorAll: selector => selectors[selector] ?? [],
+    querySelector: selector => selectors[selector]?.[0] ?? null,
+  };
+}
+
+const ozonDeliverySelector = '[data-widget="webStickyColumn"]';
+const marketDeliverySelector = '[data-auto="product-page"] [data-zone-name="main"] [data-auto="snippet-delivery-options"][data-zone-name="snippetDeliveryOptions"]';
+const marketProduct = 'https://market.yandex.ru/card/beacon/123';
+const marketHeading = 'Доставка Маркета\n5 янв, по клику\n0\n₽';
+const marketPickup = '5 янв, пункт выдачи\n0\n₽';
+const privateCaption = 'Private destination fixture';
+
+function ozonDelivery({method = 'Пункты выдачи и постаматы', date = 'Завтра, 30 декабря',
+  fee = 'Входит в заказ', hidden = false, extra = '', duplicate = false} = {}) {
+  const option = (method, date, fee, hidden = false, extra = '') => {
+    const body = deliveryNode(`${method}\n${date}`, {
+      ':scope > span.tsCompact400Small': [deliveryNode(method)],
+      ':scope > span.tsBody300XSmall': date ? [deliveryNode(date)] : [],
+    });
+    return deliveryNode(`${body.innerText}\n${fee}\n${extra}`, {
+      ':scope > span:has(> span.tsCompact400Small)': [body],
+      ':scope > div [title]': fee ? [deliveryNode(fee)] : [],
+    }, hidden);
+  };
+  const address = deliveryNode(privateCaption, {'.pdp_t7': [deliveryNode(privateCaption)]});
+  Object.defineProperty(address, 'innerText', {get: () => assert.fail('pickup collector read the address row')});
+  const pickup = option(method, date, fee, hidden, extra);
+  const root = deliveryNode('', {
+    h2: [deliveryNode('Доставка и возврат')],
+    'div:has(> span > span.tsCompact400Small):has(> span > span.tsBody300XSmall)': [address, option('Курьером Ozon', 'Завтра, 30 декабря', '+149 ₽'), pickup, ...(duplicate ? [pickup] : [])],
+  });
+  Object.defineProperty(root, 'innerText', {get: () => assert.fail('pickup collector read the address-bearing widget text')});
+  return root;
+}
+
+async function observePickup({store = 'ozon', url = store === 'ozon' ? product : marketProduct,
+  roots = [], late = null, outside = '', options = {unified: true, pickup_summary: true}} = {}) {
+  const productFrame = {...frame, url};
+  const selector = store === 'ozon' ? ozonDeliverySelector : marketDeliverySelector;
+  let wire, deliveryReads = 0;
+  const document = {
+    title: 'Fixture product',
+    body: {innerText: outside},
+    readyState: 'complete',
+    querySelector: () => null,
+    querySelectorAll(query) {
+      if (query === selector) {
+        deliveryReads++;
+        return roots;
+      }
+      const titleSelector = store === 'yandex_market' ? 'h1[data-auto="productCardTitle"]' : 'h1';
+      return query === titleSelector ? [deliveryNode('Fixture product')] : [];
+    },
+  };
+  const cdp = fixture({frames: [productFrame, productFrame], async value({expression, awaitPromise}) {
+    if (late) assert.equal(awaitPromise, true);
+    wire = JSON.stringify(await runInNewContext(expression, {
+      document, location: new URL(url), URL,
+      ...(late ? {setTimeout, clearTimeout, MutationObserver: class {
+        constructor(fn) { this.fn = fn; }
+        observe() { roots.push(late); this.fn(); }
+        disconnect() {}
+      }} : {}),
+      getComputedStyle: () => ({display: 'block', visibility: 'visible', opacity: '1'}),
+    }));
+    return JSON.parse(wire);
+  }});
+  const data = await runRequest(cdp, {operation: 'product', store, url, ...options});
+  return {item: data.items[0], wire: JSON.parse(wire), deliveryReads};
+}
+
+test('pickup can appear after the product price without exposing the delivery address', async () => {
+  const {item, wire} = await observePickup({late: ozonDelivery()});
+  assert.deepEqual(item.pickup, {date: '30 декабря', fee: 0});
+  assert.doesNotMatch(JSON.stringify(wire), /Private destination fixture/);
+});
+
+test('opt-in Ozon pickup returns only the visible pickup date and fee over CDP', async () => {
+  for (const [settings, expectedFee] of [[{}, 0], [{method: 'В постамат', fee: '+1 249,50 ₽'}, 1249.5]]) {
+    const expected = {date: '30 декабря', fee: expectedFee};
+    const {item, wire} = await observePickup({roots: [ozonDelivery(settings)]});
+    assert.deepEqual(item.pickup, expected);
+    assert.deepEqual(wire.pickup, expected);
+    assert.doesNotMatch(JSON.stringify(wire), /Private destination fixture|Входит в заказ|Курьером Ozon|149 ₽|Доставка и возврат/);
+  }
+});
+
+test('opt-in Market pickup joins the split ruble fee without copying the delivery block', async () => {
+  for (const [option, expected] of [[marketPickup, {date: '5 янв', fee: 0}],
+    ['6 янв., постамат\n149 ₽', {date: '6 янв', fee: 149}]]) {
+    const root = deliveryNode(`${marketHeading}\n${privateCaption}\n${option}\nБыстрый возврат`);
+    const {item, wire} = await observePickup({store: 'yandex_market', roots: [root]});
+    assert.deepEqual(item.pickup, expected);
+    assert.deepEqual(wire.pickup, expected);
+    assert.doesNotMatch(JSON.stringify(wire), /Private destination fixture|по клику|пункт выдачи|постамат|Быстрый возврат|Доставка Маркета/);
+  }
+});
+
+test('Ozon ignores lookalike text outside the native widget and rejects hidden or incomplete options', async () => {
+  const outside = 'Доставка и возврат\nПункты выдачи и постаматы\nЗавтра, 30 декабря\nВходит в заказ';
+  const invalid = [{hidden: true}, {method: 'Курьером Ozon'}, {date: 'Завтра'}, {date: ''}, {fee: ''},
+    {fee: 'Неизвестно'}, {fee: '0'}, {fee: 'от 0 ₽'}, {extra: 'Только по подписке'}, {duplicate: true}];
+  for (const roots of [[], ...invalid.map(settings => [ozonDelivery(settings)]), [ozonDelivery(), ozonDelivery()]]) {
+    const {item, wire} = await observePickup({roots, outside});
+    assert.equal(item.pickup, null);
+    assert.equal(wire.pickup, null);
+  }
+});
+
+test('Market does not use courier pricing, unknown pickup costs, or lookalikes outside delivery', async () => {
+  const complete = `${marketHeading}\n${marketPickup}`;
+  const invalid = ['5 янв, пункт выдачи', '5 янв, пункт выдачи\n0', '5 янв, пункт выдачи\nУточняется',
+    '5 янв, пункт выдачи\n0 ₽ при подписке', 'Завтра, пункт выдачи\n0 ₽', `${marketPickup}\n${marketPickup}`];
+  for (const roots of [[], [deliveryNode(complete, {}, true)], [deliveryNode(marketHeading)],
+    ...invalid.map(text => [deliveryNode(`${marketHeading}\n${text}`)]), [deliveryNode(complete), deliveryNode(complete)]]) {
+    const {item, wire} = await observePickup({store: 'yandex_market', roots, outside: complete});
+    assert.equal(item.pickup, null);
+    assert.equal(wire.pickup, null);
+  }
+});
+
+test('pickup is not read or returned without both boolean flags, or for unsupported stores', async () => {
+  for (const opts of [{options: {unified: true}}, {options: {pickup_summary: true}},
+    {options: {unified: true, pickup_summary: 'true'}}, {store: 'lamoda', url: 'https://www.lamoda.ru/p/mp002x/fixture/'}]) {
+    const {item, wire, deliveryReads} = await observePickup({roots: [ozonDelivery()], ...opts});
+    assert.equal(Object.hasOwn(item, 'pickup'), false);
+    assert.equal(Object.hasOwn(wire, 'pickup'), false);
+    assert.equal(deliveryReads, 0);
+  }
+});
+
+test('relay validation does not pass through arbitrary pickup fields or coercible fees', async () => {
+  const page = {...frame, url: product};
+  for (const [pickup, expected] of [
+    [{date: '30 декабря', fee: 0, address: privateCaption}, {date: '30 декабря', fee: 0}],
+    [{date: privateCaption, fee: 0}, null],
+    [{date: '30 декабря', fee: '0'}, null],
+  ]) {
+    const cdp = fixture({frames: [page, page], value: {page_url: product, items: [row], pickup}});
+    const data = await runRequest(cdp, {operation: 'product', url: product, unified: true, pickup_summary: true});
+    assert.deepEqual(data.items[0].pickup, expected);
   }
 });
 

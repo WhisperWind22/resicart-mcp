@@ -11,7 +11,7 @@ import {OrderService} from './order-service.mjs';
 export class Connection{
  constructor(api,{Adapter=BrowserAdapter,Protocol=MCP}={}){
   this.api=api;this.Adapter=Adapter;this.Protocol=Protocol;this.browser=null;
-  this.orders=new Map(['vkusvill','lavka','wildberries','yandex_market','ozon','aliexpress'].map(store=>[store,new OrderService(api,{store,connection:()=>this.session&&this.browser?.stores.includes(store)?this.client:null})]));
+  this.orders=new Map(['vkusvill','lavka','wildberries','yandex_market','ozon','ozon_fresh','aliexpress'].map(store=>[store,new OrderService(api,{store,connection:()=>this.session&&this.browser?.stores.includes(store)?this.client:null})]));
   this.requests=new Map();this.cancelled=new Set();this.session=null;this.starting=false;this.creating=null;this.generation=0;
   this.saved=new ConnectionStore(api);this.journal=new CommandJournal(api);this.savedSlot=null;this.stopping=false;this.restoreCode=null;
  }

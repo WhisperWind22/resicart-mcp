@@ -130,7 +130,7 @@ function adapterFixture(stores) {
 
 function card(url, amount, name = 'Молоко 1 л') {
   const price_text = `${amount} ₽`;
-  return {url, name, price_text, price_candidates: [{text: price_text, source: 'visible_dom'}]};
+  return {url, name, price_text, price_source: 'visible_dom', price_candidates: [{text: price_text, source: 'visible_dom'}]};
 }
 
 test('aborting after the DOM read cannot replace an earlier grocery price or repopulate a closed adapter', async () => {
@@ -186,22 +186,25 @@ test('only guest grocery stores keep validated public offer snapshots', async ()
   assert.equal(adapter.groceryOffers.size, 0);
 });
 
-test('search continuation caches the latest read, not buffered prices returned to the caller', async () => {
+test('a changed grocery price expires the cursor and old quotes until an explicit new search', async () => {
   const {adapter, rows} = adapterFixture(['magnit']);
   const [one, two, three] = [1, 2, 3].map(n => `https://magnit.ru/product/${n}-moloko`);
   const args = {store: 'magnit', query: 'молоко', limit: 1};
   rows([card(one, 89), card(two, 90)]);
   const first = await adapter.execute('search_browser_products', args);
   const key = `magnit|${one}`;
-  const until = adapter.refs.get(key);
-
   rows([{url: one, name: 'Молоко без цены'}, card(two, 109), card(three, 119)]);
-  const second = await adapter.execute('search_browser_products', {...args, cursor: first.next_cursor});
-  assert.equal(second.items[0].price_text, '90 ₽');
+  await assert.rejects(adapter.execute('search_browser_products', {...args, cursor: first.next_cursor}), /SEARCH_CURSOR_EXPIRED/);
+  assert.throws(() => adapter.resolveProduct('magnit', two), /PRODUCT_REFERENCE_EXPIRED/);
+  assert.equal(adapter.groceryOffers.has(key), false);
+  assert.equal(adapter.groceryOffers.has(`magnit|${three}`), false);
+  const fresh = await adapter.execute('search_browser_products', args);
+  const second = await adapter.execute('search_browser_products', {...args, cursor: fresh.next_cursor});
+  assert.equal(second.items[0].price_text, '109 ₽');
   assert.deepEqual(adapter.groceryOffers.get(key), {name: 'Молоко без цены', price_text: null, prices: []});
   assert.equal(adapter.groceryOffers.get(`magnit|${two}`).prices[0].amount, 109);
   assert.equal(adapter.groceryOffers.get(`magnit|${three}`).prices[0].amount, 119);
-  assert.equal(adapter.refs.get(`magnit|${three}`), until);
+  assert.equal(adapter.resolveProduct('magnit', three), three);
 });
 
 test('catalog and a partial PDP comparison replace offers without sharing returned price objects', async () => {

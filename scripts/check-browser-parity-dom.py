@@ -56,10 +56,17 @@ class DOMTests(ChromiumTestCase):
                 <label><input type="checkbox" value="1">А</label>
                 <label><input type="checkbox" disabled>Недоступно</label>
                 <label hidden><input type="checkbox">Скрыто</label></fieldset></aside>
-                <div id="contentScrollPaginator"><a href="https://www.ozon.ru/product/cable-123/">Кабель</a></div>''')
+                <div id="paginator" data-widget="infiniteVirtualPaginator">
+                  <div id="contentScrollPaginator"><a href="https://www.ozon.ru/product/cable-123/">Кабель</a></div>
+                </div>''')
             snapshot = page.evaluate(evaluate, {'expectedURL': url})
             self.assertEqual([row['label'] for row in snapshot['rows']], ['А'])
+            self.assertEqual(snapshot['catalog'], ['123'])
             action = dict(expectedURL=url, expected=snapshot, action={'index': 0})
+            page.locator('#paginator').evaluate("node=>node.removeAttribute('data-widget')")
+            self.assertEqual(page.evaluate(evaluate, action)['error'], 'SEARCH_REFERENCE_EXPIRED')
+            self.assertFalse(page.locator('input').first.is_checked())
+            page.locator('#paginator').evaluate("node=>node.dataset.widget='infiniteVirtualPaginator'")
             self.assertTrue(page.evaluate(evaluate, action)['attempted'])
             self.assertTrue(page.locator('input').first.is_checked())
             self.assertEqual(page.evaluate(evaluate, action)['error'], 'SEARCH_REFERENCE_EXPIRED')

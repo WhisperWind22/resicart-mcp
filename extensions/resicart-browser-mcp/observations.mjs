@@ -1,5 +1,5 @@
 /** Bound public observations, not proof of checkout, address or variant availability. */
-import {plain,text,fail,productURL,productIdentity,guestGroceryStores} from './schema.mjs';
+import {plain,text,fail,productURL,productIdentity,guestGroceryStores,groceryReaderStores,groceryListStores} from './schema.mjs';
 import {publicImageURL} from './product-image.mjs';
 import {normalizeObservedPrices,ordinaryVisiblePriceMinor} from './price-observations.mjs';
 const str=(v,n)=>text(v,n)?v:null;
@@ -112,7 +112,8 @@ export function productFields(store,row){
  const image_urls=imageList(store,row.image_urls);
  // A product title has no explicit selected-variant binding, even if its price
  // or gallery is independently bound. Never use it to normalize a variant price.
- const pack=guestGroceryStores.includes(store)&&row.selected_variant==null&&row.price_variant_id==null&&row.image_variant_id==null?titlePack(row.name):null;
+ const pack=groceryListStores.includes(store)&&
+  row.selected_variant==null&&row.price_variant_id==null&&row.image_variant_id==null?titlePack(row.name):null;
  const unit_minor=pack&&source==='visible_dom'&&text(row.price_text,180)?ordinaryVisiblePriceMinor(row.price_text,price_candidates):null;
  const price_per_base_minor=unit_minor===null?null:pricePerBaseMinor(unit_minor,pack);
  return {sku:productIdentity(store,row.url),brand:str(row.brand,100),price_source:source,price_candidates,...variantFields(row,image_urls),
@@ -143,7 +144,7 @@ export function normalizeReview(store,row){
  const image_urls=imageList(store,row.image_urls,4);
  if(!body&&!(row.text===null&&(
   ['ozon','ozon_fresh'].includes(store)&&review_id?.trim()&&Number.isInteger(rating)&&rating>=1||
-  guestGroceryStores.includes(store)&&(image_urls.length||review_id?.trim()&&Number.isInteger(rating)&&rating>=1))))return null;
+  groceryReaderStores.includes(store)&&(image_urls.length||review_id?.trim()&&Number.isInteger(rating)&&rating>=1))))return null;
  return {review_id,text:body,rating,date_text:str(row.date_text,100),variant_text:str(row.variant_text,200),
   scope:'unknown',purchase_verified:false,image_urls};
 }

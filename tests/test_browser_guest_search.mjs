@@ -59,7 +59,7 @@ test('marketplace pages preserve eligible relevance positions, stable replay and
  assert.equal(second.items[0].available,null);
  assert.equal(second.items[0].stock_verified,false);
  assert.equal(second.items[0].delivery.to_text,undefined);
- assert.deepEqual(calls,[['read_browser_catalog',{store:'samokat',limit:30}],
+ assert.deepEqual(calls,[['search_browser_products',{store:'samokat',query:'молоко',limit:30}],
   ['search_browser_products',{store:'ozon',query:'молоко',limit:30}],['search_browser_products',{store:'lamoda',query:'молоко',limit:30}]]);
  assert.deepEqual(permitted,Array.from({length:5},()=>Object.keys(stores)).flat());
 });

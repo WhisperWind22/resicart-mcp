@@ -264,6 +264,49 @@ class ProductAccuracyDOMTests(ChromiumTestCase):
                 row = self.observe(html(f'<span hidden {attrs}>4,8</span>'), 'catalog', store)['items'][0]
                 self.assertNotIn('rating', row)
 
+    def test_samokat_grid_requires_echo_and_never_concatenates_the_old_price(self):
+        url = SAMOKAT_CATALOG + 'search?value=milk'
+        card = f'''<a href="{SAMOKAT_PRODUCT}"><div class="ProductCard_root__x">
+          <div class="ProductCard_name__x">Milk</div>
+          <div class="ProductCard_specification__x"><span>930&nbsp;мл</span></div>
+          <div class="ProductCardActions_text__x"><span>
+            <span class="ProductCardActions_oldPrice__x">194</span><span>169&nbsp;₽</span>
+          </span></div></div></a>'''
+        html = f'''<header><input placeholder="Искать в Самокате" value="milk"></header>
+          <main>{card.replace("test-milk", "foreign")}
+          <div class="InlineSearch_content__x"><div class="responsiveLayout_responsiveGrid__x">
+          {card}</div></div></main>'''
+
+        def search(body, target=url):
+            return self.observe(body, 'catalog', 'samokat', expectedURL=target, expectedQuery='milk')
+
+        result = search(html)
+        self.assertEqual([(x['name'], x['price_text']) for x in result['items']], [('Milk, 930 мл', '169 ₽')])
+        self.assertIsNone(search(html.replace('ProductCardActions_oldPrice__x', 'unknown'))['items'][0]['price_text'])
+        self.assertEqual(search(html.replace('value="milk"', 'value="other"'))['error'], 'SEARCH_QUERY_UNVERIFIED')
+        self.assertEqual(search(html, url + '&value=milk')['error'], 'SEARCH_QUERY_UNVERIFIED')
+        self.assertEqual(search(html.replace('InlineSearch_content__x', 'related'))['error'], 'CATALOG_NOT_READY')
+
+    def test_samokat_drawer_excludes_background_and_requires_explicit_nutrition_basis(self):
+        html = f'''<link rel="canonical" href="{SAMOKAT_PRODUCT}"><main><h1>Other product</h1></main>
+        <div class="ProductDetailsDrawer_content__x">
+          <div class="ProductTitle_root__x"><h1>Milk</h1><span>930 мл</span></div>
+          <div class="ProductAttribute_title__x">Состав</div><div class="AnimatedDropdownText_content__x">Молоко</div>
+          <div class="ProductNutritionsV2_root__x">
+            <div class="ProductNutritionsV2_item_active__x">В 100 граммах</div>
+            <div class="ProductNutritionsV2_nutrition__x"><span>2.9 г</span><span>Белки</span></div>
+          </div></div>'''
+
+        def details(body):
+            return self.observe(body, store='samokat', groceryDetails=True)
+
+        result = details(html)
+        self.assertEqual(result['items'][0]['name'], 'Milk, 930 мл')
+        self.assertEqual(result['ingredients'], 'Молоко')
+        self.assertEqual(result['nutrition'], {'basis': 'В 100 граммах', 'protein_g': '2.9'})
+        self.assertNotIn('nutrition', details(html.replace('item_active', 'item')))
+        self.assertEqual(details(html.replace('test-milk', 'foreign'))['error'], 'CATALOG_NOT_READY')
+
     def test_samokat_observes_scoped_names_and_prices_but_not_cart_or_cdn(self):
         card = f'''<article data-testid="product-card"><a href="{SAMOKAT_PRODUCT}">
           <span data-testid="product-name">Молоко Fixture</span>

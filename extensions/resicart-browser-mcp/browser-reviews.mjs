@@ -1,4 +1,4 @@
-import {productURL,text,plain,fail,CODES,sameProductURL,ozonReviewProduct,guestGroceryStores} from './schema.mjs';
+import {productURL,text,plain,fail,CODES,sameProductURL,ozonReviewProduct,groceryReaderStores} from './schema.mjs';
 import {readPage} from './page-reader.mjs';
 import {groceryScript} from './grocery-details.mjs';
 import {supplementalResult} from './observations.mjs';
@@ -13,7 +13,7 @@ async function reviewSnapshot(adapter,id,code,signal){
   try{
    abort(signal);await adapter.permitted(id);const before=await adapter.tab(id);
    if(before.id!==snapshot.tabID||before.url!==snapshot.documentURL||before.pendingUrl)fail(code);
-   const grocery=guestGroceryStores.includes(id);
+   const grocery=groceryReaderStores.includes(id);
    const script=grocery?groceryScript(id,'reviews',before.url,snapshot.readLimit):
     {func:snapshot.documentId?reviewDocumentURL:readPage,args:snapshot.documentId?[]:[{store:id,kind:'reviews',limit:snapshot.readLimit??(snapshot.navigation?150:30),expectedURL:before.url,...(snapshot.navigation?{reviewCollection:true}:{})}]};
    const check=await adapter.api.scripting.executeScript({target:{tabId:before.id,frameIds:[0]},world:'ISOLATED',...script});
@@ -24,7 +24,8 @@ async function reviewSnapshot(adapter,id,code,signal){
    else if(frame?.result?.page_url!==snapshot.documentURL||JSON.stringify(frame.result.reviews)!==snapshot.fingerprint)fail(code);
    if(grocery){
     await adapter.permitted(id);abort(signal);if(adapter.closed)fail('STOPPED');
-    adapter.resolveProduct(id,snapshot.metadata.product_url);
+    const issued=adapter.resolveProduct(id,snapshot.metadata.product_url);
+    if(id==='lavka')adapter.bindLavkaSKU(issued,frame.result.sku);
    }
    await checkDeliverySnapshot(adapter,id,after,snapshot.documentId,signal,code);
    return snapshot;

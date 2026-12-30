@@ -21,10 +21,15 @@ test('loaded review cursors preserve metadata, fixed limit and replay without na
  assert.deepEqual(again,second);assert.equal(second.observed_at,first.observed_at);assert.equal(second.reviews[0].review_id,'r2');assert.equal(f.calls.filter(x=>x==='navigate').length,n);
  await assert.rejects(f.a.execute('get_browser_reviews',{...args,limit:1}),/REVIEW_CURSOR_EXPIRED/);
 });
-test('review images use opaque references and public fetch, not caller URLs',async()=>{
- const f=fixture(),first=await f.prepare(),ref=first.reviews[0].review_ref;
- const r=await new MCP(f.a).handle({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'view_browser_review_images',arguments:{store:'ozon',review_ref:ref}}});
- assert.equal(r.result.isError,false);assert.equal(r.result.content[0].type,'image');assert.equal(r.result.structuredContent.review_id,'r0');assert.equal(r.result.structuredContent.variant_verified,false);assert.equal(f.requests[0].options.credentials,'omit');assert.equal(f.requests[0].options.redirect,'error');
+test('review images use opaque references from the brief MCP response and public fetch, not caller URLs',async()=>{
+ const f=fixture(),mcp=new MCP(f.a);
+ const call=(name,args)=>mcp.handle({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{store:'ozon',...args}}});
+ await f.a.execute('search_browser_products',{store:'ozon',query:'fixture'});
+ const first=await call('get_browser_reviews',{url:product,limit:2});
+ const review=first.result.structuredContent.reviews[0];
+ assert.equal(review.photo_count,1);assert.ok(review.review_ref);assert.ok(!JSON.stringify(first).includes(photo));
+ const r=await call('view_browser_review_images',{review_ref:review.review_ref});
+ assert.equal(r.result.isError,false);assert.equal(r.result.content[0].type,'image');assert.equal(r.result.structuredContent.review_id,'r0');assert.equal(r.result.structuredContent.variant_verified,false);assert.equal(f.requests[0].url,photo);assert.equal(f.requests[0].options.credentials,'omit');assert.equal(f.requests[0].options.redirect,'error');
  assert.ok(!r.result.content[1].text.includes(r.result.content[0].data));
  await assert.rejects(f.a.execute('view_browser_review_images',{store:'ozon',review_ref:photo}),/REVIEW_REFERENCE_EXPIRED/);
  assert.ok(tools.find(t=>t.name==='get_browser_reviews').inputSchema.properties.cursor);

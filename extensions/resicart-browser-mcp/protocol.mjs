@@ -1,4 +1,4 @@
-import {VERSION,plain,text,safeCode,groceryStores,guestGroceryStores} from './schema.mjs';
+import {VERSION,plain,text,safeCode,groceryStores} from './schema.mjs';
 import {capabilities} from './capabilities.mjs';
 import {gallery,galleryHTML} from './product-gallery.mjs';
 import {tools,productTools,imageTools,statusTools,fashionStore,catalogLimit} from './tool-definitions.mjs';
@@ -41,6 +41,10 @@ function briefCard(item){
  if(brand)card.brand=brand;
  return card;
 }
+const reviewTools=new Set(['get_browser_reviews','get_reviews','get_store_reviews']);
+function briefReview({image_urls,...review}){
+ return {...review,photo_count:image_urls.length};
+}
 const error=(id,code,message)=>({jsonrpc:'2.0',id,error:{code,message}});
 export class MCP{
  constructor(adapter){this.adapter=adapter;}
@@ -66,18 +70,18 @@ export class MCP{
   }else if(message.method==='tools/call'){
    const definition=tools.find(t=>t.name===params.name),input=params.arguments??{};
    if(!definition||!validArgs(definition.inputSchema,input))return error(id,-32602,'Invalid tool or arguments');
-   const full=input.detail==='full';
+   const full=input.detail==='full',productTool=productTools.has(params.name),reviewTool=reviewTools.has(params.name);
    let args=input;
-   if(productTools.has(params.name)){
+   if(productTool||reviewTool&&Object.hasOwn(input,'detail')){
     const {detail:ignored,...request}=input;
     args=request;
     // An omitted continuation limit must inherit the original snapshot's size.
-    if(definition.inputSchema.properties.limit&&!args.cursor)args.limit??=catalogLimit.default;
+    if(productTool&&definition.inputSchema.properties.limit&&!args.cursor)args.limit??=catalogLimit.default;
    }
    try{
     let data,previews;
     const options={signal};
-    if(productTools.has(params.name))options.onPreviews=photos=>{previews=photos;};
+    if(productTool)options.onPreviews=photos=>{previews=photos;};
     if(params.name==='localcart_echo')data={text:args.text,transport:'chrome-extension',version:VERSION};
     else if(statusTools.has(params.name)){
      data={...await this.adapter.status({full}),transport:'chrome-extension'};
@@ -100,7 +104,14 @@ export class MCP{
       for(const {url} of args.items){
        if(this.adapter.resolveProduct(args.store,url)!==url)throw Error('PRODUCT_REFERENCE_EXPIRED');
       }
-      data=await service.prepare(args.items,{signal});
+      // Never accept an offer schema from the client. Only the verified Fresh observation can supply it.
+      const lines=args.store==='ozon_fresh'?args.items.map(({url,quantity,variant_id})=>{
+       if(variant_id!==undefined)throw Error('INVALID_ORDER_LINES');
+       const offer=this.adapter.groceryOffers.get('ozon_fresh|'+url);
+       if(!offer||quantity>offer.purchase_capacity)throw Error('FRESH_OFFER_UNVERIFIED');
+       return {url,quantity,delivery_schema:offer.delivery_schema};
+      }):args.items;
+      data=await service.prepare(lines,{signal});
      }
     }
     else if(params.name==='get_product'||params.name==='get_fashion_product')data=await this.adapter.execute('get_browser_product',{store:args.store??'ozon',url:args.product},options);
@@ -124,8 +135,9 @@ export class MCP{
     if(imageTools.has(params.name)){
      result={content:[...(data.images??[data.image]),{type:'text',text:JSON.stringify(data.metadata)}],structuredContent:data.metadata,isError:false};
     }else{
-     if(guestGroceryStores.includes(args.store)&&Array.isArray(data.reviews)){
-      data={...data,reviews:data.reviews.map(({image_urls,...review})=>({...review,photo_count:image_urls.length}))};
+     // Keep scoped review media in the adapter, where opaque refs can still retrieve it.
+     if(reviewTool&&Array.isArray(data.reviews)&&(!full||args.store!=='ozon_fresh'&&groceryStores.includes(args.store))){
+      data={...data,reviews:data.reviews.map(briefReview)};
      }
      const prepared=previews?.reduce((n,photo)=>photo?n+1:n,0)??0;
      if(options.onPreviews){

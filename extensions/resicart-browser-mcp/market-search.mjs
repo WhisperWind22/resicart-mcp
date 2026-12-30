@@ -46,7 +46,7 @@ function groceryEstimate(adapter,{store,items,max_goods_minor,payment='ordinary'
   if(seen.has(url))fail('INVALID_ARGUMENTS');
   seen.add(url);
   const offer=adapter.groceryOffers.get(store+'|'+url);
-  if(!offer||adapter.resolveProduct(store,url)!==url)fail('PRODUCT_REFERENCE_EXPIRED');
+  if(!offer?.name||adapter.resolveProduct(store,url)!==url)fail('PRODUCT_REFERENCE_EXPIRED');
   const {name,price_text}=offer;
   let unit_minor=groceryUnitMinor(offer,payment),line_minor=null;
   if(unit_minor!==null){
@@ -122,7 +122,7 @@ export async function searchMarkets(adapter,args,signal){
    let rank=0; // Positions count eligible rows, not filtered-out offers.
    for(let i=0;i<Math.min(data.items.length,30);i++){
     const item=data.items[i];
-    if(local&&!terms.every(term=>item.name.toLowerCase().includes(term)))continue;
+    if((local||store==='samokat')&&!terms.every(term=>item.name.toLowerCase().includes(term)))continue;
     const key=store+'|'+item.sku;
     if(seen.has(key))continue;
     seen.add(key);
@@ -169,7 +169,7 @@ async function permitMarkets(adapter,stores,signal){
 function marketPage(items,status,next_cursor){
  return {items,...status,returned:items.length,next_cursor,has_more:next_cursor!==null,
   complete:false,source:'browser_dom',price_verified:false,address_verified:false,stock_verified:false,
-  note:'Local ranking of up to 30 observed cards per store. Continuations replay only these observations, not live stock or the rest of the catalog. Samokat: matches names in the open catalog only. Popularity means review count, not sales. Missing values sort last or are excluded for unit price. Ordinary means no visible payment restriction, not verified at checkout.'};
+  note:'Local ranking, up to 30 cards/store. Cursor replays observations, not live stock or a new search. Popularity = review count, not sales. Missing values sort last or are excluded for unit price. Ordinary = no visible payment restriction, not a checkout quote.'};
 }
 
 function keepMarkets(adapter,binding,ranked,status,started){

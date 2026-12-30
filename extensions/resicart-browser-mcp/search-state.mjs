@@ -2,11 +2,16 @@
 import {plain,text,store as knownStore,productURL,productIdentity,fail} from './schema.mjs';
 import {productFields,productName} from './observations.mjs';
 import {publicImageURL} from './product-image.mjs';
+import {normalizeSearchFilter,matchesSearchFilter} from './search-filters.mjs';
 const TTL=600000,MAX_SEARCHES=20,MAX_ITEMS=500,MAX_CURSORS=500;
 const steps=new Set(['next_page','load_more']);
 const reasons=new Set(['SEARCH_NO_NEW_ITEMS','SEARCH_SCAN_LIMIT']);
 const clone=value=>structuredClone(value);
 const validLimit=value=>Number.isSafeInteger(value)&&value>=1&&value<=30;
+// Compare all returned price evidence, not just the amount used by a filter.
+const samePrice=(a,b)=>a.price_text===b.price_text&&a.price_source===b.price_source&&
+ (a.price_variant_id??null)===(b.price_variant_id??null)&&a.price_candidates.length===b.price_candidates.length&&
+ a.price_candidates.every((candidate,i)=>candidate.text===b.price_candidates[i].text&&candidate.source===b.price_candidates[i].source);
 const packageSize=/(?<![\p{L}\d])(\d+(?:[.,]\d+)?)\s*(кг|мл|г|л)(?![\p{L}\d])/gu;
 const stopWords=new Set(['и','или','в','из','на','для','по','от','до','с','со','без']);
 const relatedCategories=['корм','крем','косметика','парник','теплица','семена','удобрение','агар','желатин','пектин'];
@@ -77,27 +82,56 @@ export class SearchState{
  drop(ref){this.searches.delete(ref);for(const [key,value] of this.cursors)if(value.search_ref===ref)this.cursors.delete(key);}
  purge(){const now=this.clock();for(const [ref,value] of this.searches)if(now>=value.until)this.drop(ref);}
  invalidate(store){knownStore(store);for(const [ref,value] of this.searches)if(value.store===store)this.drop(ref);}
- create({store,query,contextKey,limit=10}){
-  knownStore(store);if(!text(query,200)||!text(contextKey,2000)||!validLimit(limit))fail('INVALID_ARGUMENTS');this.purge();
+ create({store,query,contextKey,limit=10,filter}){
+  knownStore(store);if(!text(query,200)||!text(contextKey,2000)||!validLimit(limit))fail('INVALID_ARGUMENTS');
+  filter=normalizeSearchFilter(store,filter);
+  this.purge();
   while(this.searches.size>=MAX_SEARCHES)this.drop(this.searches.keys().next().value);
   const search_ref=this.token('search_');
-  this.searches.set(search_ref,{store,query,contextKey,limit,until:this.clock()+TTL,titleGroups:titleGroups(store,query),queryHasPurpose:words(query).includes('для'),seen:new Set(),batches:[],metadata:null,next_step:null,observed_end:false,limited:null,initial:null,pending:null,issued:0});
+  this.searches.set(search_ref,{store,query,contextKey,limit,filter,until:this.clock()+TTL,titleGroups:titleGroups(store,query),queryHasPurpose:words(query).includes('для'),seen:new Map(),batches:[],metadata:null,next_step:null,observed_end:false,limited:null,initial:null,pending:null,issued:0});
   return search_ref;
  }
- binding(ref,{store,query,contextKey,limit},code='SEARCH_REFERENCE_EXPIRED'){
+ binding(ref,{store,query,contextKey,limit,filter},code='SEARCH_REFERENCE_EXPIRED'){
   knownStore(store);if(!text(ref,200)||!text(query,200)||!text(contextKey,2000)||limit!==undefined&&!validLimit(limit))fail('INVALID_ARGUMENTS');this.purge();
   const search=this.searches.get(ref);
   if(!search||search.store!==store||search.query!==query||search.contextKey!==contextKey||limit!==undefined&&limit!==search.limit)fail(code);
+  if(filter!==undefined&&!this.matchesFilter(search,filter))fail(code);
   return search;
+ }
+ matchesFilter(search,filter){
+  const candidate=normalizeSearchFilter(search.store,filter);
+  return JSON.stringify(candidate)===JSON.stringify(search.filter);
+ }
+ pricesMatch(search,items,parentItems){
+  // A detached Fresh page may overlap new cards that surfaced in its parent
+  // while it was loading, before those cards could enter the buffer.
+  const parent=parentItems&&new Map(parentItems.map(row=>[row.sku,row]));
+  for(const row of items){
+   const prior=search.seen.get(row.sku),concurrent=parent?.get(row.sku);
+   if(prior&&!samePrice(prior,row)||concurrent&&!samePrice(concurrent,row))return false;
+  }
+  return true;
  }
  appendRows(search,observed){
   if(search.limited)return {accepted:0,continuation_limited:search.limited};
-  const unique=new Map();for(const value of observed.rows)if(!search.seen.has(value.identity)&&!unique.has(value.identity))unique.set(value.identity,value.row);
-  if(search.seen.size+unique.size>MAX_ITEMS){search.limited='SEARCH_BUFFER_LIMIT';search.next_step=null;search.metadata=observed.metadata;search.observed_end=false;return {accepted:0,continuation_limited:search.limited};}
-  for(const key of unique.keys())search.seen.add(key);
+  const unique=new Map();
+  for(const {identity,row} of observed.rows){
+   if(search.seen.has(identity))continue;
+   const prior=unique.get(identity);
+   if(prior){
+    if(!samePrice(prior,row))fail(search.metadata?'SEARCH_CURSOR_EXPIRED':'CATALOG_NOT_READY');
+   }else unique.set(identity,row);
+  }
+  const filterScope=search.filter?{filter_scope:'observed_search_cards',filters:search.filter}:null;
+  if(search.seen.size+unique.size>MAX_ITEMS){search.limited='SEARCH_BUFFER_LIMIT';search.next_step=null;search.metadata={...observed.metadata,...filterScope};search.observed_end=false;return {accepted:0,continuation_limited:search.limited};}
+  for(const [sku,{price_text,price_source,price_candidates,price_variant_id}] of unique)
+   search.seen.set(sku,{price_text,price_source,price_candidates,price_variant_id});
   const rawRows=[...unique.values()];
-  const rows=search.titleGroups?rawRows.filter(row=>matchesTitle(row.name,search.titleGroups,search.queryHasPurpose)):rawRows;
-  const batchMetadata=search.titleGroups?{...observed.metadata,relevance_scope:'title_terms',relevance_filtered:rawRows.length-rows.length}:observed.metadata;
+  const relevant=search.titleGroups?rawRows.filter(row=>matchesTitle(row.name,search.titleGroups,search.queryHasPurpose)):rawRows;
+  const rows=search.filter?relevant.filter(row=>matchesSearchFilter(row,search.filter)):relevant;
+  const batchMetadata=search.titleGroups||filterScope?{...observed.metadata,
+   ...(search.titleGroups?{relevance_scope:'title_terms',relevance_filtered:rawRows.length-relevant.length}:{}),
+   ...filterScope}:observed.metadata;
   if(rows.length)search.batches.push({rows,offset:0,metadata:batchMetadata});
   search.metadata=batchMetadata;search.next_step=observed.next_step;search.observed_end=observed.observed_end;search.limited=observed.continuation_limited;
   return {accepted:rows.length,continuation_limited:null};
@@ -145,10 +179,11 @@ export class SearchState{
   entry.pending=true;entry.oldContext=search.contextKey;search.pending=args.cursor;
   return {needs_navigation:true,next_step:search.next_step,search_ref:entry.search_ref};
  }
- complete({cursor,store,query,contextKey,nextContextKey=contextKey,limit,...batch}){
+ complete({cursor,store,query,contextKey,nextContextKey=contextKey,limit,filter,...batch}){
   knownStore(store);if(!text(cursor,200)||!text(contextKey,2000)||!text(nextContextKey,2000)||!text(query,200)||limit!==undefined&&!validLimit(limit))fail('INVALID_ARGUMENTS');this.purge();
   const entry=this.cursors.get(cursor),search=entry&&this.searches.get(entry.search_ref);
   if(!search||search.store!==store||search.query!==query||limit!==undefined&&limit!==search.limit||entry.oldContext!==contextKey)fail('SEARCH_CURSOR_EXPIRED');
+  if(filter!==undefined&&!this.matchesFilter(search,filter))fail('SEARCH_CURSOR_EXPIRED');
   if(entry.result){if(entry.newContext!==nextContextKey)fail('SEARCH_CURSOR_EXPIRED');return clone(entry.result);}
   if(!entry.pending||search.pending!==cursor||search.contextKey!==contextKey)fail('SEARCH_CURSOR_EXPIRED');
   const observed=observation(store,batch); // Validate everything before accepting a document transition.

@@ -3,11 +3,14 @@ import {imageList} from './observations.mjs';
 import {readGroceryDetails as vkusvill} from './grocery-vv.mjs';
 import {readGroceryDetails as magnitLenta} from './grocery-ml.mjs';
 import {readGroceryDetails as auchanMetro} from './grocery-am.mjs';
+import {readGroceryDetails as lavka} from './grocery-lavka.mjs';
+import {readSamokatGallery} from './samokat-gallery.mjs';
 
-const readers={vkusvill,magnit:magnitLenta,lenta:magnitLenta,auchan:auchanMetro,metro:auchanMetro};
+const readers={lavka,vkusvill,magnit:magnitLenta,lenta:magnitLenta,auchan:auchanMetro,metro:auchanMetro};
 export function groceryScript(store,kind,expectedURL,limit){
  productURL(store,expectedURL);
- return {func:readers[store],args:[{store,kind,expectedURL,limit}]};
+ const func=store==='samokat'&&kind==='images'?readSamokatGallery:readers[store];
+ return {func,args:[{store,kind,expectedURL,limit}]};
 }
 
 // Preserve the merchant's basis and decimals; a serving is not necessarily 100 g.

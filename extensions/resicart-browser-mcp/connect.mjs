@@ -182,9 +182,10 @@ $('test').onclick=async()=>{
 function syncTestMode(){
  const entry=STORES[$('test-store').value];
  const catalogOnly=entry&&!entry.search&&entry!==STORES.lavka;
- for(const option of $('test-mode').options)option.disabled=catalogOnly?option.value!=='catalog':!!entry?.catalog&&option.value==='delivery';
+ const noDelivery=!!entry?.catalog||entry===STORES.samokat;
+ for(const option of $('test-mode').options)option.disabled=catalogOnly?option.value!=='catalog':noDelivery&&option.value==='delivery';
  if(catalogOnly)$('test-mode').value='catalog';
- else if(entry?.catalog&&$('test-mode').value==='delivery')$('test-mode').value='search';
+ else if(noDelivery&&$('test-mode').value==='delivery')$('test-mode').value='search';
  $('test-query').disabled=$('test-mode').value!=='search';
 }
 filterStores();

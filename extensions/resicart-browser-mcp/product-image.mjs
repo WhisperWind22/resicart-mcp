@@ -1,5 +1,6 @@
 /** Fetch one already-observed public product photograph, never merchant cookies. */
 import {fail} from './schema.mjs';
+import {publicSamokatImageURL} from './samokat-gallery.mjs';
 export const MAX_IMAGE_BYTES=1024*1024;
 // Guest catalogs use exact, store-specific public media paths. Never fetch a
 // general same-origin URL (especially a nested URL in an image transformer).
@@ -14,6 +15,7 @@ const HOST={ozon_fresh:/^ir(?:-[0-9]+)?\.ozone\.ru$/,ozon:/^ir(?:-[0-9]+)?\.ozon
  lamoda:/^[a-z0-9-]+\.lmcdn\.ru$/,lavka:/^avatars\.mds\.yandex\.net$/,yandex_market:/^avatars\.mds\.yandex\.net$/,
  aliexpress:/^(?:[a-z0-9-]+\.)?(?:alicdn\.com|aliexpress-media\.com)$/};
 export const IMAGE_ORIGINS=Object.freeze({
+ samokat:['https://damcdn.samokat.ru/*'],
  ...Object.fromEntries(Object.entries(groceryMedia).map(([store,[host]])=>[store,[`https://${host}/*`]])),
  magnit:['https://images-foodtech.magnit.ru/*','https://ugc-media.prod.ya.magnit.ru/*'],
  ozon_fresh:['https://*.ozone.ru/*'],ozon:['https://*.ozone.ru/*'],wildberries:['https://*.wbbasket.ru/*'],
@@ -25,6 +27,7 @@ export function imagePermissions(ids,regional=false){
  return {origins:[...origins]};
 }
 export function publicImageURL(store,value){
+ if(store==='samokat')return publicSamokatImageURL(value);
  try{const u=new URL(value);
   if(typeof value!=='string'||value.length>2000||u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash)return null;
   if(store==='magnit'&&u.hostname==='ugc-media.prod.ya.magnit.ru')
