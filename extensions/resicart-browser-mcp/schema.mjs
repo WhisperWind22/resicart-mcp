@@ -2,7 +2,7 @@
 import {GROCERY_STORES} from './grocery-stores.mjs';
 import {RETAIL_STORES} from './retail-stores.mjs';
 import {PHARMACY_STORES} from './pharmacy-stores.mjs';
-export const VERSION='0.4.58';
+export const VERSION='0.4.59';
 export const guestGroceryStores=['vkusvill','magnit','lenta','auchan','metro'];
 export const groceryStores=['lavka','ozon_fresh','samokat',...Object.keys(GROCERY_STORES)];
 export const STORES=Object.freeze({

@@ -3,12 +3,10 @@
 <body><main>
 <header><p class="eyebrow">LOCALCART · BROWSER MCP <span id="parser-version"></span> · EXPERIMENTAL</p><h1>Магазины прямо из Chrome</h1><p class="lead">Без отдельного сервера и переноса cookies. Используется ваш вход в этом профиле Chrome.</p></header>
 <section class="notice"><strong>Каталоги и доставка.</strong> Поиск, расширенные карточки, сравнение, фотографии и загруженные отзывы. Продолжение поиска использует сохранённые карточки; Ozon может подгрузить следующую порцию. На Ozon можно применить однозначные фильтры. Видимая подпись доставки сама по себе не подтверждает дом. Адрес доставки Ozon и Лавки можно менять по запросу из чата. Наличие и доставка по адресу не подтверждаются.</section>
-<div class="layout"><section class="card"><h2>1. Разрешите магазины</h2><p>Расширение работает только со своими вкладками выбранных магазинов. Другие вкладки не читаются. Для фотографий запрашивается отдельный доступ к публичным CDN магазинов.</p>
+<div class="layout"><section class="card"><h2>1. Разрешите магазины</h2><p>Расширение работает только со своими вкладками выбранных магазинов. Другие вкладки не читаются. Доступ к сайтам и их серверам фотографий запрашивается вместе.</p>
 <button type="button" id="enable-all-stores" aria-describedby="all-stores-help" disabled>Выбрать все 26 магазинов и запросить доступ</button>
-<p class="small" id="all-stores-help">Запрашиваются только домены магазинов. Активное или сохранённое подключение не меняется.</p>
+<p class="small" id="all-stores-help">Запрашиваются домены всех магазинов и их фотографий. Активное или сохранённое подключение не меняется.</p>
 <p class="small" id="all-stores-status" role="status"></p>
-<button type="button" id="grocery-photos" disabled>Разрешить фото продуктовых сетей</button>
-<p class="small" id="grocery-photos-status" role="status">Внешние домены фото для выбранных сетей. Ашан отдаёт фото с самого сайта. Для состава и БЖУ доступ к фото не нужен.</p>
 <label for="store-filter">Найти магазин</label><input type="search" id="store-filter" placeholder="Название или код магазина" autocomplete="off"><p class="small" id="store-summary" aria-live="polite"></p><div id="stores"></div><p class="small">Поиск по списку не меняет разрешений. Новые каталоги и аптеки выключены по умолчанию. Запросы отправляются выбранным сайтам. Не включайте личные медицинские данные.</p><p class="small">Лавка: расширение пробует её видимый поисковый input. При неоднозначном поле или неподтверждённом обновлении выдачи вернётся ошибка. Чтение уже открытого каталога доступно отдельно.</p></section>
 <section class="card"><h2>2. Подключите свой туннель</h2>
 <label for="tunnel-id">Tunnel ID</label><input id="tunnel-id" type="text" placeholder="tunnel_…" maxlength="80" spellcheck="false" autocomplete="off">

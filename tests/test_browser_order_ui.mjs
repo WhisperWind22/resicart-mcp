@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {STORES,VERSION,permissions} from '../extensions/resicart-browser-mcp/schema.mjs';
+import {imagePermissions} from '../extensions/resicart-browser-mcp/product-image.mjs';
 
 const trusted={isTrusted:true},synthetic={isTrusted:false};
 const idle=(limit_minor=0)=>({state:'idle',limit_minor});
@@ -400,32 +401,31 @@ test('late responses from the other store cannot replace the displayed quote or 
  enter(amount,'465,12');assert.equal(submit.disabled,false);
 }));
 
-test('all-stores button grants exactly known merchant hosts, leaves active tunnel alone and preserves selection for saved reconnect',()=>withUI({active:true},async f=>{
+test('all-stores button requests shops and photos together, leaves active tunnel alone and preserves selection for saved reconnect',()=>withUI({active:true},async f=>{
  const button=f.get('enable-all-stores');
  assert.deepEqual(f.permissionsRequested,[]);
  await button.onclick(synthetic);assert.deepEqual(f.permissionsRequested,[]);
  await button.onclick(trusted);
  const ids=Object.keys(STORES);
  assert.equal(ids.length,26);
- assert.deepEqual(f.permissionsRequested,[permissions(ids)]);
+ const expected={origins:[...new Set([...permissions(ids).origins,...imagePermissions(ids,true).origins])]};
+ assert.deepEqual(f.permissionsRequested,[expected]);
  assert.match(f.get('all-stores-status').textContent,/Отключить.+Подключить сохранённое/);
  assert.deepEqual(f.messages.filter(m=>!['order-view','status'].includes(m.action)),[]);
  await f.poll();assert.equal(f.inputs.filter(input=>input.checked).length,ids.length);
  await f.get('disconnect').onclick();await f.get('reconnect-saved').onclick();
  assert.deepEqual(requests(f,'reconnect'),[control('reconnect',{stores:ids})]);
+ assert.deepEqual(f.permissionsRequested,[expected,expected]);
  assert.equal(requests(f,'forget').length,0);
 }));
 
-test('grocery photo grants are opt-in, scoped to CDNs and never reconnect the tunnel',()=>withUI({},async f=>{
- await f.get('enable-all-stores').onclick(trusted);
- const button=f.get('grocery-photos');
- await button.onclick(synthetic);assert.equal(f.permissionsRequested.length,1);
- await button.onclick(trusted);
- const {origins}=f.permissionsRequested[1];
- assert.ok(origins.includes('https://img.vkusvill.ru/*'));
- assert.ok(origins.includes('https://cdn.metro-cc.ru/*'));
- assert.ok(!origins.some(origin=>origin.includes('ozone.ru')||origin.includes('api.openai.com')));
- assert.deepEqual(f.messages.filter(m=>!['status','order-view'].includes(m.action)),[]);
+test('local reading asks for one selected grocery store and its own photo hosts in one request',()=>withUI({allowed:false},async f=>{
+ const ids=Object.keys(STORES);
+ f.inputs.forEach((box,i)=>{box.checked=['magnit','vkusvill'].includes(ids[i]);});
+ f.get('test-store').value='magnit';
+ await f.get('test').onclick();
+ assert.deepEqual(f.permissionsRequested,[{origins:['https://magnit.ru/*','https://images-foodtech.magnit.ru/*','https://ugc-media.prod.ya.magnit.ru/*']}]);
+ assert.deepEqual(requests(f,'test'),[]);
 }));
 
 test('declining all store permissions leaves selected stores and saved tunnel unchanged',()=>withUI({allowed:false},async f=>{
