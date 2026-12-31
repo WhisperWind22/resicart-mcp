@@ -61,6 +61,7 @@ test('Ozon never treats an unselected apparel size as selected, including the mo
  const row=read({nativeState:apparel(null,'/modal/apparel-aspects?aspect_start_sku=123&from_sku=123&product_id=123&theme=light'),shownSize:null});
  assert.equal(row.selected_variant?.color,color);
  assert.equal(row.selected_variant?.size,null);
+ assert.equal(row.variant_unresolved,true);
  assert.equal(read({nativeState:apparel(null,'/modal/apparel-aspects?from_sku=456&product_id=123'),shownSize:null}).selected_variant,null);
 });
 
@@ -68,6 +69,7 @@ test('Ozon rejects selection drift and ambiguous state while the public URL is u
  for(const params of [{nativeState:apparel(size('456','50 RU'))},{shownSize:'50 RU'},{caption:'Цвет Красный'},{duplicateState:true}]){
   const row=read(params);
   assert.equal(row.selected_variant,null);
+  assert.equal(row.variant_unresolved,true);
   assert.equal(row.price_variant_id,null);
   assert.equal(row.image_variant_id,null);
  }

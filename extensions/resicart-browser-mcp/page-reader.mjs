@@ -17,7 +17,12 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
  if(current.protocol!=='https:'||!d.hosts.includes(current.hostname)||current.port||current.username||current.password)return {error:'WRONG_PAGE'};
  const visible=e=>!!e&&!!e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&getComputedStyle(e).display!=='none';
  const title=clean(document.title,300),intro=clean(document.body?.innerText,1000);
- if(/captcha|smartcaptcha|challenge/i.test(current.pathname)||store==='lamoda'&&/^\/xpvnsulc\/?$/.test(current.pathname)||
+ // The guest gate can replace a search in place, without a title or a CAPTCHA URL.
+ const samokatGate=store==='samokat'&&
+  /^Мы хотим убедиться, что имеем дело именно с вами, а не с ботом\.\s+Пожалуйста, пройдите проверку, чтобы получить доступ к сайту\./iu.test(intro)&&
+  /(?:^|\s)Разверните картинку горизонтально(?=$|[\s.!])/iu.test(intro)&&visible(document.body);
+ if(samokatGate||/captcha|challenge/i.test(current.pathname)&&!(store==='samokat'&&d.product.test(current.pathname))||
+  (store==='lamoda'||store==='samokat')&&/^\/xpvnsulc\/?$/.test(current.pathname)||
   store==='yandex_market'&&/^Вы не робот\?$/i.test(title)||
   /подозрительная активность|доступ ограничен|подтвердите,? что вы|проверка браузера|access denied|verify you are human/i.test(title+' '+intro)||
   [...document.querySelectorAll('iframe[src*="captcha"],iframe[src*="challenge"]')].some(visible))return {error:'CHALLENGE_REQUIRED'};
@@ -272,7 +277,8 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    }
    if(!covered(button,[values[0],values[1],'·',values[2]]))return undefined;
    const mode=fulfillment(values[0]);
-   options.push({method_text:values[0],when_text:values[1],cost_text:values[2],...(mode==='unknown'?{}:{fulfillment_mode:mode})});
+   const selected=/(?:^|\s)selectedButton__[a-zA-Z0-9_-]+(?:\s|$)/u.test(button.getAttribute('class')??'');
+   options.push({method_text:values[0],when_text:values[1],cost_text:values[2],...(selected?{selected:true}:{}),...(mode==='unknown'?{}:{fulfillment_mode:mode})});
   }
   if(!covered(offers[0],buttons.map(button=>caption(button,1000))))return undefined;
   const rows=[...lists[0].querySelectorAll(':scope > li')];if(rows.length>8)return undefined;
@@ -719,6 +725,8 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   const captions=(widget.innerText??'').split('\n').filter(line=>/^Цвет(?:\s|:)/iu.test(line.trim()));
   return captions.length===1&&bounded(captions[0],90)?.replace(/^Цвет\s*:?\s*/iu,'').toLowerCase()===color.toLowerCase();
  };
+ // A visible but unresolved selector is not evidence of a single-variant product.
+ let variantControls=false,missingSelection=false;
  const ozonApparelVariant=(widget,id)=>{
   const items=ozonWidgetState('universalAspects')?.items;
   if(!Array.isArray(items)||items.length>24)return null;
@@ -731,6 +739,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   };
   const colors=active('imageAspect'),sizes=active('sizeAspect');
   if(!colors||colors.length>1||!sizes||sizes.length>1)return null;
+  missingSelection=items.some(item=>item?.type==='sizeAspect'&&!sizes.length||item?.type==='imageAspect'&&!colors.length);
   let size=null,color=null;
   // The chosen size is a swatch, not one of the neighboring size links.
   const renderedSizes=[...widget.querySelectorAll('.pdp_fa8 .tsCompactControl400Small')].filter(visible);
@@ -760,7 +769,14 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   return size||color?variantRecord(id,size,color,'ozon_web_aspects'):null;
  };
  const ozonVariant=url=>{
-  const widget=uniqueVisible('[data-widget="webAspects"],[data-widget="universalAspects"]');
+  const widgets=document.querySelectorAll('[data-widget="webAspects"],[data-widget="universalAspects"]');
+  if(widgets.length>64){variantControls=true;return null;}
+  let widget=null;
+  for(const node of widgets)if(visible(node)){
+   variantControls=true;
+   if(widget)return null;
+   widget=node;
+  }
   const id=variantID(identity(url));
   if(!widget||!id||!outsideCommerce(widget))return null;
   if(widget.getAttribute('data-widget')==='universalAspects')return ozonApparelVariant(widget,id);
@@ -769,7 +785,11 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   const choices={size:null,color:null};
   for(const aspect of aspects){
    const key=typeof aspect?.aspectKey==='string'?aspect.aspectKey.toLowerCase():'';
-   if(key!=='size'&&key!=='color')continue;
+   if(key!=='size'&&key!=='color'){
+    const active=Array.isArray(aspect?.variants)&&aspect.variants.length<=100?aspect.variants.filter(v=>v?.active===true):[];
+    if(active.length!==1||active[0].sku!==id)missingSelection=true;
+    continue;
+   }
    const variants=aspect.variants;
    if(choices[key]!==null||!Array.isArray(variants)||variants.length>100)return null;
    const active=variants.filter(item=>item?.active===true);
@@ -791,6 +811,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   if(!selectors[store])return null;
   const candidates=[...document.querySelectorAll(selectors[store])].filter(visible);
   if(!candidates.length)return store==='ozon'&&!fresh?ozonVariant(url):null;
+  variantControls=true;
   if(candidates.length!==1)return null;
   const root=candidates[0];
   if(root.closest?.('aside,[role="dialog"],[data-testid="cart"],[data-testid="checkout"]'))return null;
@@ -823,6 +844,17 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   }
   return variantRecord(id,choices.size,choices.color,'visible_dom');
  };
+ function flexibleDelivery(){
+  const faq=uniqueVisible('nav[class*="Drawer_drawer__"] [class*="FaqDrawer_root__"]');
+  if(!faq)return false;
+  const rows=faq.querySelectorAll(':scope > [class*="Accordion_accordion__"]');
+  if(rows.length>40)return false;
+  const matches=[...rows].filter(row=>clean(uniqueVisible(':scope > [class*="Accordion_header__"] [class*="Accordion_title__"]',row)?.innerText)==='Можно сделать заказ на любую сумму?');
+  if(matches.length!==1)return false;
+  const body=uniqueVisible(':scope > [class*="Accordion_content__"]',matches[0]);
+  return !!body&&body.clientHeight>0&&body.scrollHeight<=body.clientHeight+1&&
+   clean(body.innerText).startsWith('Да, теперь можно не добирать минимальную сумму заказа. Вы можете выбрать гибкие условия доставки при оформлении.');
+ }
  const samokatMain=()=>uniqueVisible('main');
  const samokatCard=':is([data-testid="product-card"],article[itemtype="https://schema.org/Product"])';
  const samokatPrice='[data-testid="product-price"],[itemprop="price"]';
@@ -1205,6 +1237,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   const rating=Number.isFinite(ratingValue)&&ratingValue>=0&&ratingValue<=5?{value:ratingValue,count:Number.isSafeInteger(ratingCount)&&ratingCount>=0?ratingCount:null,scope:'unknown',source:'json_ld'}:null;
   rows.push({url,name,sku:identity(url),brand:clean(brandNode?.innerText||structured?.brand?.name||(typeof structured?.brand==='string'?structured.brand:''),100)||null,
    price_text:visiblePrice||ldPrice||null,price_source:visiblePrice?'visible_dom':ldPrice?'json_ld':null,price_candidates:candidates,selected_variant,
+    ...(variantControls&&(!selected_variant||missingSelection)?{variant_unresolved:true}:{}),
    price_variant_id,image_variant_id:boundGallery&&image_urls.length?selectedID:null,
    image_url:image_urls[0]??(fashion||store==='yandex_market'?null:photo(document.querySelector('meta[property="og:image"]')?.content)),image_urls,
    description:description.slice(0,12000).toWellFormed()||null,description_source:domDescription?'visible_dom':structuredDescription?'json_ld':null,description_truncated:description.length>12000,characteristics,rating,...(!publicProductOnly?{delivery:productDelivery(url)}:{}),available:null,price_verified:false});
@@ -1310,8 +1343,59 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    add(url,observation.name,observation.price,observation.image);
    if(observation.navigation&&rows.at(-1)?.url===url)rows.at(-1).navigation_url=observation.navigation;
   }
+  const lavkaCard='[data-testid="product-card"]',lavkaLink='a[data-type="product-card-link"][href]';
+  function lavkaCardPrice(card){
+   const block=uniqueVisible('[data-testid="price-block"]',card);
+   if(!block||!outsideCommerce(block)||block.closest(lavkaCard)!==card||block.querySelector(lavkaCard))return;
+   const amountSlots='[data-testid="price-text"],[data-testid="price-old-text"]';
+   const slotSelector='[role="text"],'+amountSlots;
+   const slots=block.querySelectorAll(slotSelector);
+   if(slots.length>3||[...slots].some(node=>!outsideCommerce(node)))return;
+   const caption=bounded(block.innerText,180);
+   if(!caption)return;
+   const display=text=>({price_text:text,price_source:'visible_dom'});
+   const observation=(text,discount)=>({...display(text),price_candidates:[{text,source:'visible_dom'}],
+    ...(discount?{lavka_catalog_discount:discount}:{})});
+   const fallback=display(caption);
+   const [role,current,old]=['[role="text"]',...amountSlots.split(',')].map(selector=>{
+    const nodes=block.querySelectorAll(selector);
+    return nodes.length===1&&visible(nodes[0])?nodes[0]:null;
+   });
+   if(!role||!current||role===current||old&&(old===role||old===current)||slots.length!==(old?3:2)||
+    card.querySelectorAll(amountSlots).length!==(old?2:1))return fallback;
+   const roleText=bounded(role.innerText,180),currentText=readPriceText(current,80,null,64);
+   const oldText=old?bounded(old.innerText,80):null;
+   // The accessible caption and rendered slots may be nested or siblings.
+   // Account for every rendered character before emitting a numeric candidate.
+   const compact=text=>text.replace(/\s/gu,'');
+   const parts=[...slots].filter(node=>!node.parentElement?.closest(slotSelector));
+   const extraLabels=[block,...slots].flatMap(node=>{
+    const label=clean(node.getAttribute('aria-label'),181);
+    return label&&label!==bounded(node.innerText,180)&&label!==roleText?[label]:[];
+   });
+   if(extraLabels.length)return display(bounded([caption,...new Set(extraLabels)].join(' · '),180)??caption);
+   if(compact(caption)!==compact(parts.map(node=>node.innerText).join('')))return fallback;
+   const rubles='((?:\\d{1,3}(?: \\d{3})+|\\d+)(?:[.,]\\d{1,2})?) ?₽';
+   const exact=new RegExp(`^${rubles}$`,'u');
+   const minor=amount=>{
+    if(!amount)return null;
+    const [whole,fraction='']=amount.replaceAll(' ','').split(/[.,]/u);
+    const value=Number(whole+fraction.padEnd(2,'0'));
+    return Number.isSafeInteger(value)&&value>0?value:null;
+   };
+   const readAmount=text=>minor(text?.match(exact)?.[1]);
+   const currentMinor=readAmount(currentText);
+   if(currentMinor===null)return fallback;
+   if(!old)return currentMinor===readAmount(roleText)&&readPriceText(role,80,null,64)===roleText?observation(currentText):fallback;
+   const discount=roleText?.match(new RegExp(`^${rubles} вместо обычной цены ${rubles}$`,'iu'));
+   const oldMinor=readAmount(oldText);
+   return discount&&currentMinor===minor(discount[1])&&oldMinor===minor(discount[2])&&currentMinor<oldMinor?
+    observation(roleText,{current_text:currentText,old_text:oldText}):fallback;
+  }
   function standardCard(a,url){
-   let card=a.closest('.product-card,.x-product-card,article,[data-testid="product-card"],[data-index],[itemtype="https://schema.org/Product"]');
+   const lavka=store==='lavka';
+   const nativeLavka=lavka?a.closest(lavkaCard):null;
+   let card=nativeLavka??a.closest('.product-card,.x-product-card,article,[data-testid="product-card"],[data-index],[itemtype="https://schema.org/Product"]');
    if(!card){card=a;for(let n=0;n<4&&card.parentElement;n++){
     if(card.querySelector('img')&&/₽|руб\.?/i.test(card.innerText))break;
     if(card.parentElement.querySelectorAll('a[href]').length>12)break;card=card.parentElement;
@@ -1319,7 +1403,7 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    const img=card.querySelector('img');
    const name=card.querySelector('[itemprop="name"],.product-card__name,.x-product-card-description__product-name,[data-testid="product-name"],[class*="product-title"]');
    const priceSelector='[itemprop="price"],[class*="price"],[data-testid="product-price"]';
-   const price=card.querySelector(priceSelector);
+   const price=lavka?null:card.querySelector(priceSelector);
    let priceText=readPriceText(price);
    if(price&&!priceText)for(const candidate of [...card.querySelectorAll(priceSelector)].slice(0,30)){priceText=readPriceText(candidate);if(priceText)break;}
    if(!priceText&&store==='ozon')priceText=ozonTilePrice(card,url);
@@ -1330,7 +1414,25 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
    const linkedName=store==='ozon'?[...card.querySelectorAll('a[href]')].slice(0,30)
     .filter(link=>canonical(link.href)===url).map(link=>clean(link.title||link.innerText))
     .filter(catalogName).at(-1):null;
-   add(url,[name?.innerText,linkedName,a.title,img?.alt,a.innerText].find(catalogName),priceText,productPhoto(img,url),cardFacts(card,url));
+   const facts=cardFacts(card,url);
+   let packedTitle,lavkaTitle,lavkaPrice;
+   if(nativeLavka&&facts){
+    const link=uniqueVisible(lavkaLink,card);
+    if(link&&link!==a&&identity(link.href)===identity(url))return;
+    const heading=uniqueVisible('h3',card);
+    if(heading&&outsideCommerce(heading)&&heading.closest(lavkaCard)===card){
+     lavkaTitle=heading.innerText;
+     if(link===a&&visible(card))lavkaPrice=lavkaCardPrice(card);
+    }
+    // The image alt omits the pack; innerText can join the brand and amount.
+    if(lavkaTitle&&link===a&&heading.children.length===2&&heading.lastElementChild.matches('span[class*="extraText__"]')){
+     const title=bounded(heading.firstElementChild.innerText,240)?.replaceAll('\u00ad','');
+     const amount=bounded(heading.lastElementChild.innerText,50);
+     if(title&&amount&&visible(heading.firstElementChild)&&visible(heading.lastElementChild))
+      packedTitle=`${title} ${amount}`;
+    }
+   }
+   add(url,[packedTitle,name?.innerText,lavkaTitle,linkedName,a.title,img?.alt,a.innerText].find(catalogName),priceText,productPhoto(img,url),lavkaPrice?{...facts,...lavkaPrice}:facts);
   }
   const readCard={yandex_market:marketCard,samokat:samokatCatalogCard,aliexpress:aliCatalogCard}[store]??standardCard;
   for(const a of catalogAnchors.slice(0,2500)){
@@ -1348,5 +1450,10 @@ export function readPage({store,kind='catalog',limit=10,expectedURL,expectedQuer
   document_visibility:['visible','hidden'].includes(document.visibilityState)?document.visibilityState:'unknown'
  };
  if(search_navigation?.tail_sku&&!rows.some(row=>identity(row.url)===search_navigation.tail_sku))search_navigation.tail_sku=null;
- return finish({items:rows.slice(0,limit),...(groceryDetails&&kind==='product'&&store==='ozon'?ozonFood():{}),...detailsState,...(price_ui?{price_ui}:{}),...(fresh?{fresh_membership_source:freshSource}:{}),...(search_navigation?{search_navigation}:{}),...(expectedQuery!==undefined?{search_query:expectedQuery,...(!fresh?{catalog_signature}:{})}:{})});
+ const samokatCatalog=store==='samokat'&&kind==='catalog';
+ const profile=samokatCatalog&&uniqueVisible('header button[class*="ProfileButton_control__"]');
+ const guest=profile&&clean(profile.innerText)==='Войти';
+ const flexible=samokatCatalog&&flexibleDelivery();
+ return finish({items:rows.slice(0,limit),...(guest?{guest_catalog:true}:{}),...(flexible?{delivery_hint:{status:'flexible_minimum_waiver'}}:{}),
+  ...(groceryDetails&&kind==='product'&&store==='ozon'?ozonFood():{}),...detailsState,...(price_ui?{price_ui}:{}),...(fresh?{fresh_membership_source:freshSource}:{}),...(search_navigation?{search_navigation}:{}),...(expectedQuery!==undefined?{search_query:expectedQuery,...(!fresh?{catalog_signature}:{})}:{})});
 }

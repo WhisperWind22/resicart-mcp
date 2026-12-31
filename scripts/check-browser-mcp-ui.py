@@ -8,6 +8,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
@@ -38,6 +39,13 @@ async def main():
             cart_events = []
             lavka_events = []
             marketplace_events = []
+            ozon_product_path = '/product/fixture-shirt-123/'
+            ozon_product_url = 'https://www.ozon.ru' + ozon_product_path
+            ozon_photo_url = 'https://ir.ozone.ru/s3/multimedia/fixture-shirt-123.png'
+            ozon_description = 'Fixture shirt product details'
+            # A decodable 2×2 PNG; signature-only media fixtures cannot test an <img>.
+            ozon_photo_png = ('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGNQCKwC'
+                              'IgYIBQAYWgOtl3r3HQAAAABJRU5ErkJggg==')
             market_header = '''<header><div data-zone-name="profile"><img width="24" height="24"
                 src="https://avatars.mds.yandex.net/get-yapic/111/fixture/normal"></div></header>'''
             wb_header = '''<header><a data-testid="profile" href="/lk" onmouseover="document.querySelector('aside').hidden=false"
@@ -98,6 +106,13 @@ async def main():
                         unexpected.append(url)
                         await cdp.send('Fetch.failRequest', {'requestId': event['requestId'], 'errorReason': 'BlockedByClient'})
                     return
+                if url == ozon_photo_url:
+                    await cdp.send('Fetch.fulfillRequest', {
+                        'requestId': event['requestId'], 'responseCode': 200,
+                        'responseHeaders': [{'name': 'Content-Type', 'value': 'image/png'}],
+                        'body': ozon_photo_png,
+                    })
+                    return
                 if url == 'https://avatars.mds.yandex.net/get-yapic/111/fixture/normal':
                     return await respond()
                 if url.startswith('https://lavka.yandex.ru/'):
@@ -145,6 +160,12 @@ async def main():
                         return await respond()
                     if path == '/favicon.ico':
                         return await respond()
+                    if path == '/search?q=oats':
+                        return await respond('''<div class="ProductCard">
+                            <a class="ProductCard__link" href="/goods/oats-501/">Хлопья 500 г</a>
+                            <div class="ProductCard__priceBlock"><span class="Price--label">110 ₽ /шт</span>
+                            <del>140 ₽</del><div class="ProductCard__notice">По&nbsp;карте лояльности по&nbsp;10.01 только онлайн</div></div>
+                            </div>''', html=True)
                     if path == '/search?q=salt':
                         return await respond(f'''<div class="ProductCard"><a class="ProductCard__link" href="{product_path}">Fixture salt 500&amp;nbsp;г</a><span itemprop="brand">Brand</span><span class="Price--label">50 ₽ /шт</span><div class="ProductCard__Rest">В наличии 3 шт</div></div>''', html=True)
                     if path == product_path:
@@ -290,10 +311,16 @@ async def main():
                 if store:
                     if store == 'lamoda' and challenge['lamoda']:
                         await respond('<title>Проверка браузера</title><h1>Подтвердите, что вы человек</h1>', html=True);return
-                    product = {'ozon':'/product/fixture-shirt-123/','wildberries':'/catalog/456/detail.aspx','lamoda':'/p/fixture789/shirt/','lavka':'/product/milk123/'}[store]
+                    product = {'ozon':ozon_product_path,'wildberries':'/catalog/456/detail.aspx','lamoda':'/p/fixture789/shirt/','lavka':'/product/milk123/'}[store]
                     if product in url:
                         data = {'@type':'Product','name':'Fixture shirt','url':url.split('?')[0],'offers':{'price':'1200','priceCurrency':'RUB'}}
-                        body = '<h1>Fixture shirt</h1><script type="application/ld+json">'+json.dumps(data)+'</script>'
+                        body = '<h1>Fixture shirt</h1>'
+                        if store == 'ozon':
+                            # Advertise the photo without loading it from the merchant page.
+                            data.update(url=ozon_product_url, sku='123', image=[ozon_photo_url])
+                            body += f'''<p itemprop="description">{ozon_description}</p>
+                                <dl data-widget="webCharacteristics"><dt>Материал</dt><dd>Хлопок</dd></dl>'''
+                        body += '<script type="application/ld+json">'+json.dumps(data)+'</script>'
                     else:
                         body = f'''<title>Fixture shop</title><style>article{{display:block;margin:10px}}</style>
                         <input type="hidden" value="fixture-private-token"><p>private account address must not be exported</p>
@@ -318,12 +345,24 @@ async def main():
             assert await page.locator('#parser-version').inner_text() == version
             print('fixture: extension UI loaded',flush=True)
             # Exercise actual chrome.tabs / scripting in the extension's isolated world.
+            # Observe the real local IPC without supplying or changing any reply.
+            await worker.evaluate("""url => {
+                globalThis.fixtureLocalReads = [];
+                chrome.runtime.onMessage.addListener((message, sender) => {
+                    if (sender.url === url && message?.target === 'localcart-control' &&
+                            message.action === 'test') {
+                        const {method, args} = message;
+                        globalThis.fixtureLocalReads.push({method, store: args?.store, url: args?.url ?? null});
+                    }
+                });
+            }""", settings_url)
             await page.select_option('#test-store', 'ozon')
             await page.locator('#test-query').fill('shirt')
             await page.locator('#test').click()
             print('fixture: local read started',flush=True)
-            await expect(page.locator('#test-result')).to_contain_text('Fixture shirt', timeout=10000)
-            local_result=json.loads(await page.locator('#test-result').inner_text())
+            local_json = page.locator('details #test-result')
+            await expect(local_json).to_contain_text('Fixture shirt', timeout=10000)
+            local_result=json.loads(await local_json.text_content())
             assert local_result['items'][0]['name']=='Fixture shirt'
             assert local_result['address_verified'] is False
             assert 'private account' not in json.dumps(local_result)
@@ -333,13 +372,67 @@ async def main():
                 return alarm.scheduledTime - Date.now();
             }""")
             assert 0 < idle_ms <= 60000, idle_ms
+            results = page.locator('#test-results')
+            card = results.locator('article')
+            await expect(card).to_have_count(1)
+            await expect(card).to_be_visible()
+            await expect(card).to_contain_text('Fixture shirt')
+            link = card.get_by_role('link')
+            await expect(link).to_be_visible()
+            await expect(link).to_have_attribute('href', ozon_product_url)
+            assert await link.evaluate("""a => !a.target || a.target === '_self' ||
+                (a.target === '_blank' && a.relList.contains('noreferrer'))""")
+            assert not any(url in (ozon_product_url, ozon_photo_url) for url, _ in requests)
+            original_card = await card.element_handle()
+            await card.get_by_role('button', name='Подробнее', exact=True).click()
+            await expect(card).to_contain_text(ozon_description, timeout=10000)
+            assert any(url == ozon_product_url for url, _ in requests)
+            assert await card.evaluate('(node, original) => node === original', original_card)
+            assert not any(url == ozon_photo_url for url, _ in requests)
+
+            # The MV3 worker may have started before browser-wide Fetch.enable.
+            # Route its existing network session as well as future CDP targets.
+            async def worker_photo(route):
+                requests.append((route.request.url, route.request.headers))
+                await route.fulfill(content_type='image/png', body=base64.b64decode(ozon_photo_png))
+
+            await context.route(ozon_photo_url, worker_photo)
+            await card.get_by_role('button', name='Показать фото', exact=True).click()
+            photo = card.locator('img')
+            photo_error = card.get_by_role('status').filter(has_text=re.compile(r' · [A-Z_]+$'))
+            await expect(photo.or_(photo_error)).to_be_visible(timeout=10000)
+            if await photo_error.is_visible():
+                code = (await photo_error.inner_text()).rsplit(' · ', 1)[-1]
+                count = sum(url == ozon_photo_url for url, _ in requests)
+                raise AssertionError(f'Local photo failed: {code}; intercepted CDN requests: {count}')
+            await expect(photo).to_be_visible()
+            await expect(photo).to_have_attribute(
+                'src', re.compile(rf'^blob:chrome-extension://{re.escape(extension_id)}/'))
+            await expect(photo).to_have_js_property('naturalWidth', 2)
+            await expect(photo).to_have_js_property('naturalHeight', 2)
+            assert await card.evaluate('(node, original) => node === original', original_card)
+            await original_card.dispose()
+            await context.unroute(ozon_photo_url, worker_photo)
+            assert sum(url == ozon_photo_url for url, _ in requests) == 1
+            assert await worker.evaluate('globalThis.fixtureLocalReads') == [
+                {'method': 'search_browser_products', 'store': 'ozon', 'url': None},
+                {'method': 'get_browser_product', 'store': 'ozon', 'url': ozon_product_url},
+                {'method': 'view_browser_product_image', 'store': 'ozon', 'url': ozon_product_url},
+            ]
+            assert not any(url.startswith('https://api.openai.com/') for url, _ in requests)
+
+            await page.select_option('#test-store', 'wildberries')
+            await expect(card).to_have_count(0)
+            await expect(results.locator('img')).to_have_count(0)
+            await expect(results).not_to_contain_text('Fixture shirt')
+            await expect(local_json).not_to_contain_text('Fixture shirt')
             new_store = page.get_by_role('checkbox', name='Магнит', exact=True)
             await new_store.check()
             await page.select_option('#test-store', 'magnit')
             await page.locator('#test-query').fill('milk')
             await page.locator('#test').click()
-            await expect(page.locator('#test-result')).to_contain_text('Fixture milk', timeout=10000)
-            milk = json.loads(await page.locator('#test-result').inner_text())['items'][0]
+            await expect(local_json).to_contain_text('Fixture milk', timeout=10000)
+            milk = json.loads(await local_json.text_content())['items'][0]
             assert milk['url'] == 'https://magnit.ru/product/123-milk'
             assert milk['prices'][0]['amount'] == 79.99
             for title in ('Лента','METRO'):
@@ -356,7 +449,7 @@ async def main():
                 command(2,'tools/list'),
                 command(3,'tools/call',{'name':'localcart_echo','arguments':{'text':'connected'}}),
                 command(4,'tools/call',{'name':'search_browser_products','arguments':{'store':'ozon','query':'shirt','limit':2}}),
-                command(5,'tools/call',{'name':'get_browser_product','arguments':{'store':'ozon','url':'https://www.ozon.ru/product/fixture-shirt-123/'}}),
+                command(5,'tools/call',{'name':'get_browser_product','arguments':{'store':'ozon','url':ozon_product_url}}),
                 command(6,'tools/call',{'name':'search_browser_products','arguments':{'store':'wildberries','query':'shirt','limit':1}}),
             ])
             await page.locator('#connect').click()
@@ -661,6 +754,11 @@ async def main():
             assert offer['brand']=='Brand'
             estimate=await grocery_call('plan_grocery_list','vkusvill',items=[{'url':offer['url'],'quantity':4}])
             assert estimate['goods_minor']==20000 and estimate['items'][0]['stock_warning']=='insufficient_displayed'
+            oats=(await grocery_call('search_browser_products','vkusvill',query='oats'))['items'][0]
+            assert oats['price_text']=='110 ₽ По карте лояльности по 10.01 только онлайн'
+            assert oats.get('price_per_base_minor') is None
+            conditional=await grocery_call('plan_grocery_list','vkusvill',items=[{'url':oats['url'],'quantity':1}])
+            assert conditional['goods_minor'] is None
             for shop,expected in [('magnit',15998),('lenta',None),('metro',None)]:
                 found=await grocery_call('search_browser_products',shop,query='milk')
                 lines=[{'url':found['items'][0]['url'],'quantity':2}]
@@ -697,7 +795,7 @@ async def main():
             await context.close()
             print(json.dumps({'chromium_fixture_smoke':'passed','tunnel_commands':len(replies),
                 'live_requests':0,'real_extension':True,'permission_dialog_tested':False,
-                'checks':['real_DOM','isolated_world','current_runtime_IPC','local_read','initialize','tools_list','echo','Ozon_search_and_product','WB_search','Yandex_Market_search_and_product','marketplace_cart_review_and_manual_handoff','settings_close_and_reopen','diagnostics','challenge_pause','manual_resume','key_isolation','disconnect_and_reopen','responsive_layout']},ensure_ascii=False))
+                'checks':['real_DOM','isolated_world','current_runtime_IPC','local_read','local_product_card_and_photo','initialize','tools_list','echo','Ozon_search_and_product','WB_search','Yandex_Market_search_and_product','marketplace_cart_review_and_manual_handoff','settings_close_and_reopen','diagnostics','challenge_pause','manual_resume','key_isolation','disconnect_and_reopen','responsive_layout']},ensure_ascii=False))
 
 if __name__ == '__main__':
     asyncio.run(main())

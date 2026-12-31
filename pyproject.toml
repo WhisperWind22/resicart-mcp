@@ -18,6 +18,8 @@ classifiers = [
 ]
 dependencies = [
     "mcp>=2.2,<3",
+    "anyio>=4.9,<5",
+    "httpx2>=2.5,<3",
     "curl_cffi>=0.11,<1",
 ]
 
@@ -28,6 +30,9 @@ browser-vault = ["keyring==25.7.0"]
 
 [project.scripts]
 resicart-mcp = "ozon_mcp.fashion_tools:main"
+resicart-hybrid = "ozon_mcp.hybrid:main"
+resicart-browser-host = "ozon_mcp.browser_bridge:host_main"
+resicart-browser-install = "ozon_mcp.browser_bridge:install_main"
 ozon-mcp = "ozon_mcp.fashion_tools:main"
 localcart-browser-vault = "ozon_mcp.browser_vault:main"
 

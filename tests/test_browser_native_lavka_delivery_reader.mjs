@@ -4,7 +4,7 @@ import {readPage} from '../extensions/resicart-browser-mcp/page-reader.mjs';
 
 // Synthetic native roles/testids; no saved addresses, provider HTML or account state.
 function fixture({open=true,modalCount=1,foreignModal=false,roots=1,heading='Условия доставки',hidden=false,
- optionExtra='',bodyExtra='',rowExtra='',rootExtra='',modalExtra='',wrongOption=false,duplicateCaption=false,optionHidden=false,
+ optionExtra='',bodyExtra='',rowExtra='',rootExtra='',modalExtra='',wrongOption=false,duplicateCaption=false,optionHidden=false,selected=-1,
  oversized=false,tariffCount=3,duplicateList=false,duplicateTrigger=false,duplicateButton=false,disabled=false,
  triggerHidden=false,navigates=false,throws=false,store='lavka',challenge=false}={}){
  const prior=Object.fromEntries(['document','location','getComputedStyle'].map(k=>[k,globalThis[k]]));
@@ -14,7 +14,7 @@ function fixture({open=true,modalCount=1,foreignModal=false,roots=1,heading='У�
  infos.querySelectorAll=s=>s===':scope > button'?[infoButton]:[];
  const optionRows=['on-demand-radio-button','personal-logistic-radio-button'].map((type,i)=>{
   const title=el(i?'Подождать':'Быстрее'),when=el(i?'до 100 мин':'7–30 мин'),cost=el(oversized?'x'.repeat(301):i?'0 ₽':'129 ₽ при заказе');
-  const row=el(title.innerText+' '+when.innerText+' · '+cost.innerText+optionExtra,{'data-testid':wrongOption?'address-save-button':type,type:'button'},!optionHidden||i!==0);
+  const row=el(title.innerText+' '+when.innerText+' · '+cost.innerText+optionExtra,{'data-testid':wrongOption?'address-save-button':type,type:'button',class:i===selected?'button selectedButton__test':'unselectedButton__test'},!optionHidden||i!==0);
   row.click=()=>{throw Error('Mode selection must never execute');};
   row.querySelectorAll=s=>s==='[data-testid="select-radio-button-title"]'?Array(duplicateCaption?2:1).fill(title):s==='[data-testid="select-radio-button-subtitle-left"]'?[when]:s==='[data-testid="select-radio-button-subtitle-right"]'?[cost]:[];
   return row;
@@ -54,6 +54,9 @@ test('Lavka native delivery terms preserve both fee captions and threshold rows 
  assert.deepEqual(r.delivery.terms.options,[{method_text:'Быстрее',when_text:'7–30 мин',cost_text:'129 ₽ при заказе'},{method_text:'Подождать',when_text:'до 100 мин',cost_text:'0 ₽'}]);
  assert.deepEqual(r.delivery.terms.tariffs,[{order_total_text:'0 ₽',delivery_cost_text:'Доставка 129 ₽'},{order_total_text:'1000 ₽',delivery_cost_text:'Доставка 109 ₽'},{order_total_text:'2000 ₽',delivery_cost_text:'Бесплатная доставка'}]);
  assert.equal(r.delivery.terms.available,undefined);assert.deepEqual(r.delivery_ui,{prepare_available:false,terms_modal_open:true});
+});
+test('Lavka reads the selected button without changing the delivery method',()=>{
+ assert.deepEqual(run({selected:1}).delivery.terms.options.map(option=>option.selected),[undefined,true]);
 });
 test('delivery terms reject hidden, foreign, ambiguous or unrecognized native content',()=>{
  for(const options of [{open:false},{hidden:true},{modalCount:2},{foreignModal:true},{roots:2},{heading:'Address selection'},{wrongOption:true},{duplicateCaption:true},{optionHidden:true},{oversized:true},{tariffCount:9},{duplicateList:true},{optionExtra:' Insurance fee'},{bodyExtra:' Insurance fee'},{rowExtra:' Service fee'},{rootExtra:' Additional fee'},{store:'ozon'}])assert.equal(run(options).delivery?.terms,undefined,JSON.stringify(options));

@@ -1,0 +1,2461 @@
+{
+  "version": "0.4.64",
+  "tools": [
+    {
+      "name": "search_grocery_list",
+      "description": "Search up to five grocery needs in one store. Review title matches before comparing orders. weight_estimate is indicative only, never a pack or order quote. No automatic substitution, account, address or cart action.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "lavka",
+              "samokat",
+              "vkusvill"
+            ]
+          },
+          "rules": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "labels": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 4,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "lactose_free",
+                    "gluten_free",
+                    "sugar_free",
+                    "no_added_sugar"
+                  ]
+                }
+              },
+              "brands": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "excluded_brands": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "excluded_ingredients": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "allowed_urls": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "fat_min_pct": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "fat_max_pct": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "pack": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "amount",
+                  "unit"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000000
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "g",
+                      "ml"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "default": "brief"
+          },
+          "guest_only": {
+            "type": "boolean",
+            "description": "Samokat only. Exclude offers without the catalog sign-in prompt."
+          },
+          "search_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 20,
+            "description": "Maximum returned catalog cards per query before title matching."
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "required": [
+                "query",
+                "need"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "need": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "amount",
+                    "unit"
+                  ],
+                  "properties": {
+                    "amount": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10000000
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "g",
+                        "ml",
+                        "pcs",
+                        "pieces"
+                      ]
+                    }
+                  },
+                  "description": "pcs counts whole packs; pieces counts individual items in explicitly numbered packs, e.g. 10 eggs."
+                },
+                "rules": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [],
+                  "properties": {
+                    "labels": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 4,
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "lactose_free",
+                          "gluten_free",
+                          "sugar_free",
+                          "no_added_sugar"
+                        ]
+                      }
+                    },
+                    "brands": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "excluded_brands": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "excluded_ingredients": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "allowed_urls": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    },
+                    "fat_min_pct": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "fat_max_pct": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "pack": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "amount",
+                        "unit"
+                      ],
+                      "properties": {
+                        "amount": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000000
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "g",
+                            "ml"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "preferred_brands": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 10,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "store",
+          "lines"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "compare_grocery_orders",
+      "description": "Estimate one store or compare up to 5 using recent equivalent products, including guest catalogs. Max 12 lines total, 20 URLs/store. Cheapest eligible SKU per line. Include minimum, mandatory fees and delivery in kopecks only when known. Caller scenarios, not verified checkout. No cart change.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stores": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "store"
+              ],
+              "properties": {
+                "store": {
+                  "type": "string",
+                  "enum": [
+                    "lavka",
+                    "samokat",
+                    "vkusvill",
+                    "magnit",
+                    "lenta",
+                    "auchan",
+                    "metro"
+                  ]
+                },
+                "payment": {
+                  "type": "string",
+                  "enum": [
+                    "ordinary",
+                    "store_card"
+                  ],
+                  "default": "ordinary",
+                  "description": "store_card only for Lenta when explicitly requested (С Картой №1)."
+                },
+                "guest_only": {
+                  "type": "boolean",
+                  "description": "Samokat only: use only prices observed with the visible sign-in button in the catalog. Does not sign out or change the address. Set terms.delivery_minor to 0 for user-specified free delivery."
+                },
+                "fixed_fees": {
+                  "type": "boolean",
+                  "description": "Only true when fees_minor is confirmed fixed for any order size, including a split. Otherwise single-store quotes only."
+                },
+                "context_revision": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "Lavka only: reuse recent observed delivery terms from get_browser_delivery_context."
+                },
+                "terms": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [],
+                  "description": "Caller scenario, kopecks. Only use explicitly supplied conditions. Never fill unknown costs with zero.",
+                  "properties": {
+                    "minimum_minor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000
+                    },
+                    "fees_minor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000,
+                      "description": "All mandatory charges including packaging, excluding delivery."
+                    },
+                    "delivery_minor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000
+                    },
+                    "tariffs": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 8,
+                      "description": "Instead of fixed delivery. Increasing inclusive goods thresholds.",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "from_minor",
+                          "delivery_minor"
+                        ],
+                        "properties": {
+                          "from_minor": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000000
+                          },
+                          "delivery_minor": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000000
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "rules": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "labels": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 4,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "lactose_free",
+                    "gluten_free",
+                    "sugar_free",
+                    "no_added_sugar"
+                  ]
+                }
+              },
+              "brands": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "excluded_brands": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "excluded_ingredients": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "allowed_urls": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "fat_min_pct": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "fat_max_pct": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "pack": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "amount",
+                  "unit"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000000
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "g",
+                      "ml"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "max_total_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "Whole order budget in kopecks including delivery and fees. Annotates single and split totals; does not filter the ranking."
+          },
+          "max_premium_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "Explicit extra cost allowed for preferred brands versus the same store total. Requires max_total_minor and fixed_fees:true. Separate proposal only, not applied to ranking or split."
+          },
+          "preview": {
+            "type": "boolean",
+            "default": false,
+            "description": "Show selected products, whole packs and proportional excess value for each proposal. No cart actions."
+          },
+          "groups": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "lines"
+              ],
+              "properties": {
+                "rules": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [],
+                  "properties": {
+                    "labels": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 4,
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "lactose_free",
+                          "gluten_free",
+                          "sugar_free",
+                          "no_added_sugar"
+                        ]
+                      }
+                    },
+                    "brands": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "excluded_brands": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "excluded_ingredients": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "allowed_urls": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    },
+                    "fat_min_pct": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "fat_max_pct": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "pack": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "amount",
+                        "unit"
+                      ],
+                      "properties": {
+                        "amount": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000000
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "g",
+                            "ml"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "lines": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 12,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "need",
+                      "urls_by_store"
+                    ],
+                    "properties": {
+                      "need": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "amount",
+                          "unit"
+                        ],
+                        "properties": {
+                          "amount": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10000000
+                          },
+                          "unit": {
+                            "type": "string",
+                            "enum": [
+                              "g",
+                              "ml",
+                              "pcs",
+                              "pieces"
+                            ]
+                          }
+                        },
+                        "description": "pcs counts whole packs; pieces counts individual items in explicitly numbered packs, e.g. 10 eggs."
+                      },
+                      "rules": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [],
+                        "properties": {
+                          "labels": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 4,
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "lactose_free",
+                                "gluten_free",
+                                "sugar_free",
+                                "no_added_sugar"
+                              ]
+                            }
+                          },
+                          "brands": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 10,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            }
+                          },
+                          "excluded_brands": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 10,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            }
+                          },
+                          "excluded_ingredients": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 10,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            }
+                          },
+                          "allowed_urls": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 10,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2000
+                            }
+                          },
+                          "fat_min_pct": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "fat_max_pct": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "pack": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "amount",
+                              "unit"
+                            ],
+                            "properties": {
+                              "amount": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10000000
+                              },
+                              "unit": {
+                                "type": "string",
+                                "enum": [
+                                  "g",
+                                  "ml"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "preferred_brands": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        }
+                      },
+                      "urls_by_store": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 5,
+                        "items": {
+                          "type": "array",
+                          "minItems": 0,
+                          "maxItems": 10,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          }
+                        },
+                        "description": "One URL array per store, in stores order. Empty when no equivalent product is observed."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "default": "brief"
+          }
+        },
+        "required": [
+          "stores",
+          "groups"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "select_grocery_list",
+      "description": "Choose whole packs from up to 20 recent URLs in one store, grouped by category. Supply only equivalent candidates per line. Hard rules accumulate across list, group and line. Use allowed_urls for exact products, preferred_brands only for soft preferences. pcs counts packs. Call get_grocery_details first for ingredients. Local observations, not allergy clearance, stock, checkout or delivery.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "lavka",
+              "samokat",
+              "vkusvill",
+              "magnit",
+              "lenta",
+              "auchan",
+              "metro"
+            ]
+          },
+          "payment": {
+            "type": "string",
+            "enum": [
+              "ordinary",
+              "store_card"
+            ],
+            "default": "ordinary",
+            "description": "store_card only for Lenta when explicitly requested (С Картой №1)."
+          },
+          "rules": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "labels": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 4,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "lactose_free",
+                    "gluten_free",
+                    "sugar_free",
+                    "no_added_sugar"
+                  ]
+                }
+              },
+              "brands": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "excluded_brands": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "excluded_ingredients": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "allowed_urls": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "fat_min_pct": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "fat_max_pct": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "pack": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "amount",
+                  "unit"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000000
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "g",
+                      "ml"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "groups": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "lines"
+              ],
+              "properties": {
+                "rules": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [],
+                  "properties": {
+                    "labels": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 4,
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "lactose_free",
+                          "gluten_free",
+                          "sugar_free",
+                          "no_added_sugar"
+                        ]
+                      }
+                    },
+                    "brands": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "excluded_brands": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "excluded_ingredients": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "allowed_urls": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    },
+                    "fat_min_pct": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "fat_max_pct": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "pack": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "amount",
+                        "unit"
+                      ],
+                      "properties": {
+                        "amount": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000000
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "g",
+                            "ml"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "lines": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "need",
+                      "urls"
+                    ],
+                    "properties": {
+                      "need": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "amount",
+                          "unit"
+                        ],
+                        "properties": {
+                          "amount": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10000000
+                          },
+                          "unit": {
+                            "type": "string",
+                            "enum": [
+                              "g",
+                              "ml",
+                              "pcs",
+                              "pieces"
+                            ]
+                          }
+                        },
+                        "description": "pcs counts whole packs; pieces counts individual items in explicitly numbered packs, e.g. 10 eggs."
+                      },
+                      "urls": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        }
+                      },
+                      "rules": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [],
+                        "properties": {
+                          "labels": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 4,
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "lactose_free",
+                                "gluten_free",
+                                "sugar_free",
+                                "no_added_sugar"
+                              ]
+                            }
+                          },
+                          "brands": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 10,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            }
+                          },
+                          "excluded_brands": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 10,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            }
+                          },
+                          "excluded_ingredients": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 10,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            }
+                          },
+                          "allowed_urls": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 10,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2000
+                            }
+                          },
+                          "fat_min_pct": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "fat_max_pct": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "pack": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "amount",
+                              "unit"
+                            ],
+                            "properties": {
+                              "amount": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10000000
+                              },
+                              "unit": {
+                                "type": "string",
+                                "enum": [
+                                  "g",
+                                  "ml"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "preferred_brands": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "default": "brief"
+          }
+        },
+        "required": [
+          "store",
+          "groups"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "compare_market_offers",
+      "description": "Reopen 2–5 recent product links from search_marketplaces across at least two stores. Supply all required variant details. Only exact matches with comparable ordinary prices can rank. Alternatives must be explicitly approved; never assume a substitute. No checkout or stock verification.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "offers": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "store",
+                "url"
+              ],
+              "properties": {
+                "store": {
+                  "type": "string",
+                  "enum": [
+                    "ozon",
+                    "wildberries",
+                    "yandex_market"
+                  ]
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              }
+            }
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "product_type",
+              "model"
+            ],
+            "properties": {
+              "product_type": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Product class as displayed, e.g. Смартфон. Not a search sentence."
+              },
+              "model": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Exact manufacturer model or article, not the marketplace SKU."
+              },
+              "brand": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "color": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "size": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "bundle": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "storage_gb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65536
+              },
+              "ram_gb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65536
+              },
+              "pack": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "amount",
+                  "unit"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000000
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "g",
+                      "ml"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "alternatives": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "product_type",
+                "model"
+              ],
+              "properties": {
+                "product_type": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "Product class as displayed, e.g. Смартфон. Not a search sentence."
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "Exact manufacturer model or article, not the marketplace SKU."
+                },
+                "brand": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "color": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "size": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "bundle": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "storage_gb": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65536
+                },
+                "ram_gb": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65536
+                },
+                "pack": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "amount",
+                    "unit"
+                  ],
+                  "properties": {
+                    "amount": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10000000
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "g",
+                        "ml"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "offers",
+          "target"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_grocery_details",
+      "description": "Ingredients, nutrition with observed basis, rating and photo count from a recent grocery URL. Missing fields are unknown. Request reviews and images separately.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "ozon",
+              "ozon_fresh",
+              "samokat",
+              "lavka",
+              "vkusvill",
+              "magnit",
+              "lenta",
+              "auchan",
+              "metro"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "store",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "plan_grocery_list",
+      "description": "Estimate whole packs from exact URLs observed in this connection within 10 min. Kopecks, no delivery. Unknown price: partial sum only. No shop request or cart change.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "lavka",
+              "samokat",
+              "vkusvill",
+              "magnit",
+              "lenta",
+              "auchan",
+              "metro"
+            ]
+          },
+          "payment": {
+            "type": "string",
+            "enum": [
+              "ordinary",
+              "store_card"
+            ],
+            "default": "ordinary",
+            "description": "store_card only for Lenta when explicitly requested (С Картой №1)."
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "url",
+                "quantity"
+              ],
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 99
+                }
+              }
+            }
+          },
+          "max_goods_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          }
+        },
+        "required": [
+          "store",
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "compare_grocery_lists",
+      "description": "Compare 2–5 stores. Align equivalent products by position, using recent URLs. Kopecks excluding delivery. No automatic substitutions or cart changes. Ranking requires matching pack totals and known prices.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lists": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "properties": {
+                "store": {
+                  "type": "string",
+                  "enum": [
+                    "lavka",
+                    "samokat",
+                    "vkusvill",
+                    "magnit",
+                    "lenta",
+                    "auchan",
+                    "metro"
+                  ]
+                },
+                "payment": {
+                  "type": "string",
+                  "enum": [
+                    "ordinary",
+                    "store_card"
+                  ],
+                  "default": "ordinary",
+                  "description": "store_card only for Lenta when explicitly requested (С Картой №1)."
+                },
+                "items": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "url",
+                      "quantity"
+                    ],
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "quantity": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 99
+                      }
+                    }
+                  }
+                }
+              },
+              "required": [
+                "store",
+                "items"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "max_goods_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "default": "brief"
+          }
+        },
+        "required": [
+          "lists"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "localcart_echo",
+      "description": "Connectivity check; no shop access.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_store_status",
+      "description": "Local connection, not login. Diagnostics on failure or detail=full.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "default": "brief"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "search_browser_products",
+      "description": "Search selected stores. For open-catalog-only stores use search_marketplaces. Public catalogs provide titles, links and visible prices, not stock. Keep cursor query and limit fixed. One observed tail scroll on supported marketplaces. CAPTCHA/login needs user action.",
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://resicart/products-v4.html"
+        },
+        "openai/outputTemplate": "ui://resicart/products-v4.html"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "ozon_fresh",
+              "ozon",
+              "wildberries",
+              "lamoda",
+              "lavka",
+              "yandex_market",
+              "aliexpress",
+              "samokat",
+              "vkusvill",
+              "perekrestok",
+              "pyaterochka",
+              "magnit",
+              "kuper",
+              "lenta",
+              "auchan",
+              "metro",
+              "dns",
+              "citilink",
+              "mvideo",
+              "eldorado",
+              "lemanapro",
+              "petrovich",
+              "vseinstrumenti",
+              "eapteka",
+              "apteka_ru",
+              "zdravcity"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "default": 5
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "default": "brief"
+          }
+        },
+        "required": [
+          "store",
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "search_ozon_fresh_products",
+      "description": "Verified Fresh offers only. Local filters over observed cards. Cursor keeps filters and may follow a verified next page or scroll once. No marketplace fallback.",
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://resicart/products-v4.html"
+        },
+        "openai/outputTemplate": "ui://resicart/products-v4.html"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "default": 5
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "title_contains": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "min_price": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 100000000,
+            "description": "RUB, ordinary visible price only."
+          },
+          "max_price": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 100000000,
+            "description": "RUB, ordinary visible price only."
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "default": "brief"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "read_browser_catalog",
+      "description": "Read loaded cards without a new search.",
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://resicart/products-v4.html"
+        },
+        "openai/outputTemplate": "ui://resicart/products-v4.html"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "ozon_fresh",
+              "ozon",
+              "wildberries",
+              "lamoda",
+              "lavka",
+              "yandex_market",
+              "aliexpress",
+              "samokat",
+              "vkusvill",
+              "perekrestok",
+              "pyaterochka",
+              "magnit",
+              "kuper",
+              "lenta",
+              "auchan",
+              "metro",
+              "dns",
+              "citilink",
+              "mvideo",
+              "eldorado",
+              "lemanapro",
+              "petrovich",
+              "vseinstrumenti",
+              "eapteka",
+              "apteka_ru",
+              "zdravcity"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "default": 5
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "default": "brief"
+          }
+        },
+        "required": [
+          "store"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_browser_product",
+      "description": "Recent product URL. Check quote against expected_address. Use detail=full for complete observed fields and longer descriptions.",
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://resicart/products-v4.html"
+        },
+        "openai/outputTemplate": "ui://resicart/products-v4.html"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "ozon_fresh",
+              "ozon",
+              "wildberries",
+              "lamoda",
+              "lavka",
+              "yandex_market",
+              "aliexpress",
+              "samokat",
+              "vkusvill",
+              "perekrestok",
+              "pyaterochka",
+              "magnit",
+              "kuper",
+              "lenta",
+              "auchan",
+              "metro",
+              "dns",
+              "citilink",
+              "mvideo",
+              "eldorado",
+              "lemanapro",
+              "petrovich",
+              "vseinstrumenti",
+              "eapteka",
+              "apteka_ru",
+              "zdravcity"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "expected_address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "default": "brief"
+          }
+        },
+        "required": [
+          "store",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "compare_browser_products",
+      "description": "Compare recent products. Optional expected_address checks each Ozon, Fresh or Lavka quote without changing the address.",
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://resicart/products-v4.html"
+        },
+        "openai/outputTemplate": "ui://resicart/products-v4.html"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "ozon_fresh",
+              "ozon",
+              "wildberries",
+              "lamoda",
+              "lavka",
+              "yandex_market",
+              "aliexpress",
+              "samokat",
+              "vkusvill",
+              "perekrestok",
+              "pyaterochka",
+              "magnit",
+              "kuper",
+              "lenta",
+              "auchan",
+              "metro",
+              "dns",
+              "citilink",
+              "mvideo",
+              "eldorado",
+              "lemanapro",
+              "petrovich",
+              "vseinstrumenti",
+              "eapteka",
+              "apteka_ru",
+              "zdravcity"
+            ]
+          },
+          "urls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "expected_address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "default": "brief"
+          }
+        },
+        "required": [
+          "store",
+          "urls"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_browser_reviews",
+      "description": "Partial reviews, variant unknown. Custom sort or photos_only uses only loaded reviews, not site ordering. Default Ozon/Fresh may scroll.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "ozon_fresh",
+              "ozon",
+              "wildberries",
+              "lamoda",
+              "lavka",
+              "yandex_market",
+              "aliexpress",
+              "samokat",
+              "vkusvill",
+              "perekrestok",
+              "pyaterochka",
+              "magnit",
+              "kuper",
+              "lenta",
+              "auchan",
+              "metro",
+              "dns",
+              "citilink",
+              "mvideo",
+              "eldorado",
+              "lemanapro",
+              "petrovich",
+              "vseinstrumenti",
+              "eapteka",
+              "apteka_ru",
+              "zdravcity"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "default": 10
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "rating_asc",
+              "rating_desc",
+              "photos_first"
+            ]
+          },
+          "photos_only": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "default": "brief"
+          }
+        },
+        "required": [
+          "store",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "view_browser_review_images",
+      "description": "Photos by review_ref from get_browser_reviews in the same document within 10 minutes. Variant unknown.",
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://resicart/products-v4.html"
+        },
+        "openai/outputTemplate": "ui://resicart/products-v4.html"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "ozon_fresh",
+              "ozon",
+              "wildberries",
+              "lamoda",
+              "lavka",
+              "yandex_market",
+              "aliexpress",
+              "samokat",
+              "vkusvill",
+              "perekrestok",
+              "pyaterochka",
+              "magnit",
+              "kuper",
+              "lenta",
+              "auchan",
+              "metro",
+              "dns",
+              "citilink",
+              "mvideo",
+              "eldorado",
+              "lemanapro",
+              "petrovich",
+              "vseinstrumenti",
+              "eapteka",
+              "apteka_ru",
+              "zdravcity"
+            ]
+          },
+          "review_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "default": 4
+          }
+        },
+        "required": [
+          "store",
+          "review_ref"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "view_browser_product_images",
+      "description": "Inspect photos by recent URL/SKU. Opens the product if needed. Pass next_offset until null.",
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://resicart/products-v4.html"
+        },
+        "openai/outputTemplate": "ui://resicart/products-v4.html"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "ozon_fresh",
+              "ozon",
+              "wildberries",
+              "lamoda",
+              "lavka",
+              "yandex_market",
+              "aliexpress",
+              "samokat",
+              "vkusvill",
+              "perekrestok",
+              "pyaterochka",
+              "magnit",
+              "kuper",
+              "lenta",
+              "auchan",
+              "metro",
+              "dns",
+              "citilink",
+              "mvideo",
+              "eldorado",
+              "lemanapro",
+              "petrovich",
+              "vseinstrumenti",
+              "eapteka",
+              "apteka_ru",
+              "zdravcity"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "default": 4
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 29,
+            "default": 0,
+            "description": "Zero-based position in the observed product gallery, e.g. 4 for the fifth shot."
+          }
+        },
+        "required": [
+          "store",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_browser_delivery_context",
+      "description": "Read the current delivery building without changing it. For Ozon/Fresh may open the native address picker to verify the selected courier row. Optional expected_address compares city/street/house and corpus. Lavka compares the displayed building; item stock remains unknown.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "ozon_fresh",
+              "ozon",
+              "wildberries",
+              "lamoda",
+              "lavka",
+              "yandex_market",
+              "aliexpress",
+              "samokat",
+              "vkusvill",
+              "perekrestok",
+              "pyaterochka",
+              "magnit",
+              "kuper",
+              "lenta",
+              "auchan",
+              "metro",
+              "dns",
+              "citilink",
+              "mvideo",
+              "eldorado",
+              "lemanapro",
+              "petrovich",
+              "vseinstrumenti",
+              "eapteka",
+              "apteka_ru",
+              "zdravcity"
+            ]
+          },
+          "expected_address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "store"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "search_marketplaces",
+      "description": "Local filters and cursor over up to 30 cards/store. Repeat query and ordered stores. Prices in RUB. unit_price needs pack_unit g or ml. Samokat: site search plus all query words in the title.",
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://resicart/products-v4.html"
+        },
+        "openai/outputTemplate": "ui://resicart/products-v4.html"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stores": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "enum": [
+                "ozon_fresh",
+                "ozon",
+                "wildberries",
+                "lamoda",
+                "lavka",
+                "yandex_market",
+                "aliexpress",
+                "samokat",
+                "vkusvill",
+                "perekrestok",
+                "pyaterochka",
+                "magnit",
+                "kuper",
+                "lenta",
+                "auchan",
+                "metro",
+                "dns",
+                "citilink",
+                "mvideo",
+                "eldorado",
+                "lemanapro",
+                "petrovich",
+                "vseinstrumenti",
+                "eapteka",
+                "apteka_ru",
+                "zdravcity"
+              ]
+            }
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "default": 5
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "min_price": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000000
+          },
+          "min_reviews": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "brand": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "pack_unit": {
+            "type": "string",
+            "enum": [
+              "g",
+              "ml"
+            ]
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "relevance",
+              "price",
+              "price_desc",
+              "unit_price",
+              "rating",
+              "popularity"
+            ]
+          },
+          "payment": {
+            "type": "string",
+            "enum": [
+              "ordinary",
+              "store_card",
+              "wallet",
+              "subscription"
+            ]
+          },
+          "max_price": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 100000000
+          },
+          "min_rating": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "default": "brief"
+          }
+        },
+        "required": [
+          "stores",
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    }
+  ],
+  "gallery": {
+    "uri": "ui://resicart/products-v4.html",
+    "name": "Фотографии товаров",
+    "mimeType": "text/html;profile=mcp-app",
+    "_meta": {
+      "ui": {
+        "prefersBorder": true,
+        "csp": {
+          "connectDomains": [],
+          "resourceDomains": []
+        }
+      }
+    }
+  },
+  "galleryHTML": "<!doctype html>\n<html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'\">\n<title>Фотографии товаров</title>\n<style>\n:root{color-scheme:light dark;font:14px/1.4 system-ui,sans-serif}\nbody{margin:0;padding:12px;color:CanvasText}\nmain{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:4px}\nfigure{margin:0;flex:1 0 min(42%,170px);min-width:0;scroll-snap-align:start}\nfigure:only-child{flex-basis:100%}\n.photo{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;border-radius:12px;background:#8881;height:168px;overflow:hidden}\nfigure:only-child .photo{height:246px}\nimg{width:100%;height:100%;min-height:0;object-fit:contain;background:white}\nfigcaption{margin-top:7px;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}\nstrong{display:block;margin-top:4px;overflow-wrap:anywhere}\nsmall{display:block;opacity:.72;margin-top:5px}\n</style></head><body>\n<main aria-label=\"Фотографии товаров\" tabindex=\"0\"></main><small role=\"status\">Загружаю фотографии…</small>\n<script>\nconst strip=document.querySelector('main'),status=document.querySelector('small');\nfunction card(title,price,photo){\n const figure=document.createElement('figure'),frame=document.createElement('div');\n frame.className='photo';frame.textContent='Фото недоступно';figure.append(frame);\n if(photo?.type==='image'&&['image/jpeg','image/webp','image/png'].includes(photo.mimeType)&&typeof photo.data==='string'&&photo.data.length<=1398104){\n  const img=new Image();img.alt=title;img.onerror=()=>{frame.textContent='Фото недоступно'};\n  img.src='data:'+photo.mimeType+';base64,'+photo.data;frame.replaceChildren(img);\n }\n const caption=document.createElement('figcaption');caption.textContent=title;figure.append(caption);\n if(price){const label=document.createElement('strong');label.textContent=price;figure.append(label)}\n strip.append(figure);\n}\nfunction render(result){\n strip.replaceChildren();\n const items=result.structuredContent?.items;\n if(Array.isArray(items)){\n  for(const [i,row] of items.slice(0,4).entries())card(row.name,row.price_text,result._meta?.previews?.[i]);\n  status.textContent=items.length?(items.length>4?'Первые 4 из '+items.length+'. ':'')+'Цена на витрине может зависеть от скидки.':'Нет загруженных карточек.';\n }else{\n  const photos=result.content?.filter(block=>block.type==='image').slice(0,4)??[];\n  const {offset=0,observed_count,errors=[]}=result.structuredContent??{};\n  let index=0;\n  for(const photo of photos){\n   while(index<4&&errors.some(e=>e.index===index))index++;\n   card('Фото '+(offset+(++index)),null,photo);\n  }\n  status.textContent=!photos.length?'Не удалось загрузить фотографии.':observed_count>photos.length?'В карточке найдено фото: '+observed_count+'.':'';\n }\n}\nconst send=msg=>parent.postMessage({jsonrpc:'2.0',...msg},'*');\nlet ready=false;\naddEventListener('message',event=>{\n const msg=event.data;\n if(event.source!==parent||msg?.jsonrpc!=='2.0')return;\n if(!ready&&msg.id===1&&msg.result){\n  ready=true;send({method:'ui/notifications/initialized',params:{}});\n  new ResizeObserver(()=>send({method:'ui/notifications/size-changed',params:{height:document.body.offsetHeight}})).observe(document.body);\n }else if(msg.method==='ui/notifications/tool-result'&&msg.params)render(msg.params);\n else if(msg.method==='ui/resource-teardown')send({id:msg.id,result:{}});\n});\nfunction legacyOutput(){\n const api=window.openai;\n if(!ready&&api?.toolOutput?.items)render({structuredContent:api.toolOutput,_meta:api.toolResponseMetadata});\n}\naddEventListener('openai:set_globals',legacyOutput);\nlegacyOutput();\nsend({id:1,method:'ui/initialize',params:{appInfo:{name:'ResiCart',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});\n</script></body></html>"
+}

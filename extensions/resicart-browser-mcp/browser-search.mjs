@@ -25,7 +25,7 @@ function searchRows(adapter,id,snapshot,result){
   adapter.pruneProductReferences(id);
   adapter.state(id,'READ');return {...result,...snapshot.lavkaMetadata};
  }
-function observeSearchItems(adapter,id,snapshot,items,signal,{detached=false}={}){
+function observeSearchItems(adapter,id,snapshot,items,signal,{detached=false,delivery_hint}={}){
   abort(signal);if(adapter.closed)fail('STOPPED');
   if(snapshot.until<=adapter.clock())fail('SEARCH_CURSOR_EXPIRED');
   for(const row of items){
@@ -35,7 +35,7 @@ function observeSearchItems(adapter,id,snapshot,items,signal,{detached=false}={}
    const urls=imageList(id,[row.image_url,...row.image_urls]);
    if(urls.length)adapter.images.set(key,{url:urls[0],urls,until,snapshot:{tabID:snapshot.tabID,documentURL:snapshot.documentURL,documentId:snapshot.documentId,kind:'catalog',fingerprint:JSON.stringify(urls)}});else adapter.images.delete(key);
   }
-  adapter.rememberGroceryOffers(id,items);
+  adapter.rememberGroceryOffers(id,items,delivery_hint);
   adapter.pruneProductReferences(id);
  }
 function requireCurrentPrices(adapter,search,items,parentItems){
@@ -78,7 +78,7 @@ export async function nextSearch(adapter,id,args,signal,deadline,filter){
   try{
    let current=await collectSearch(adapter,id,snapshot,search,signal,deadline);
    if(!preservesSearchOrder(JSON.parse(snapshot.fingerprint),current.ids))fail('SEARCH_CURSOR_EXPIRED');
-   observeSearchItems(adapter,id,snapshot,current.data.items,signal);
+   observeSearchItems(adapter,id,snapshot,current.data.items,signal,current.data);
    adapter.searches.append({search_ref:snapshot.search_ref,...binding,items:current.data.items,metadata:current.data,...current.navigation});
    snapshot.fingerprint=JSON.stringify(current.ids);snapshot.navigation=current.navigation;
    if(entry.result||search.batches.length||search.limited||search.next_step===null)return searchRows(adapter,id,snapshot,adapter.searches.next({cursor:args.cursor,...binding}));
@@ -115,7 +115,7 @@ export async function nextSearch(adapter,id,args,signal,deadline,filter){
    }
    if(!preservesSearchOrder(JSON.parse(snapshot.fingerprint),current.ids))fail('SEARCH_CURSOR_EXPIRED');
    if(current.navigation.document_visibility!=='visible'||current.tab.active!==true)fail('CATALOG_NOT_READY');
-   observeSearchItems(adapter,id,snapshot,current.data.items,signal);
+   observeSearchItems(adapter,id,snapshot,current.data.items,signal,current.data);
    adapter.searches.append({search_ref:snapshot.search_ref,...binding,items:current.data.items,metadata:current.data,...current.navigation});
    snapshot.fingerprint=JSON.stringify(current.ids);snapshot.navigation=current.navigation;
    const result=adapter.searches.next({cursor:args.cursor,...binding});
@@ -162,7 +162,7 @@ export async function nextSearch(adapter,id,args,signal,deadline,filter){
    }
    if(groceryScrollStore(id)&&!preservesSearchOrder(current.ids,observed.ids))fail('SEARCH_CURSOR_EXPIRED');
    const changed=unseen(observed),nextContextKey=crypto.randomUUID();
-   observeSearchItems(adapter,id,snapshot,observed.data.items,signal);
+   observeSearchItems(adapter,id,snapshot,observed.data.items,signal,observed.data);
    const completed=adapter.searches.complete({cursor:args.cursor,...binding,nextContextKey,items:changed?observed.data.items:[],metadata:observed.data,
     next_step:changed?observed.navigation.next_step:null,continuation_limited:changed?observed.navigation.continuation_limited:'SEARCH_NO_NEW_ITEMS'});
    snapshot.contextKey=nextContextKey;snapshot.fingerprint=JSON.stringify(observed.ids);snapshot.navigation=observed.navigation;

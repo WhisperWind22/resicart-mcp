@@ -20,6 +20,123 @@ class DOMTests(ChromiumTestCase):
             page.set_content('<html><body>' + html + '</body></html>')
             return page.evaluate(self.reader, dict(store=store, kind=kind, limit=10, expectedURL=URLS[store]))
 
+    def test_samokat_gate_stops_list_until_explicit_resume(self):
+        url = 'https://samokat.ru/search?value=milk'
+        html = '''<div id="gate">Мы хотим убедиться, что имеем дело именно с вами, а не с ботом.
+          Пожалуйста, пройдите проверку, чтобы получить доступ к сайту.
+          Разверните картинку горизонтально</div>
+          <header hidden><input placeholder="Искать в Самокате" value="milk"></header>
+          <main hidden><div class="InlineSearch_content__x"><div class="responsiveLayout_responsiveGrid__x">
+          <a href="/product/milk"><div class="ProductCard_root__x">
+            <div class="ProductCard_name__x">Milk</div>
+            <div class="ProductCard_specification__x"><span>930 мл</span></div>
+            <div class="ProductCardActions_text__x"><span><span>100 ₽</span></span></div>
+          </div></a></div></div></main>'''
+        with self.fixture_context() as context:
+            page = context.new_page()
+            page.route(url, lambda route: route.fulfill(content_type='text/html; charset=utf-8', body=html))
+            page.goto(url)
+            page.evaluate(MODULE_LOADER, module_sources(EXT))
+            result = page.evaluate("""async ()=>{
+              const {BrowserAdapter}=await fixtureImport('adapter.mjs');
+              const {MCP}=await fixtureImport('protocol.mjs');
+              const store='samokat',tab={id:1,url:location.href,status:'complete',incognito:false};
+              let reads=0,now=0;
+              const api={extension:{inIncognitoContext:false},permissions:{contains:async()=>true},
+                tabs:{create:async()=>tab,get:async()=>tab},
+                scripting:{executeScript:async({func,args})=>{
+                  reads++;
+                  return [{frameId:0,documentId:'milk',result:func(...structuredClone(args))}];
+                }}};
+              const adapter=new BrowserAdapter(api,[store],{clock:()=>now,sleep:async ms=>{now+=ms;}});
+              const mcp=new MCP(adapter);
+              const search=async(id,queries)=>{
+                const lines=queries.map(query=>({query,need:{amount:1,unit:'pcs'}}));
+                const r=await mcp.handle({id,jsonrpc:'2.0',method:'tools/call',
+                  params:{name:'search_grocery_list',arguments:{store,lines}}});
+                return r.result.structuredContent;
+              };
+              const first=await search(1,['milk','eggs']);
+              document.querySelector('#gate').hidden=true;
+              document.querySelector('main').hidden=document.querySelector('header').hidden=false;
+              const paused=await search(2,['milk']);
+              const beforeResume=reads;
+              await adapter.resume(store);
+              const resumed=await search(3,['milk']);
+              return [first.error,paused.error,beforeResume,resumed.lines?.[0].cheapest?.goods_minor];
+            }""")
+            self.assertEqual(result, ['CHALLENGE_REQUIRED', 'CHALLENGE_REQUIRED', 1, 10000])
+
+    def test_loose_weight_does_not_become_an_order_price_or_use_a_threshold_discount(self):
+        from urllib.parse import quote_plus
+        url = 'https://vkusvill.ru/search?q=' + quote_plus('лук репчатый')
+        html = '''<main>
+          <div class="ProductCard"><a class="ProductCard__link" href="/goods/onion-100/">Лук репчатый 500 г</a>
+            <span class="Price--label">10 ₽</span><span class="ProductCard__Rest">В наличии 0 шт.</span></div>
+          <div class="ProductCard"><a class="ProductCard__link" href="/goods/onion-101/">Лук репчатый</a>
+            <span class="Price--label">78 ₽ /кг</span></div>
+          <div class="ProductCard"><a class="ProductCard__link" href="/goods/onion-102/">Лук репчатый, вес</a>
+            <span class="Price--label">45 ₽ /кг</span>
+            <div class="ProductCard__notice">При покупке от 2 кг</div></div>
+          <div class="ProductCard"><a class="ProductCard__link" href="/goods/onion-103/">Лук репчатый быстрозамороженный, 250 г</a>
+            <span class="Price--label">35 ₽ /шт</span></div>
+          </main>'''
+        with self.fixture_context() as context:
+            page = context.new_page()
+            page.route(url, lambda route: route.fulfill(content_type='text/html; charset=utf-8', body=html))
+            page.goto(url)
+            page.evaluate(MODULE_LOADER, module_sources(EXT))
+            line = page.evaluate("""async ()=>{
+              const {BrowserAdapter}=await fixtureImport('adapter.mjs');
+              const {MCP}=await fixtureImport('protocol.mjs');
+              let now=0;
+              const store='vkusvill',tab={id:1,url:location.href,status:'complete',incognito:false};
+              const api={extension:{inIncognitoContext:false},permissions:{contains:async()=>true},
+                tabs:{create:async()=>tab,get:async()=>tab,update:async()=>tab},
+                scripting:{executeScript:async({func,args})=>[{
+                  frameId:0,documentId:'onion',result:func(...structuredClone(args))
+                }]}};
+              const adapter=new BrowserAdapter(api,[store],{clock:()=>now,sleep:async ms=>{now+=ms;}});
+              const lines=[{query:'лук репчатый',need:{amount:500,unit:'g'}}];
+              const result=await new MCP(adapter).handle({id:1,jsonrpc:'2.0',method:'tools/call',
+                params:{name:'search_grocery_list',arguments:{store,lines}}});
+              return result.result.structuredContent.lines[0];
+            }""")
+            self.assertIsNone(line['cheapest'])
+            self.assertEqual(line['candidates'][0]['issue'], 'insufficient_displayed')
+            self.assertEqual(line['weight_estimate']['estimated_minor'], 3900)
+            self.assertFalse(line['weight_estimate']['applied'])
+
+    def test_http_403_pauses_guest_search_and_details_without_exposing_diagnostics(self):
+        for store, path, product in [
+            ('vkusvill', 'https://vkusvill.ru/search/?q=milk', 'https://vkusvill.ru/goods/milk-123/'),
+            ('lenta', 'https://lenta.com/search/milk/', 'https://lenta.com/product/milk-123/'),
+        ]:
+            with self.subTest(store=store), self.fixture_context() as context:
+                page = context.new_page()
+                html = '<title>HTTP 403</title><main>403 Error Forbidden IP: 192.0.2.1 Request: private-fixture</main>'
+                page.route('**/*', lambda route: route.fulfill(status=401, content_type='text/html', body=html))
+                page.goto(path)
+                page.evaluate(MODULE_LOADER, module_sources(EXT))
+                results = page.evaluate("""async store=>{
+                  const {pageScript}=await fixtureImport('catalog-reader.mjs');
+                  const {func,args}=pageScript({store,expectedURL:location.href,kind:'catalog',limit:3});
+                  const denied=func(...args);
+                  document.title='HTTP 403 — book';
+                  return [denied,func(...args)];
+                }""", store)
+                self.assertEqual(results, [{'error': 'CHALLENGE_REQUIRED'}, {'error': 'CATALOG_NOT_READY'}])
+                page.goto(product)
+                page.evaluate(MODULE_LOADER, module_sources(EXT))
+                details = page.evaluate("""async store=>{
+                  const {groceryScript}=await fixtureImport('grocery-details.mjs');
+                  return ['details','reviews','images'].map(kind=>{
+                    const {func,args}=groceryScript(store,kind,location.href,3);
+                    return func(...args);
+                  });
+                }""", store)
+                self.assertEqual(details, [{'error': 'CHALLENGE_REQUIRED'}] * 3)
+
     def test_public_product_requires_evidence_and_excludes_recommendations(self):
         url = 'https://5ka.ru/product/fixture-milk--123/'
         with self.fixture_context() as context:

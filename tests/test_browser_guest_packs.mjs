@@ -41,6 +41,12 @@ test('guest grocery cards use the title denomination, not a price or product ID'
  assert.equal(owns(nonGrocery,'price_per_base_minor'),false);
 });
 
+test('nutrition statements do not establish the weight of a pack',()=>{
+ for(const name of ['Йогурт, 20 г белка','Батончик 15 г протеина','Пудинг, белки: 12 г','Йогурт 5 г жира']){
+  assert.equal(card('vkusvill',name).pack,undefined,name);
+ }
+});
+
 test('decimal, abbreviated, full and grouped labels convert to whole grams or millilitres',()=>{
  for(const [name,unit,amount] of [
   ['Сахар 1 000 гр.','g',1000],['Сыр 0,075 килограмма','g',75],
@@ -68,6 +74,7 @@ test('explicit multipacks use the whole homogeneous pack as the price denominato
 test('variable weights, alternatives, unclear per-piece amounts and inexact packs are omitted',()=>{
  for(const name of [
   'Сыр 400–500 г','Сыр от 400 до 500 г','Сыр 400 г — 500','Сыр примерно (500 г)',
+  'Яблоки, 500 г (примерно)','Сыр 500 г, приблизительно','Груши 1 кг (ориентировочно)',
   'Сыр -500 г','Сыр 500 г 600 г','Сыр 500 г, 600 г','Сыр 500 г / 500 г',
   'Сыр 500/600 г','Сыр 500 г, 600','Сыр 400 или 500 г','Сыр 500 г + 100 г',
   'Соус 200 мл, 180 г','Вода 1 л или 1 л','Молоко в ассортименте 500 мл',

@@ -1,7 +1,7 @@
 /** Bound public observations, not proof of checkout, address or variant availability. */
 import {plain,text,fail,productURL,productIdentity,guestGroceryStores,groceryReaderStores,groceryListStores} from './schema.mjs';
 import {publicImageURL} from './product-image.mjs';
-import {normalizeObservedPrices,ordinaryVisiblePriceMinor} from './price-observations.mjs';
+import {normalizeObservedPrices,ordinaryVisiblePriceMinor,lavkaDiscount} from './price-observations.mjs';
 const str=(v,n)=>text(v,n)?v:null;
 export const productName=v=>text(v,300)&&!/^\s*[0-5](?:[.,]\d{1,2})?(?:\s*\/\s*5)?\s*$/.test(v);
 export function imageList(store,values,max=guestGroceryStores.includes(store)||['ozon','wildberries','lamoda'].includes(store)?30:8){
@@ -41,17 +41,33 @@ const packPattern=new RegExp(
  String.raw`(?<ml>мл|миллилитр(?:а|ов)?|ml)|(?<l>л|литр(?:а|ов)?|l))`+
  String.raw`(?:\.?\s*${multiply}\s*(?<after>\d+)(?:\s*${packCountUnit})?)?(?![\p{L}\p{N}]|[.,]\d)`,'giu');
 const separateCount=new RegExp(String.raw`\d+\s*${packCountUnit}(?![\p{L}\p{N}])`,'iu');
-const uncertainPack=/(?<!\p{L})(?:весов[а-яё]+|на\s+развес|в\s+ассортименте|переменный\s+вес|вес\s+может\s+отличаться)(?!\p{L})/iu;
-const uncertainBefore=/(?:(?<!\p{L})(?:от|до|около|примерно|приблизительно|ориентировочно|более|менее|порядка|минимум|максимум|по)|\d[\d.,\s]*(?:[-‐‑‒–—−/\\+,’']|или|и|до|:)|[~≈∼<>≤≥±×*+/\\]|\d\s*[xх]|\d)\s*[(\[]?\s*$|(?:^|[\s([])[-−]$/iu;
+const uncertainPack=/(?<!\p{L})(?:весов[а-яё]+|на\s+развес|в\s+ассортименте|переменный\s+вес|вес\s+может\s+отличаться|примерно|приблизительно|ориентировочно|около)(?!\p{L})/iu;
+const uncertainBefore=/(?:(?<!\p{L})(?:от|до|более|менее|порядка|минимум|максимум|по)|\d[\d.,\s]*(?:[-‐‑‒–—−/\\+,’']|или|и|до|:)|[~≈∼<>≤≥±×*+/\\]|\d\s*[xх]|\d)\s*[(\[]?\s*$|(?:^|[\s([])[-−]$/iu;
 const uncertainAfter=/^\s*\.?\s*\)?\s*[(\[]?\s*(?:[/\\+~≈∼<>≤≥±×*]|[xх](?!\p{L})|[-‐‑‒–—−:]\s*\d|(?:до|или|и)\s+\d|,\s*\d+(?:[.,]\d+)?\s*$)/iu;
-function titlePack(name){
+// Grade and cereal variety numbers belong to the product, not a quantity range.
+const uncertainPrefix=value=>uncertainBefore.test(value.replace(/(?:^|\s)(?:[сcд][012]|№\s*\d{1,3})\s*,?\s*$/iu,''));
+// An explicit retail count, never a grade (С1), a promotion or a stock caption.
+export function titlePieces(name){
+ if(!text(name,300)||uncertainPack.test(name))return null;
+ const match=/(?<![\p{L}\p{N}.,])([1-9]\d{0,3})\s*(?:шт\.?|штук[аи]?)\s*$/iu.exec(name);
+ if(!match)return null;
+ const prefix=name.slice(0,match.index);
+ if(uncertainPrefix(prefix)||separateCount.test(prefix)||
+    /(?:в наличии|осталось|при покупке|набор из упаковок|заказ от|бесплатно|в подарок|акция|[+×*])\s*[:–—-]?\s*$/iu.test(prefix))return null;
+ return {unit:'pieces',amount:Number(match[1])};
+}
+
+export function titlePack(name){
  if(!text(name,300)||uncertainPack.test(name))return null;
  let pack=null,end=0,multiple=false;
  for(const match of name.matchAll(packPattern)){
   const {amount,before,after,g,kg,l}=match.groups;
   if(before&&after)return null;
   const gap=name.slice(end,match.index);
-  if(pack?(multiple||before||after||!/^\s*,\s*$/u.test(gap)):(uncertainBefore.test(gap)||separateCount.test(gap)))return null;
+  // Nutrition claims are not package weights, even if no other weight is shown.
+  if(/^\s*(?:белк[а-яё]*|протеин[а-яё]*|жир[а-яё]*|углевод[а-яё]*|сахар[а-яё]*|клетчатк[а-яё]*|соли|protein|fat|carbs?|sugars?)(?!\p{L})/iu.test(name.slice(match.index+match[0].length))||
+     /(?:^|[,:;]\s*|\s)(?:белки?|белка|протеина?|жиры?|углеводы?|клетчатка|protein|fat|carbs?)\s*[:–—-]?\s*$/iu.test(gap))return null;
+  if(pack?(multiple||before||after||!/^\s*,\s*$/u.test(gap)):(uncertainPrefix(gap)||separateCount.test(gap)))return null;
   const scale=kg||l?3:0;
   const [whole,fraction='']=amount.replace(/\s/gu,'').split(/[.,]/u);
   const decimal=fraction.replace(/0+$/u,''),count=Number(before??after??1);
@@ -114,10 +130,15 @@ export function productFields(store,row){
  // or gallery is independently bound. Never use it to normalize a variant price.
  const pack=groceryListStores.includes(store)&&
   row.selected_variant==null&&row.price_variant_id==null&&row.image_variant_id==null?titlePack(row.name):null;
- const unit_minor=pack&&source==='visible_dom'&&text(row.price_text,180)?ordinaryVisiblePriceMinor(row.price_text,price_candidates):null;
+ const discount=store==='lavka'&&source==='visible_dom'&&row.lavka_catalog_discount&&row.price_candidates?.length===1&&
+  row.selected_variant==null&&row.price_variant_id==null&&text(row.price_text,180)?
+  lavkaDiscount(row.price_text,row.lavka_catalog_discount,price_candidates):null;
+ const unit_minor=pack&&source==='visible_dom'&&text(row.price_text,180)?discount?.minor??ordinaryVisiblePriceMinor(row.price_text,price_candidates):null;
  const price_per_base_minor=unit_minor===null?null:pricePerBaseMinor(unit_minor,pack);
  return {sku:productIdentity(store,row.url),brand:str(row.brand,100),price_source:source,price_candidates,...variantFields(row,image_urls),
-  prices:normalizeObservedPrices(store==='ozon_fresh'?'ozon':store,price_candidates),
+  ...(discount?{lavka_catalog_discount:{current_text:row.lavka_catalog_discount.current_text,old_text:row.lavka_catalog_discount.old_text}}:{}),
+  prices:discount?[discount.price]:normalizeObservedPrices(store==='ozon_fresh'?'ozon':store,price_candidates),
+  ...(row.variant_unresolved===true?{variant_unresolved:true}:{}),
   ...storefrontFields(store,row.storefront),...(pack?{pack}:{}),...(price_per_base_minor!==null?{price_per_base_minor}:{}),
   delivery:deliveryFields(store,row),image_urls,description:str(row.description,12000),
   ...(text(row.description,12000)&&['visible_dom','json_ld'].includes(row.description_source)?{description_source:row.description_source,description_truncated:row.description_truncated===true}:{}),characteristics,rating,
@@ -133,6 +154,7 @@ function deliveryTerms(store,value){
  return {status:'observed',scope:'storefront_order',source:'visible_dom',title_text:value.title_text,
   ...(caption(value.minimum_order_text)?{minimum_order_text:value.minimum_order_text}:{}),
   options:value.options.map(row=>({method_text:row.method_text,when_text:row.when_text,cost_text:row.cost_text,
+   ...(row.selected===true?{selected:true}:{}),
    ...(['courier','pickup','postal'].includes(row.fulfillment_mode)?{fulfillment_mode:row.fulfillment_mode}:{})})),
   tariffs:value.tariffs.map(row=>({order_total_text:row.order_total_text,delivery_cost_text:row.delivery_cost_text})),
   available:null,complete:false,address_verified:false,stock_verified:false,selection_verified:false};

@@ -10,9 +10,11 @@ import {scrollOzonSearch} from '../extensions/resicart-browser-mcp/search-naviga
 import {aliReviewProduct, challengeURL, fail, ozonReviewProduct, plain, productIdentity, productURL,
   samePageURL, sameProductURL, searchURL, storeURL, text} from '../extensions/resicart-browser-mcp/schema.mjs';
 import {comparisonPrice} from '../extensions/resicart-browser-mcp/market-search.mjs';
+import {observeOffer} from '../extensions/resicart-browser-mcp/offer-match.mjs';
 import {identityEvidence, publicEvidence, withinBudget} from './market-browser-observations.mjs';
 
 const stores = new Set(['ozon', 'aliexpress', 'wildberries', 'lamoda', 'yandex_market']);
+const payments = new Set(['ordinary', 'store_card', 'wallet', 'promo', 'subscription']);
 const bodyErrors = new Set(['CATALOG_NOT_READY', 'CHALLENGE_REQUIRED', 'LOGIN_REQUIRED', 'PAGE_CHANGED', 'WRONG_PAGE', 'REVIEWS_NOT_OBSERVED']);
 const transportErrors = new Set(['RELAY_UNAVAILABLE', 'RELAY_CHANGED', 'BROWSER_TIMEOUT', 'BROWSER_REQUEST_FAILED', 'INVALID_ARGUMENTS',
   'IMAGE_NOT_AVAILABLE', 'IMAGE_TYPE_UNSUPPORTED', 'IMAGE_TOO_LARGE', ...bodyErrors]);
@@ -173,6 +175,7 @@ function project(reader, evidence, args, advance, pickup, dateOf) {
     brand: row.brand, description: row.description, description_source: row.description_source,
     description_truncated: row.description_truncated, characteristics: row.characteristics, rating: row.rating,
     selected_variant: row.selected_variant, image_variant_id: row.image_variant_id, price_variant_id: row.price_variant_id,
+    ...(args.unified && args.kind === 'product' && row.variant_unresolved === true ? {variant_unresolved: true} : {}),
     ...(args.store === 'aliexpress' && args.kind === 'catalog' ? {navigation_url: row.navigation_url} : {}),
   }))};
   // The price often mounts before pickup. Stay in this isolated document and
@@ -240,7 +243,7 @@ function catalogMetadata(result, items, store) {
 }
 
 export async function readOwnedTab(cdp, target, kind, limit, {store = 'ozon', settleMs = 6500,
-  unified = false, loadMore = false, pickupSummary = false} = {}) {
+  unified = false, loadMore = false, pickupSummary = false, payment = 'ordinary'} = {}) {
   const observePickup = pickupSummary && unified && kind === 'product' && (store === 'ozon' || store === 'yandex_market');
   const {targetId} = await cdp.request('Target.createTarget', {url: 'about:blank', background: true});
   let failed = false;
@@ -278,7 +281,17 @@ export async function readOwnedTab(cdp, target, kind, limit, {store = 'ozon', se
       }
       const raw = response?.result?.value;
       if (raw?.error === 'CHALLENGE_REQUIRED' || raw?.error === 'LOGIN_REQUIRED') fail(raw.error);
-      const after = await frame();
+      let after = await frame();
+      // During Ozon category prediction the isolated world can see the new URL
+      // before CDP updates its frame tree. Wait for the commit, not another read
+      // of the rejected document. Same-URL reloads still fail below.
+      if (canonicalRedirect && store === 'ozon' && kind === 'catalog' && raw?.error === 'PAGE_CHANGED') {
+        const commitDeadline = Math.min(deadline, performance.now() + 500);
+        while (sameDocument(before, after) && performance.now() < commitDeadline) {
+          await wait(50);
+          after = await frame();
+        }
+      }
       if (!sameDocument(before, after)) {
         if (canonicalRedirect && after.id === before.id && frameURL(after) !== expectedURL &&
             matches(store, target, frameURL(after), kind)) return null;
@@ -306,6 +319,14 @@ export async function readOwnedTab(cdp, target, kind, limit, {store = 'ozon', se
         const item = validated.items[0];
         item.identity_evidence = identityEvidence(raw.identity_evidence);
         item.standard_visible_price_rub = comparisonPrice(item);
+        item.variant_evidence = observeOffer(item);
+        // A variant binding covers the primary caption, not nearby visible amounts.
+        const unbound = item.variant_unresolved || (item.selected_variant && (
+          item.price_variant_id !== item.selected_variant.id ||
+          item.price_candidates.some(p => p.source === 'visible_dom' && p.text !== item.price_text)));
+        const ambiguous = item.prices.some(p => p.source === 'visible_dom' && p.amount === null);
+        item.comparison_price_rub = unbound || ambiguous ? null :
+          payment === 'ordinary' ? item.standard_visible_price_rub : comparisonPrice(item, payment);
         item.review_count = Number.isSafeInteger(raw.review_count) && raw.review_count >= 0 && raw.review_count <= 1e9 ? raw.review_count : null;
         if (observePickup) {
           const date = pickupDate(raw.pickup?.date), fee = raw.pickup?.fee;
@@ -435,7 +456,7 @@ export async function runRequest(cdp, input) {
         cap != null && (!Number.isInteger(cap) || cap < 1 || cap > 100000000) ||
         rating != null && (!Number.isFinite(rating) || rating < 0 || rating > 5) ||
         !['relevance', 'price_asc', 'rating_desc', 'popularity_desc'].includes(sort) ||
-        !['ordinary', 'store_card', 'wallet', 'promo', 'subscription'].includes(payment) || typeof loadMore !== 'boolean') fail('INVALID_ARGUMENTS');
+        !payments.has(payment) || typeof loadMore !== 'boolean') fail('INVALID_ARGUMENTS');
     const batches = await Promise.all(input.stores.map(async store => {
       try {
         return await readOwnedTab(cdp, searchURL(store, query), 'catalog', 60, {store, settleMs: readOptions(input, store).settleMs,
@@ -488,10 +509,13 @@ export async function runRequest(cdp, input) {
     const data = await readOwnedTab(cdp, target, 'reviews', input.limit, opts);
     return data.next_reviews_page ? readOwnedTab(cdp, data.next_reviews_page, 'reviews', input.limit, opts) : data;
   }
-  if (input.operation === 'photos' && (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 4)) fail('INVALID_ARGUMENTS');
-  const data = await readOwnedTab(cdp, native ?? base, 'product', 1,
-    {...opts, pickupSummary: input.operation === 'product' && input.pickup_summary === true});
-  if (input.operation === 'product') return data;
+  if (input.operation === 'product') {
+    const {payment = 'ordinary'} = input;
+    if (opts.unified && !payments.has(payment)) fail('INVALID_ARGUMENTS');
+    return readOwnedTab(cdp, native ?? base, 'product', 1, {...opts, payment, pickupSummary: input.pickup_summary === true});
+  }
+  if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 4) fail('INVALID_ARGUMENTS');
+  const data = await readOwnedTab(cdp, native ?? base, 'product', 1, opts);
   const item = data.items[0];
   const urls = imageList(store, item.image_urls.length ? item.image_urls : [item.image_url], input.limit);
   if (!urls.length) fail('IMAGE_NOT_AVAILABLE');

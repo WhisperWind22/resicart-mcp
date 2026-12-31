@@ -10,6 +10,7 @@ const clone=value=>structuredClone(value);
 const validLimit=value=>Number.isSafeInteger(value)&&value>=1&&value<=30;
 // Compare all returned price evidence, not just the amount used by a filter.
 const samePrice=(a,b)=>a.price_text===b.price_text&&a.price_source===b.price_source&&
+ !!a.lavka_catalog_discount===!!b.lavka_catalog_discount&&
  (a.price_variant_id??null)===(b.price_variant_id??null)&&a.price_candidates.length===b.price_candidates.length&&
  a.price_candidates.every((candidate,i)=>candidate.text===b.price_candidates[i].text&&candidate.source===b.price_candidates[i].source);
 const packageSize=/(?<![\p{L}\d])(\d+(?:[.,]\d+)?)\s*(кг|мл|г|л)(?![\p{L}\d])/gu;
@@ -124,8 +125,8 @@ export class SearchState{
   }
   const filterScope=search.filter?{filter_scope:'observed_search_cards',filters:search.filter}:null;
   if(search.seen.size+unique.size>MAX_ITEMS){search.limited='SEARCH_BUFFER_LIMIT';search.next_step=null;search.metadata={...observed.metadata,...filterScope};search.observed_end=false;return {accepted:0,continuation_limited:search.limited};}
-  for(const [sku,{price_text,price_source,price_candidates,price_variant_id}] of unique)
-   search.seen.set(sku,{price_text,price_source,price_candidates,price_variant_id});
+  for(const [sku,{price_text,price_source,price_candidates,price_variant_id,lavka_catalog_discount}] of unique)
+   search.seen.set(sku,{price_text,price_source,price_candidates,price_variant_id,lavka_catalog_discount});
   const rawRows=[...unique.values()];
   const relevant=search.titleGroups?rawRows.filter(row=>matchesTitle(row.name,search.titleGroups,search.queryHasPurpose)):rawRows;
   const rows=search.filter?relevant.filter(row=>matchesSearchFilter(row,search.filter)):relevant;

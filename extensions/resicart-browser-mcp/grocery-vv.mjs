@@ -14,7 +14,7 @@ export function readGroceryDetails({store,expectedURL,kind,limit}) {
   const clean=value=>value.replace(/[\s\x00-\x1f\x7f]+/gu,' ').trim();
   const text=(root,selector)=>root?clean(one(root,selector)?.innerText??''):'';
   const challenge='iframe[src*="captcha" i], iframe[src*="challenge" i], form[action*="captcha" i], #challenge-form';
-  if(/captcha|проверка браузера|вы не робот|подтвердите,? что вы|доступ ограничен|just a moment|access denied/i.test(document.title)||
+  if(/^\s*HTTP\s+403\s*$|captcha|проверка браузера|вы не робот|подтвердите,? что вы|доступ ограничен|just a moment|access denied/i.test(document.title)||
     [...document.querySelectorAll(challenge)].some(visible))return {error:'CHALLENGE_REQUIRED'};
   const pdp=one(document,'main > .ProductFull.js_product_detail');
   const hero=pdp&&one(pdp,':scope > .Product #js-product-detail');
@@ -119,7 +119,7 @@ export function revealGroceryReviews({store,expectedURL}) {
     return matches.length===1?matches[0]:null;
   };
   const challenge='iframe[src*="captcha" i], iframe[src*="challenge" i], form[action*="captcha" i], #challenge-form';
-  if(/captcha|проверка браузера|вы не робот|подтвердите,? что вы|доступ ограничен|just a moment|access denied/i.test(document.title)||
+  if(/^\s*HTTP\s+403\s*$|captcha|проверка браузера|вы не робот|подтвердите,? что вы|доступ ограничен|just a moment|access denied/i.test(document.title)||
     [...document.querySelectorAll(challenge)].some(visible))return result;
   const pdp=one(document,'main > .ProductFull.js_product_detail');
   const hero=pdp&&one(pdp,':scope > .Product #js-product-detail');

@@ -194,7 +194,7 @@ export class Connection{
   if(m.action==='open')return a.open(m.store);
   if(m.action==='resume'){await a.resume(m.store);return null;}
   if(status.active||this.starting)fail('BROWSER_REQUEST_FAILED');
-  if(!['search_browser_products','read_browser_catalog','get_browser_delivery_context'].includes(m.method))fail('INVALID_ARGUMENTS');
+  if(!['search_browser_products','read_browser_catalog','get_browser_delivery_context','get_browser_product','view_browser_product_image'].includes(m.method))fail('INVALID_ARGUMENTS');
   return a.execute(m.method,m.args);
  }
  listen(){this.api.runtime.onMessage.addListener((m,sender,reply)=>{
