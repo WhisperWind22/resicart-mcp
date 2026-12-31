@@ -3,7 +3,9 @@ import {STORES,selected,permissions,safeCode,VERSION} from './schema.mjs';
 import {validateConfig} from './tunnel.mjs';
 import {readLocalConfig} from './config-file.mjs';
 import {diagnosticSummary} from './diagnostics.mjs';
+import {startNativeBridge} from './native-port.mjs';
 import {mountOrderUI} from './order-ui.mjs';
+import {showLocalResults} from './local-results.mjs';
 const $=id=>document.getElementById(id),checks=new Map(),labels=new Map();
 const allIds=Object.keys(STORES),allButton=$('enable-all-stores'),allStatus=$('all-stores-status');
 const labelsRU={EXTENSION_RELOAD_REQUIRED:'Фоновый код и страница ResiCart имеют разные версии. Перезагрузите расширение в chrome://extensions и откройте ResiCart заново.',CONNECTED:'Туннель отвечает. Ожидаю команды из чата.',READY:'Готов к чтению',READING:'Читаю страницу…',READ:'Данные прочитаны; доставка не проверена',PARTIAL_READ:'Прочитана часть карточек; ошибки перечислены в результате',
@@ -42,7 +44,9 @@ function lockUI(value){value=value||stopping||reloadRequired;for(const c of chec
  $('forget-system-copy').disabled=connecting||stopping||localBusy||allBusy||!remembered?.system_cleanup_pending;
  $('copy-diagnostics').disabled=diagnosticBusy||connecting||stopping;
 }
-function showStatus(r){connected=r.active;remembered=r.remembered??null;lockUI(connected||connecting);if(r.tunnelId)$('tunnel-id').value=r.tunnelId;
+function showStatus(r){
+ if(connected!==r.active)clearLocal(r.active?'Проверка без облака недоступна при активном туннеле.':'');
+ connected=r.active;remembered=r.remembered??null;lockUI(connected||connecting);if(r.tunnelId)$('tunnel-id').value=r.tunnelId;
  if(!settingsLoaded||connected){$('remember-connection').checked=!!remembered?.enabled;$('connection-storage').value=remembered?.storage??(remembered?.saved?'system':'browser');settingsLoaded=true;}
  const savedWhere=remembered?.storage==='browser'?'в Chrome':'в системном хранилище';
  $('saved-status').textContent=remembered?.saved?`Подключение сохранено ${savedWhere}. Автозапуск ${remembered.enabled?'включён':'выключен'}.`:
@@ -88,6 +92,7 @@ if(allButton&&allStatus)allButton.onclick=async event=>{
  try{
   if(!await chrome.permissions.request(grants(allIds)))throw Error('STORE_PERMISSION_REQUIRED');
   allSelected=true;
+  if(!connected)clearLocal();
   for(const c of checks.values())c.checked=true;
   filterStores();showAllSelection();
  }catch{allStatus.textContent='Не удалось получить доступ. Выбор магазинов и подключение не изменились.';}
@@ -96,7 +101,7 @@ if(allButton&&allStatus)allButton.onclick=async event=>{
 $('store-filter').oninput=filterStores;
 for(const [id,s]of Object.entries(STORES)){
  const row=document.createElement('div');row.className='store';const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';checks.set(id,box);label.append(box,document.createTextNode(s.title));row.append(label);
- storeRows.set(id,row);box.onchange=()=>{allSelected=false;if(allStatus)allStatus.textContent='';filterStores();};
+ storeRows.set(id,row); box.onchange=()=>{allSelected=false;if(allStatus)allStatus.textContent='';filterStores();clearLocal();};
  const actions=document.createElement('div');actions.className='store-actions';const open=document.createElement('button');open.textContent='Открыть';
  open.onclick=async()=>{try{const ids=chosen();if(!ids.includes(id))throw Error('STORE_NOT_CONNECTED');if(!await chrome.permissions.request(grants([id])))throw Error('STORE_PERMISSION_REQUIRED');await control('open',{stores:ids,store:id});}catch(e){say(safeCode(e));}};
  const resume=document.createElement('button');resume.textContent='Проверка пройдена';resume.onclick=async()=>{try{await control('resume',{stores:chosen(),store:id});}catch(e){say(safeCode(e));}};
@@ -167,17 +172,52 @@ $('config-file').onchange=async()=>{
   $('status').textContent='Личное подключение загружено в память. Для запуска нажмите «Подключить MCP».';$('code').textContent='';
  }catch(e){say(safeCode(e));}finally{$('config-file').value='';}
 };
-$('test').onclick=async()=>{
- if(localBusy||connected||connecting||stopping||allBusy)return;localBusy=true;lockUI(false);
- try{const ids=chosen(),id=$('test-store').value;if(!ids.includes(id))throw Error('STORE_NOT_CONNECTED');
-  if(!await chrome.permissions.request(grants([id])))throw Error('STORE_PERMISSION_REQUIRED');
-  const mode=$('test-mode').value;
-  const method={search:'search_browser_products',catalog:'read_browser_catalog',delivery:'get_browser_delivery_context'}[mode];
-  if(!method)throw Error('INVALID_ARGUMENTS');
-  const args={store:id,...(mode==='delivery'?{}:{limit:3}),...(mode==='search'?{query:$('test-query').value}:{})};
-  const data=await control('test',{stores:ids,method,args});$('test-result').textContent=JSON.stringify(data,null,2);
- }catch(e){const code=safeCode(e);$('test-result').textContent=(labelsRU[code]??code)+'\n'+code;}
- finally{localBusy=false;lockUI(connecting||connected);}
+let localRevision=0;
+function clearLocal(message=''){
+ localRevision++;
+ $('test-results').textContent='';$('test-status').textContent=message;
+ $('test-result').textContent='';$('test-debug').hidden=true;$('test-debug').open=false;
+}
+async function runLocal(method,args,status,render){
+ if(localBusy||connected||connecting||stopping||allBusy)return;
+ const revision=localRevision;
+ localBusy=true;lockUI(false);status.textContent='Читаю данные магазина…';
+ try{
+  const ids=chosen();
+  if(!ids.includes(args.store))throw Error('STORE_NOT_CONNECTED');
+  if(!await chrome.permissions.request(grants([args.store])))throw Error('STORE_PERMISSION_REQUIRED');
+  if(revision!==localRevision)return;
+  const data=await control('test',{stores:ids,method,args});
+  if(revision!==localRevision)return;
+  $('test-result').textContent=JSON.stringify(method==='view_browser_product_image'?data.metadata:data,null,2);
+  $('test-debug').hidden=false;status.textContent='';
+  await render(data);
+ }catch(e){
+  if(revision!==localRevision)return;
+  const code=safeCode(e);
+  const hint=code==='STORE_NOT_CONNECTED'?'Отметьте магазин в разделе «Разрешите магазины» ниже.':
+   code==='IMAGE_NOT_AVAILABLE'?'Не удалось получить фото. Проверьте его на сайте магазина.':labelsRU[code];
+  status.textContent=(hint??'Не удалось получить данные.')+' · '+code;
+  $('test-result').textContent=JSON.stringify({error:code});$('test-debug').hidden=false;
+ }finally{localBusy=false;lockUI(connecting||connected);}
+}
+$('test-store').value=checks.get('ozon').checked?'ozon':[...checks].find(([,box])=>box.checked)?.[0]??'ozon';
+$('test').onclick=()=>{
+ if(localBusy||connected||connecting||stopping||allBusy)return;
+ clearLocal();
+ const store=$('test-store').value,mode=$('test-mode').value;
+ const method={search:'search_browser_products',catalog:'read_browser_catalog',delivery:'get_browser_delivery_context'}[mode];
+ const args={store,...(mode==='delivery'?{}:{limit:3}),...(mode==='search'?{query:$('test-query').value.trim()}:{})};
+ return runLocal(method,args,$('test-status'),data=>{
+  if(mode==='delivery'){
+   $('test-status').textContent='Подпись доставки не подтверждает наличие товара.';
+   $('test-debug').open=true;return;
+  }
+  $('test-status').textContent=data.items?.length?
+   'Показана часть каталога. Сверьте вариант, условия цены и доставку на сайте.':
+   'Товары не показаны. Это не подтверждает их отсутствие.';
+  showLocalResults($('test-results'),store,data.items??[],runLocal);
+ });
 };
 function syncTestMode(){
  const entry=STORES[$('test-store').value];
@@ -189,8 +229,10 @@ function syncTestMode(){
  $('test-query').disabled=$('test-mode').value!=='search';
 }
 filterStores();
-$('test-store').onchange=syncTestMode;
-$('test-mode').onchange=syncTestMode;
+$('test-store').onchange=$('test-mode').onchange=()=>{clearLocal();syncTestMode();};
+$('test-query').oninput=()=>clearLocal();
+$('test-query').onkeydown=event=>{if(event.key==='Enter'&&!event.isComposing)$('test').click();};
+if($('test-store').value!=='ozon')syncTestMode();
 $('copy-diagnostics').onclick=async()=>{
  if(diagnosticBusy||connecting||stopping)return;diagnosticBusy=true;$('copy-diagnostics').disabled=true;
  const attempt=generation;$('diagnostic-output').value='';$('diagnostic-output').hidden=true;$('diagnostic-status').textContent='Получаю текущий статус…';
@@ -205,9 +247,73 @@ $('copy-diagnostics').onclick=async()=>{
  finally{diagnosticBusy=false;$('copy-diagnostics').disabled=connecting||stopping;}
 };
 const orders=document.querySelector?.('#order-panel')?mountOrderUI(document,control):null;
-// Closing settings never disconnects the background transport. Wipe UI copies of private data.
+if(document.querySelector?.('#native-bridge'))mountNativeBridge();
+// The tunnel stays in the background; the local bridge has its own page lifetime.
 window.addEventListener('pagehide',()=>{generation++;$('runtime-key').value='';orders?.close();},{once:true});
 await refresh();
 void orders?.refresh();
 const statusTimer=setInterval(()=>{void refresh();void orders?.refresh();},2000);
 window.addEventListener('pagehide',()=>clearInterval(statusTimer),{once:true});
+
+ function mountNativeBridge(){
+  const stores=$('native-stores'),connect=$('native-connect'),disconnect=$('native-disconnect');
+  const tabControls=$('native-tab-controls'),tabStore=$('native-tab-store'),tabStatus=$('native-tab-status');
+  const messages={
+   STOPPED:'Локальный MCP отключён.',
+   BRIDGE_PERMISSION_REQUIRED:'Нужно разрешение для помощника и выбранных магазинов.',
+   BRIDGE_UNAVAILABLE:'Локальный помощник недоступен. Проверьте его установку и запуск ResiCart по stdio.',
+   BRIDGE_DISCONNECTED:'Локальный MCP завершил подключение. Повторно подключитесь вручную.',
+   BRIDGE_CONNECT_TIMEOUT:'Локальный MCP не подтвердил подключение. Проверьте запуск клиента по stdio.',
+   BRIDGE_PROTOCOL_ERROR:'Ошибка обмена с локальным MCP. Подключение остановлено.',
+   BRIDGE_TIMEOUT:'Локальный запрос не завершился вовремя. Подключение остановлено.'
+  };
+  const selection=new Map();
+  let attempt=null,bridge=null,ready=false;
+  function sync(){
+   stores.disabled=!!(bridge||attempt);
+   disconnect.disabled=!stores.disabled;
+   connect.disabled=stores.disabled||![...selection.values()].some(box=>box.checked);
+   tabControls.hidden=!ready;
+  }
+  function say(text){$('native-status').textContent=text;}
+  for(const [id,store] of Object.entries(STORES)){
+   const label=document.createElement('label'),box=document.createElement('input');
+   label.className='check';box.type='checkbox';box.value=id;box.onchange=sync;
+   label.append(box,document.createTextNode(store.title));stores.append(label);selection.set(id,box);
+  }
+  function stopped(reason='STOPPED'){
+   bridge=null;attempt=null;ready=false;tabStatus.textContent='';say(messages[reason]);sync();
+  }
+  connect.onclick=async event=>{
+   if(!event?.isTrusted||connect.disabled)return;
+   const current=attempt={};sync();say('Запрашиваю доступ для локального подключения…');
+   try{
+    const ids=selected([...selection].filter(([,box])=>box.checked).map(([id])=>id));
+    const required={...grants(ids),permissions:['nativeMessaging']};
+    const granted=await chrome.permissions.request(required);
+    if(attempt!==current)return;
+    if(!granted){stopped('BRIDGE_PERMISSION_REQUIRED');return;}
+    tabStore.replaceChildren(...ids.map(id=>{
+     const option=document.createElement('option');option.value=id;option.textContent=STORES[id].title;return option;
+    }));
+    bridge=startNativeBridge(chrome,ids,required,{
+     onReady:()=>{ready=true;say('Локальный MCP подключён. Не закрывайте эту страницу.');sync();},
+     onClose:stopped
+    });
+    attempt=null;say('Ожидаю подтверждения от локального MCP…');sync();
+   }catch{if(attempt===current)stopped('BRIDGE_UNAVAILABLE');}
+  };
+  function end(){if(bridge)bridge.close();else if(attempt)stopped();}
+  disconnect.onclick=event=>{if(event?.isTrusted)end();};
+  for(const [button,method,success] of [
+   ['native-open','open','Вкладка открыта.'],
+   ['native-resume','resume','Готово к чтению.']
+  ])$(button).onclick=async event=>{
+   if(!ready||!event?.isTrusted)return;
+   const current=bridge;
+   try{await current[method](tabStore.value);if(current===bridge)tabStatus.textContent=success;}
+   catch(e){if(current===bridge)tabStatus.textContent=labelsRU[safeCode(e)];}
+  };
+  window.addEventListener('pagehide',end);
+  sync();
+}

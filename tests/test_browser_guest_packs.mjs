@@ -41,6 +41,12 @@ test('guest grocery cards use the title denomination, not a price or product ID'
  assert.equal(owns(nonGrocery,'price_per_base_minor'),false);
 });
 
+test('nutrition statements do not establish the weight of a pack',()=>{
+ for(const name of ['Йогурт, 20 г белка','Батончик 15 г протеина','Пудинг, белки: 12 г','Йогурт 5 г жира']){
+  assert.equal(card('vkusvill',name).pack,undefined,name);
+ }
+});
+
 test('decimal, abbreviated, full and grouped labels convert to whole grams or millilitres',()=>{
  for(const [name,unit,amount] of [
   ['Сахар 1 000 гр.','g',1000],['Сыр 0,075 килограмма','g',75],

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {searchURL} from '../extensions/resicart-browser-mcp/schema.mjs';
 import {BrowserAdapter} from '../extensions/resicart-browser-mcp/adapter.mjs';
+import {MCP} from '../extensions/resicart-browser-mcp/protocol.mjs';
 import { GROCERY_STORES } from '../extensions/resicart-browser-mcp/grocery-stores.mjs';
 
 const examples = {
@@ -132,6 +133,72 @@ function card(url, amount, name = 'Молоко 1 л') {
   const price_text = `${amount} ₽`;
   return {url, name, price_text, price_source: 'visible_dom', price_candidates: [{text: price_text, source: 'visible_dom'}]};
 }
+
+test('loose produce estimate stays separate from a purchasable pack and respects price conditions', async () => {
+  const {adapter, rows} = adapterFixture(['vkusvill']);
+  const mcp = new MCP(adapter);
+  const loose = (sku, price_text, name='Морковь мытая') => ({
+    url:`https://vkusvill.ru/goods/carrot-${sku}/`, name, price_text, price_source:'visible_dom',
+    price_candidates:[{text:price_text,source:'visible_dom'}],
+  });
+  const search = async (amount, rules) => {
+    const line = {query:'морковь',need:{amount,unit:'g'},...(rules?{rules}:{})};
+    const response = await mcp.handle({jsonrpc:'2.0',id:1,method:'tools/call',
+      params:{name:'search_grocery_list',arguments:{store:'vkusvill',lines:[line]}}});
+    return response.result.structuredContent.lines[0];
+  };
+  const offers = [loose(401,'68,01 ₽ /кг'),loose(402,'45 ₽ /кг по карте'),loose(403,'30 ₽ /кг','Морковь ~600 г'),
+    loose(406,'29 ₽ /кг','Морковь ~600 граммов')];
+  rows(offers);
+  const result = await search(500);
+  assert.equal(result.cheapest,null);
+  assert.equal(result.weight_estimate.estimated_minor,3401);
+  assert.equal(result.weight_estimate.applied,false);
+  assert.equal((await search(500,{brands:['Неизвестно']})).weight_estimate,undefined);
+  rows([...offers,card('https://vkusvill.ru/goods/carrot-404/',98,'Морковь мытая, 600 г')]);
+  const both = await search(500);
+  assert.equal(both.cheapest.goods_minor,9800);
+  assert.equal(both.weight_estimate.per_kg_minor,6801);
+  rows([loose(405,'100000000 ₽ /кг')]);
+  assert.equal((await search(10000000)).weight_estimate,undefined);
+});
+
+test('a search limit is applied before matching; original rank survives filtering', async () => {
+  const {adapter, rows} = adapterFixture(['vkusvill']);
+  rows([card('https://vkusvill.ru/goods/milk-101/',10,'Шоколад молочный, 1 л'),
+    card('https://vkusvill.ru/goods/milk-102/',99),card('https://vkusvill.ru/goods/milk-103/',5)]);
+  const r=await new MCP(adapter).handle({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'search_grocery_list',
+    arguments:{store:'vkusvill',search_limit:2,lines:[{query:'молоко',need:{amount:1,unit:'pcs'}}]}}});
+  const line=r.result.structuredContent.lines[0];
+  assert.equal(line.scanned,2);
+  assert.equal(line.cheapest.goods_minor,9900);
+  assert.equal(line.candidates[0].rank,2);
+});
+
+test('a failed middle catalog does not replace earlier offers or drop the next grocery search', async () => {
+  const {adapter, observe} = adapterFixture(['vkusvill']);
+  observe((kind, url) => {
+    const q = new URL(url).searchParams.get('q');
+    if (q === 'молоко') return [card('https://vkusvill.ru/goods/milk-121/', 96)];
+    if (q === 'хлопья овсяные') return [
+      card('https://vkusvill.ru/goods/mask-551/', 10, 'Овсяные хлопья для лица 500 г'),
+      card('https://vkusvill.ru/goods/oats-552/', 65, 'Хлопья овсяные, 400 г'),
+    ];
+    return [];
+  });
+  const lines = [
+    {query:'молоко', need:{amount:2000, unit:'ml'}},
+    {query:'несуществующий товар', need:{amount:1, unit:'pcs'}},
+    {query:'хлопья овсяные', need:{amount:500, unit:'g'}},
+  ];
+  const reply = await new MCP(adapter).handle({jsonrpc:'2.0', id:1, method:'tools/call',
+    params:{name:'search_grocery_list', arguments:{store:'vkusvill', lines}}});
+  const result = reply.result.structuredContent;
+  assert.equal(result.lines[0].cheapest.goods_minor, 19200);
+  assert.equal(result.lines[1].reason, 'catalog_not_ready');
+  assert.equal(result.lines[2].cheapest.goods_minor, 13000);
+  assert.equal(result.lines[2].matched, 1);
+});
 
 test('aborting after the DOM read cannot replace an earlier grocery price or repopulate a closed adapter', async () => {
   for (const mode of ['cancel', 'cursor', 'close']) {

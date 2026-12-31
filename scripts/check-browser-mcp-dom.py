@@ -173,6 +173,7 @@ async def main():
         await page.locator('#test-query').fill('shirt')
         await page.locator('#test').click()
         await page.wait_for_function("document.querySelector('#test-result').textContent.includes('Fixture shirt')")
+        await page.locator('#test-debug summary').click()
         data = json.loads(await page.locator('#test-result').inner_text())
         assert data['address_verified'] is False and data['items'][0]['name'] == 'Fixture shirt'
         assert 'private account' not in json.dumps(data) and 'HIDDEN' not in json.dumps(data)
@@ -181,13 +182,13 @@ async def main():
         await page.fill('#test-query', 'milk')
         await page.click('#test')
         await page.wait_for_function("document.querySelector('#test-result').textContent.includes('search_query')")
-        assert json.loads(await page.locator('#test-result').inner_text())['search_query'] == 'milk'
+        assert json.loads(await page.locator('#test-result').text_content())['search_query'] == 'milk'
         query_calls = lambda: sum(c['method'] == 'script' and c['args']['name'] == 'setLavkaQuery' for c in calls)
         assert query_calls() == 1
         await page.select_option('#test-mode', 'catalog')
         await page.click('#test')
         await page.wait_for_function("!document.querySelector('#test').disabled && !document.querySelector('#test-result').textContent.includes('search_query')")
-        assert json.loads(await page.locator('#test-result').inner_text())['items'][0]['name'] == 'Fixture shirt'
+        assert json.loads(await page.locator('#test-result').text_content())['items'][0]['name'] == 'Fixture shirt'
         assert query_calls() == 1  # Reading an open catalogue never changes input.
 
         key = 'fixture-personal-runtime-key-not-real'

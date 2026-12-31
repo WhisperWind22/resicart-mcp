@@ -28,7 +28,7 @@ function fixture(store,{url=urls[store],canonical=url=>url,revokeAfterRead=false
   const rpc=await mcp.handle({id:1,jsonrpc:'2.0',method:'tools/call',params:{name,arguments:{store,...args}}});
   assert.equal(rpc.error,undefined);return rpc.result.structuredContent;
  };
- return {call,reads,observations,downloads,url,grant:()=>adapter.refs.set(store+'|'+url,now+600000),expire:()=>{now+=600000;},deny:()=>{permitted=false;}};
+ return {adapter,call,reads,observations,downloads,url,grant:()=>adapter.refs.set(store+'|'+url,now+600000),expire:()=>{now+=600000;},deny:()=>{permitted=false;}};
 }
 
 test('Samokat requests a bound PDP gallery, rejects thumbnails and pages beyond image eight',async()=>{
@@ -87,6 +87,38 @@ test('Lavka rejects a replacement SKU even when slug, reviews, document and imag
  assert.equal((await g.call('get_grocery_details')).error,'PRODUCT_REFERENCE_EXPIRED');
  assert.deepEqual(g.downloads,[]);
 });
+test('Lavka does not join a reusable catalog slug to a new PDP composition or price',async()=>{
+ for(const slug of ['milk','a'.repeat(44)]){
+  const url='https://lavka.yandex.ru/good/'+slug;
+  const f=fixture('lavka',{url});f.grant();
+  const source='visible_dom',price_text='89 ₽';
+  f.adapter.rememberGroceryOffers('lavka',[{name:'Молоко 1 л',url,price_text,price_source:source,
+   price_candidates:[{source,text:price_text}],prices:[{source,amount:89,currency:'RUB',kind:'unknown'}]}]);
+  await f.call('get_grocery_details');
+  const groups=[{lines:[{need:{unit:'pcs',amount:1},urls:[url]}]}];
+  const quote=await f.call('select_grocery_list',{groups});
+  const exclusion=await f.call('select_grocery_list',{groups,rules:{excluded_ingredients:['соль']}});
+  assert.equal(quote.goods_minor,slug==='milk'?null:8900);
+  assert.equal(exclusion.lines[0].candidates[0].status,slug==='milk'?'unverified':'incompatible');
+ }
+});
+
+test('ingredient exclusions use only details bound to this observation and never survive catalogue replacement',async()=>{
+ const f=fixture('vkusvill');
+ const pick=async()=>{
+  const result=await f.call('select_grocery_list',{rules:{excluded_ingredients:['соль']},
+   groups:[{lines:[{need:{unit:'pcs',amount:1},urls:[f.url]}]}]});
+  return result.lines[0].candidates[0].status;
+ };
+ await f.call('search_browser_products',{query:'Молоко'});
+ assert.equal(await pick(),'unverified');
+ await f.call('get_grocery_details');
+ assert.equal(await pick(),'incompatible');
+ await f.call('search_browser_products',{query:'Молоко'});
+ assert.equal(await pick(),'unverified');
+ assert.deepEqual(f.reads,['catalog','details','catalog']);
+});
+
 test('public grocery details are opt-in, tied to fresh URLs and preserve the observed portion',async()=>{
  for(const store of Object.keys(urls)){
   const f=fixture(store);

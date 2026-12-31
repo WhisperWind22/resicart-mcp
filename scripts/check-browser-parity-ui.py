@@ -26,7 +26,7 @@ MOCK = r'''(()=>{
       else if(m.action==='stop')fixture.status={active:false,code:'STOPPED',remembered};
       else if(m.action==='test'){
         if(m.method==='get_browser_delivery_context')data={store:m.args.store,visible_label_only:true,address_verified:false,delivery:{label:'Тестовая улица, дом 1'}};
-        else if(['search_browser_products','read_browser_catalog'].includes(m.method))data={store:m.args.store,items:[{name:'Fixture product'}],address_verified:false,...(m.method==='search_browser_products'?{search_query:m.args.query}:{})};
+        else if(['search_browser_products','read_browser_catalog'].includes(m.method))data={store:m.args.store,items:fixture.items??[{name:'Fixture product'}],address_verified:false,...(m.method==='search_browser_products'?{search_query:m.args.query}:{})};
         else throw Error('Unexpected fixture method');
       }else if(!['status','open','resume'].includes(m.action))throw Error('Unexpected fixture action');
       const response={ok:true,version:(await fixtureImport('schema.mjs')).VERSION,data:structuredClone(data??fixture.status)};
@@ -107,7 +107,8 @@ class UITests(ChromiumTestCase):
         self.assertFalse(self.page.get_by_role('checkbox', name='Здравсити').is_checked())
         self.page.select_option('#test-store', 'zdravcity')
         self.page.click('#test')
-        self.assertIn('STORE_NOT_CONNECTED', self.page.inner_text('#test-result'))
+        self.assertIn('STORE_NOT_CONNECTED', self.page.inner_text('#test-status'))
+        self.assertEqual(json.loads(self.page.text_content('#test-result'))['error'], 'STORE_NOT_CONNECTED')
         self.page.select_option('#test-store', 'perekrestok')
         self.page.fill('#test-query', 'молоко')
         self.page.click('#test')
@@ -140,6 +141,34 @@ class UITests(ChromiumTestCase):
         call = self.page.evaluate("fixture.calls.filter(m=>m.action==='test').at(-1)")
         self.assertEqual(call['method'], 'read_browser_catalog')
         self.assertEqual(call['args'], {'store': 'samokat', 'limit': 3})
+
+    def test_changing_query_discards_inflight_result_and_diagnostics(self):
+        self.page.evaluate("fixture.defer('test')")
+        self.page.fill('#test-query', 'старый запрос')
+        self.page.press('#test-query', 'Enter')
+        self.page.wait_for_function('fixture.pending===true')
+        self.page.fill('#test-query', 'новый запрос')
+        self.release()
+        self.page.wait_for_function("!document.querySelector('#test').disabled")
+        self.assertEqual(self.page.locator('#test-results article').count(), 0)
+        self.assertEqual(self.page.text_content('#test-result'), '')
+        self.assertTrue(self.page.locator('#test-debug').is_hidden())
+
+    def test_shop_markup_is_text_and_foreign_product_has_no_actions(self):
+        self.page.evaluate("""fixture.items=[{
+            name:'<img src=x>',url:'https://www.ozon.ru.example.org/product/shirt-123/',
+            price_text:'999 ₽ с картой',price_source:'visible_dom',
+            price_candidates:[{text:'1200 ₽ без карты',source:'visible_dom'},{text:'799 RUB',source:'json_ld'}]
+        }]""")
+        self.page.click('#test')
+        card = self.page.locator('#test-results article')
+        self.assertIn('<img src=x>', card.inner_text())
+        self.assertIn('999 ₽ с картой', card.inner_text())
+        self.assertIn('1200 ₽ без карты', card.inner_text())
+        self.assertIn('Из разметки сайта (JSON-LD): 799 RUB', card.inner_text())
+        self.assertEqual(card.locator('img, a, button').count(), 0)
+        self.page.click('#enable-all-stores')
+        self.assertEqual(card.count(), 0)
 
     def test_delivery_mode_is_read_only_and_unknown(self):
         self.page.select_option('#test-store', 'ozon')

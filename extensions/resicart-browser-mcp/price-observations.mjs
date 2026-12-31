@@ -3,6 +3,7 @@ const rubleAmount=String.raw`((?:\d{1,3}(?:${space}\d{3})+|\d+)(?:[.,]\d{1,2})?)
 const cardCondition=String.raw`(с${space}+(?:ozon${space}+)?картой|без${space}+(?:ozon${space}+)?карты)`;
 const ozonCardPair=new RegExp(String.raw`^${rubleAmount}${space}+${cardCondition}${space}+${rubleAmount}${space}+${cardCondition}$`,'iu');
 const visibleAmount=new RegExp(String.raw`^${rubleAmount}(${space}+.+|${space}*/.+)?$`,'iu');
+const lavkaReduction=new RegExp(`^${rubleAmount} вместо обычной цены ${rubleAmount}$`,'iu');
 const structuredAmount=/^(\d+(?:\.\d{1,2})?)(?: ([A-Z]{3}))?$/u;
 const currencies=new Set(Intl.supportedValuesOf('currency'));
 
@@ -56,6 +57,24 @@ export function ordinaryVisiblePriceMinor(caption,candidates){
  const match=visible.match(visibleAmount);
  if(!match||match[2]||!(parseAmount(match[1])>0))return null;
  return amountMinor(match[1]);
+}
+
+// A crossed-out reference amount is not a second offer. Require the two
+// independent catalog slots as well as a complete, unconditional caption.
+export function lavkaDiscount(caption,slots,candidates){
+ if(!slots||candidates.length!==1||candidates[0].source!=='visible_dom'||candidates[0].text!==caption)return null;
+ const match=caption.match(lavkaReduction);
+ if(!match)return null;
+ const values=[];
+ for(const [i,slot] of [slots.current_text,slots.old_text].entries()){
+  if(typeof slot!=='string'||slot.length>80)return null;
+  const field=slot.match(visibleAmount);
+  const amount=parseAmount(match[i+1]);
+  if(!field||field[2]||!(amount>0)||parseAmount(field[1])!==amount)return null;
+  values.push(amount);
+ }
+ if(values[0]>=values[1])return null;
+ return {price:price('visible_dom',{amount:values[0],currency:'RUB',kind:'regular'}),minor:amountMinor(match[1])};
 }
 
 // Consume only the bounded, source-validated candidates from productFields.

@@ -38,7 +38,72 @@ const groceryList={
  items:{type:'array',minItems:1,maxItems:20,items:{type:'object',additionalProperties:false,required:['url','quantity'],properties:{url:product,quantity:{type:'integer',minimum:1,maximum:99}}}}
 };
 const goodsBudget={type:'integer',minimum:0,maximum:1000000000};
+const terms={type:'array',minItems:1,maxItems:10,items:{...string,maxLength:80}};
+const fat={type:'number',minimum:0,maximum:100};
+const measure=units=>({type:'object',additionalProperties:false,required:['amount','unit'],properties:{
+ amount:{type:'integer',minimum:1,maximum:10000000},unit:{type:'string',enum:units}}});
+const groceryRules={type:'object',additionalProperties:false,required:[],properties:{
+ labels:{type:'array',minItems:1,maxItems:4,items:{type:'string',enum:['lactose_free','gluten_free','sugar_free','no_added_sugar']}},
+ brands:terms,excluded_brands:terms,excluded_ingredients:terms,allowed_urls:products,
+ fat_min_pct:fat,fat_max_pct:fat,pack:measure(['g','ml'])
+}};
+const selectionLine={type:'object',additionalProperties:false,required:['need','urls'],properties:{
+ need:{...measure(['g','ml','pcs','pieces']),description:'pcs counts whole packs; pieces counts individual items in explicitly numbered packs, e.g. 10 eggs.'},urls:products,rules:groceryRules,preferred_brands:terms
+}};
+const selectionGroup={type:'object',additionalProperties:false,required:['lines'],properties:{
+ rules:groceryRules,lines:{type:'array',minItems:1,maxItems:20,items:selectionLine}
+}};
+const orderStoreQuote={type:'object',additionalProperties:false,required:['store'],properties:{
+ store:groceryList.store,payment:groceryList.payment,
+ guest_only:{type:'boolean',description:'Samokat only: use only prices observed with the visible sign-in button in the catalog. Does not sign out or change the address. Set terms.delivery_minor to 0 for user-specified free delivery.'},
+ fixed_fees:{type:'boolean',description:'Only true when fees_minor is confirmed fixed for any order size, including a split. Otherwise single-store quotes only.'},
+ context_revision:{...string,description:'Lavka only: reuse recent observed delivery terms from get_browser_delivery_context.'},
+ terms:{type:'object',additionalProperties:false,required:[],description:'Caller scenario, kopecks. Only use explicitly supplied conditions. Never fill unknown costs with zero.',properties:{
+  minimum_minor:goodsBudget,fees_minor:{...goodsBudget,description:'All mandatory charges including packaging, excluding delivery.'},delivery_minor:goodsBudget,
+  tariffs:{type:'array',minItems:1,maxItems:8,description:'Instead of fixed delivery. Increasing inclusive goods thresholds.',
+   items:{type:'object',additionalProperties:false,required:['from_minor','delivery_minor'],properties:{from_minor:goodsBudget,delivery_minor:goodsBudget}}}
+ }}
+}};
+const orderLine={type:'object',additionalProperties:false,required:['need','urls_by_store'],properties:{
+ need:selectionLine.properties.need,rules:groceryRules,preferred_brands:terms,
+ urls_by_store:{type:'array',minItems:1,maxItems:5,items:{...products,minItems:0},
+  description:'One URL array per store, in stores order. Empty when no equivalent product is observed.'}
+}};
+const orderGroup={type:'object',additionalProperties:false,required:['lines'],properties:{
+ rules:groceryRules,lines:{type:'array',minItems:1,maxItems:12,items:orderLine}
+}};
+const offerTarget={
+ type:'object',additionalProperties:false,required:['product_type','model'],
+ properties:{
+  product_type:{...string,description:'Product class as displayed, e.g. Смартфон. Not a search sentence.'},
+  model:{...string,description:'Exact manufacturer model or article, not the marketplace SKU.'},
+  brand:string,color:string,size:string,bundle:string,storage_gb:{type:'integer',minimum:1,maximum:65536},
+  ram_gb:{type:'integer',minimum:1,maximum:65536},
+  pack:{type:'object',additionalProperties:false,required:['amount','unit'],
+   properties:{amount:{type:'integer',minimum:1,maximum:10000000},unit:{type:'string',enum:['g','ml']}}}
+ }
+};
+const marketOffer={type:'object',additionalProperties:false,required:['store','url'],
+ properties:{store:{type:'string',enum:['ozon','wildberries','yandex_market']},url:product}};
 export const tools=Object.freeze([
+ tool('search_grocery_list','Search up to five grocery needs in one store. Review title matches before comparing orders. weight_estimate is indicative only, never a pack or order quote. No automatic substitution, account, address or cart action.',{
+  store:{type:'string',enum:['lavka','samokat','vkusvill']},rules:groceryRules,detail,
+  guest_only:{type:'boolean',description:'Samokat only. Exclude offers without the catalog sign-in prompt.'},
+  search_limit:{type:'integer',minimum:1,maximum:20,default:20,description:'Maximum returned catalog cards per query before title matching.'},
+  lines:{type:'array',minItems:1,maxItems:5,items:{type:'object',required:['query','need'],additionalProperties:false,
+   properties:{query:string,need:selectionLine.properties.need,rules:groceryRules,preferred_brands:terms}}}
+ },['store','lines']),
+ tool('compare_grocery_orders','Estimate one store or compare up to 5 using recent equivalent products, including guest catalogs. Max 12 lines total, 20 URLs/store. Cheapest eligible SKU per line. Include minimum, mandatory fees and delivery in kopecks only when known. Caller scenarios, not verified checkout. No cart change.',{
+  stores:{type:'array',minItems:1,maxItems:5,items:orderStoreQuote},rules:groceryRules,
+  groups:{type:'array',minItems:1,maxItems:12,items:orderGroup},detail
+ },['stores','groups']),
+ tool('select_grocery_list','Choose whole packs from up to 20 recent URLs in one store, grouped by category. Supply only equivalent candidates per line. Hard rules accumulate across list, group and line. Use allowed_urls for exact products, preferred_brands only for soft preferences. pcs counts packs. Call get_grocery_details first for ingredients. Local observations, not allergy clearance, stock, checkout or delivery.',{
+  store:groceryList.store,payment:groceryList.payment,rules:groceryRules,groups:{type:'array',minItems:1,maxItems:20,items:selectionGroup},detail
+ },['store','groups']),
+ tool('compare_market_offers','Reopen 2–5 recent product links from search_marketplaces across at least two stores. Supply all required variant details. Only exact matches with comparable ordinary prices can rank. Alternatives must be explicitly approved; never assume a substitute. No checkout or stock verification.',{
+  offers:{type:'array',minItems:2,maxItems:5,items:marketOffer},target:offerTarget,
+  alternatives:{type:'array',minItems:1,maxItems:3,items:offerTarget}
+ },['offers','target']),
  tool('get_grocery_details','Ingredients, nutrition with observed basis, rating and photo count from a recent grocery URL. Missing fields are unknown. Request reviews and images separately.',{store:{type:'string',enum:['ozon','ozon_fresh','samokat',...groceryReaderStores]},url:product},['store','url']),
  tool('plan_grocery_list','Estimate whole packs from exact URLs observed in this connection within 10 min. Kopecks, no delivery. Unknown price: partial sum only. No shop request or cart change.',{...groceryList,max_goods_minor:goodsBudget},['store','items']),
  tool('compare_grocery_lists','Compare 2–5 stores. Align equivalent products by position, using recent URLs. Kopecks excluding delivery. No automatic substitutions or cart changes. Ranking requires matching pack totals and known prices.',{

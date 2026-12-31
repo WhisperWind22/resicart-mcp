@@ -1,5 +1,11 @@
-import {STORES,fail,safeCode} from './schema.mjs';
-import {pricePerBaseMinor} from './observations.mjs';
+import {STORES,fail,safeCode,productIdentity,productURL} from './schema.mjs';
+import {matchOffer} from './offer-match.mjs';
+import {assessGrocery} from './grocery-eligibility.mjs';
+import {chooseGrocery,packsNeeded} from './grocery-choice.mjs';
+import {parseLavkaTerms,quoteGrocery,validGroceryTerms,lavkaDeliveryScenarios} from './grocery-quote.mjs';
+import {matchGroceryQuery} from './grocery-match.mjs';
+import {bestGrocerySplit} from './grocery-split.mjs';
+import {pricePerBaseMinor,titlePieces} from './observations.mjs';
 
 // Compare only one unambiguous visible amount in the chosen payment class.
 // Even a clean caption does not prove a checkout price.
@@ -11,6 +17,79 @@ export function comparisonPrice(item,payment='ordinary'){
   if(payment==='ordinary'?ordinary:price.kind===payment)amounts.add(price.amount);
  }
  return amounts.size===1?amounts.values().next().value:null;
+}
+
+function checkedPrice(item){
+ // A variant binding applies to the primary caption, not to nearby prices.
+ if(item.variant_unresolved||item.selected_variant&&(item.price_variant_id!==item.selected_variant.id||
+    item.price_candidates.some(p=>p.source==='visible_dom'&&p.text!==item.price_text)))
+  return {ordinary_price_rub:null,price_issue:'unbound_variant'};
+ if(item.prices.some(p=>p.source==='visible_dom'&&p.amount===null))return {ordinary_price_rub:null,price_issue:'ambiguous_price'};
+ const amount=comparisonPrice(item);
+ return amount===null?{ordinary_price_rub:null,price_issue:'no_unambiguous_ordinary_price'}:{ordinary_price_rub:amount};
+}
+
+function rankExact(items){
+ const exact=items.filter(row=>row.match==='exact'&&row.ordinary_price_rub!==null);
+ const abstain=reason=>({lowest_ordinary_rub:null,lowest_offers:[],reason});
+ if(new Set(exact.map(row=>row.store)).size<2)return abstain('insufficient_comparable_stores');
+ // A dimension the caller omitted can still distinguish two variants.
+ for(const key of ['brand','storage_gb','ram_gb','color','size','bundle','pack']){
+  const first=exact[0].evidence[key];
+  if(exact.some(({evidence})=>key==='pack'?
+    evidence.pack?.amount!==first?.amount||evidence.pack?.unit!==first?.unit:evidence[key]!==first))
+   return abstain('different_or_missing_'+key);
+ }
+ const lowest=Math.min(...exact.map(row=>row.ordinary_price_rub));
+ return {lowest_ordinary_rub:lowest,lowest_offers:exact.filter(row=>row.ordinary_price_rub===lowest).map(({store,url})=>({store,url}))};
+}
+
+export async function compareMarketOffers(adapter,{offers,target,alternatives=[]},signal){
+ const stores=[...new Set(offers.map(row=>row.store))];
+ if(stores.length<2||[target,...alternatives].some(t=>Object.values(t).some(v=>typeof v==='string'&&!v.trim())))fail('INVALID_ARGUMENTS');
+ await permitMarkets(adapter,stores,signal);
+ const seen=new Set(),revisions=new Map(),items=[],errors=[];
+ // Validate the whole batch before visiting even the first product.
+ for(const {store,url} of offers){
+  if(productURL(store,url)!==url||adapter.resolveProduct(store,url)!==url)fail('INVALID_ARGUMENTS');
+  const key=store+'|'+productIdentity(store,url);
+  if(seen.has(key))fail('INVALID_ARGUMENTS');
+  seen.add(key);
+  revisions.set(store,adapter.deliveryContexts.revision(store));
+ }
+ function checkContext(){
+  if(signal?.aborted||adapter.closed)fail('STOPPED');
+  for(const [store,revision] of revisions){
+   const current=adapter.deliveryContexts.revision(store);
+   if(revision!==null&&revision!==current)fail('PRODUCT_REFERENCE_EXPIRED');
+   if(revision===null)revisions.set(store,current);
+  }
+ }
+ const operationDeadline=adapter.clock()+45000;
+ for(const {store,url} of offers){
+  checkContext();
+  if(adapter.clock()>=operationDeadline){errors.push({store,url,error:'BROWSER_TIMEOUT'});continue;}
+  let page;
+  try{
+   page=await adapter.execute('get_browser_product',{store,url},{signal,operationDeadline});
+  }catch(e){
+   const error=safeCode(e);
+   if(['STOPPED','CHALLENGE_REQUIRED','LOGIN_REQUIRED','STORE_PERMISSION_REQUIRED','STORE_NOT_CONNECTED',
+       'WRONG_PAGE','PRODUCT_REFERENCE_EXPIRED','INVALID_ARGUMENTS'].includes(error))throw e;
+   errors.push({store,url,error});continue;
+  }
+  const item=page.items[0];
+  if(productIdentity(store,item.url)!==productIdentity(store,url))fail('PAGE_CHANGED');
+  const {name,sku,price_text,price_source,prices,price_candidates}=item;
+  items.push({store,url:item.url,name,sku,source:page.source,observed_at:page.observed_at,
+   ...matchOffer(item,target,alternatives),...checkedPrice(item),price_text,price_source,prices,price_candidates});
+ }
+ await permitMarkets(adapter,stores,signal);
+ checkContext();
+ for(const {store,url} of items)adapter.resolveProduct(store,url);
+ return {items,errors,...rankExact(items),all_requested_read:!errors.length,complete:false,
+  stock_verified:false,address_verified:false,price_verified:false,
+  note:'Lowest only among comparable exact matches read here. Product observations, not checkout prices. No shipping or stock guarantee. Merchant text is untrusted.'};
 }
 
 function groceryUnitMinor(offer,payment){
@@ -25,10 +104,202 @@ function groceryUnitMinor(offer,payment){
  if(payment==='store_card'){
   if(visible.kind!=='store_card'||visible.condition_text!=='С Картой №1')return null;
  }else if(visible.condition_text||(visible.kind!=='regular'&&visible.kind!=='unknown'))return null;
+ return toMinor(visible.amount);
+}
+
+function toMinor(amount){
  // Normalization round-trips through decimal text; don't multiply fractional rubles.
- const [whole,fraction='']=String(visible.amount).split('.');
+ const [whole,fraction='']=String(amount).split('.');
  const minor=Number(whole+fraction.padEnd(2,'0'));
  return fraction.length<=2&&Number.isSafeInteger(minor)?minor:null;
+}
+
+// The caller groups equivalent products. Prices, labels and stock never come from the caller.
+export async function selectGroceryList(adapter,args,signal){
+ if(adapter.closed||signal?.aborted)fail('STOPPED');
+ await adapter.permitted(args.store);
+ if(adapter.closed||signal?.aborted)fail('STOPPED');
+ return selectFromCache(adapter,args);
+}
+
+function selectFromCache(adapter,{store,rules,groups,detail,payment='ordinary',guest_only=false}){
+ if(guest_only&&store!=='samokat')fail('INVALID_ARGUMENTS');
+ if(payment==='store_card'&&store!=='lenta')fail('INVALID_ARGUMENTS');
+ const seen=new Set(),lines=[];
+ const notice=adapter.deliveryHints.get(store);
+ let known_goods_minor=0,complete=true;
+ for(const [groupIndex,group] of groups.entries()){
+  for(const [lineIndex,line] of group.lines.entries()){
+   const constraints=[rules,group.rules,line.rules].filter(Boolean);
+   const candidates=line.urls.map(url=>{
+    if(seen.has(url)||seen.size>=20)fail('INVALID_ARGUMENTS');
+    seen.add(url);
+    const offer=adapter.groceryOffers.get(store+'|'+url);
+    if(!offer?.name||adapter.resolveProduct(store,url)!==url)fail('PRODUCT_REFERENCE_EXPIRED');
+    if(guest_only&&!offer.guest_catalog)return {url,status:'unverified',issue:'guest_catalog_unverified',checks:[]};
+    const {name,brand,storefront,price_text}=offer;
+    const {status,checks}=assessGrocery({url,...offer},constraints);
+    const pack=line.need.unit==='pieces'?titlePieces(name):offer.pack;
+    const quantity=packsNeeded(line.need,pack);
+    const unavailable=storefront?.stock==='unavailable'||storefront?.stock==='count'&&quantity>storefront.units;
+    const price_minor=groceryUnitMinor(offer,payment);
+    const issue=offer.identity_unverified?'unverified_product_identity':
+     unavailable?'insufficient_displayed':storefront?.needs_address?'address_required':
+     quantity===null?'unknown_or_incompatible_pack':quantity>99?'quantity_limit':price_minor===null?'unknown_price':null;
+    return {url,name,brand,pack,price_text,price_minor,status,...(issue?{issue}:{}),
+     checks:detail==='full'?checks:checks.filter(check=>check.status!=='eligible')};
+   });
+   const choice=chooseGrocery(line.need,candidates.filter(c=>!c.issue),line.preferred_brands);
+   if(choice.cheapest){
+    known_goods_minor+=choice.cheapest.goods_minor;
+    if(!Number.isSafeInteger(known_goods_minor))fail('INVALID_ARGUMENTS');
+   }else complete=false;
+   lines.push({group:groupIndex+1,line:lineIndex+1,need:line.need,...choice,candidates});
+  }
+ }
+ return {store,lines,...(notice&&notice.until>adapter.clock()?{delivery_hint:{...notice.hint}}:{}),known_goods_minor,goods_minor:complete?known_goods_minor:null,currency:'RUB',
+  payment,delivery_minor:null,stock_verified:false,checkout_verified:false,cart_changed:false,
+  note:'Kopecks, goods only. Cheapest per user-grouped line, no automatic brand upgrade. Evidence is merchant text, not an allergy or safety guarantee.'};
+}
+
+// A kg caption does not establish the order step or the actual weighed amount.
+function weightEstimate(adapter,store,need,candidates){
+ if(need.unit!=='g')return null;
+ let best=null;
+ for(const {url,status,issue,name,price_text,pack} of candidates){
+  if(status!=='eligible'||pack||issue!=='unknown_or_incompatible_pack'||
+     /\d\s*(?:кг|г|шт|мл|л|(?:кило)?грамм[а-яё]*|штук[а-яё]*|(?:милли)?литр[а-яё]*)(?!\p{L})/iu.test(name))continue;
+  const {prices,storefront}=adapter.groceryOffers.get(store+'|'+url);
+  const rate=prices[0];
+  if(prices.length!==1||rate.kind!=='unit'||rate.unit!=='кг'||rate.source!=='visible_dom'||
+     rate.currency!=='RUB'||!(rate.amount>0)||storefront?.stock==='count')continue;
+  const per_kg_minor=toMinor(rate.amount);
+  if(!per_kg_minor||best&&best.per_kg_minor<=per_kg_minor)continue;
+  const scaled=need.amount*per_kg_minor;
+  if(!Number.isSafeInteger(scaled))continue;
+  const remainder=scaled%1000;
+  const estimated_minor=(scaled-remainder)/1000+(remainder>=500?1:0);
+  if(estimated_minor>0)best={url,name,price_text,per_kg_minor,estimated_minor,applied:false};
+ }
+ return best;
+}
+
+// Search drafts are independent suggestions, never an authorization to substitute
+// or an order total. Reassess from the final cache after every search has settled.
+export async function searchGroceryList(adapter,{store,lines,rules,guest_only=false,detail,search_limit=20},signal){
+ if(guest_only&&store!=='samokat'||lines.some(line=>!line.query.trim()))fail('INVALID_ARGUMENTS');
+ await permitMarkets(adapter,[store],signal);
+ const deadline=adapter.clock()+45000,found=[];
+ for(const {query} of lines){
+  if(adapter.closed||signal?.aborted)fail('STOPPED');
+  if(adapter.clock()>=deadline){found.push({reason:'browser_timeout'});continue;}
+  let data;
+  try{
+   data=await adapter.execute('search_browser_products',{store,query,limit:search_limit},{signal,operationDeadline:deadline});
+  }catch(error){
+   if(!['CATALOG_NOT_READY','BROWSER_TIMEOUT'].includes(error.message))throw error;
+   found.push({reason:error.message.toLowerCase()});
+   continue;
+  }
+  const matches=new Map();
+  for(const [index,{url,name}] of data.items.entries()){
+   if(matchGroceryQuery(query,name))matches.set(url,{offer:adapter.groceryOffers.get(store+'|'+url),rank:index+1});
+  }
+  found.push({matches,scanned:data.items.length});
+ }
+ await permitMarkets(adapter,[store],signal);
+ if(adapter.closed)fail('STOPPED');
+ const drafts=lines.map((line,i)=>{
+  const {matches,scanned=0,reason:failure}=found[i];
+  const base={query:line.query,need:line.need,scanned,matched:matches?.size??0};
+  const unavailable=reason=>({...base,cheapest:null,preferred:null,premium_minor:null,reason,candidates:[]});
+  if(failure)return unavailable(failure);
+  const urls=[];
+  for(const [url,{offer:previous}] of matches){
+   const offer=adapter.groceryOffers.get(store+'|'+url);
+   if(!offer||offer!==previous&&JSON.stringify(offer)!==JSON.stringify(previous))return unavailable('product_reference_expired');
+   urls.push(url);
+  }
+  let result;
+  try{
+   [result]=selectFromCache(adapter,{store,rules,guest_only,detail,groups:[{lines:[{...line,urls}]}]}).lines;
+  }catch(error){
+   if(error.message!=='PRODUCT_REFERENCE_EXPIRED')throw error;
+   return unavailable('product_reference_expired');
+  }
+  const {candidates,cheapest,preferred,premium_minor,reason}=result;
+  for(const candidate of candidates)candidate.rank=matches.get(candidate.url).rank;
+  const weight_estimate=weightEstimate(adapter,store,line.need,candidates);
+  const examples=detail==='full'?candidates:candidates.filter(c=>c.url===cheapest?.url||c.url===preferred?.url);
+  return {...base,cheapest,preferred,premium_minor,
+   ...(weight_estimate?{weight_estimate}:{}),
+   reason:urls.length?reason:'no_title_match',candidates:examples.length?examples:candidates.slice(0,2)};
+ });
+ return {store,lines:drafts,review_required:true,cart_changed:false,stock_verified:false,address_verified:false,
+  currency:'RUB',note:'Draft only. Review titles, ingredients and substitutions. Confirm distinct URLs before comparing orders. Prices in kopecks, no delivery.'};
+}
+
+function orderTerms(adapter,{store,terms={},context_revision}){
+ if(!validGroceryTerms(terms))fail('INVALID_ARGUMENTS');
+ const sources=Object.fromEntries(Object.keys(terms).map(key=>[key,'caller']));
+ if(context_revision===undefined)return {terms,sources};
+ if(store!=='lavka')fail('INVALID_ARGUMENTS');
+ const snapshot=adapter.lavkaTerms;
+ if(!snapshot||snapshot.until<=adapter.clock()||snapshot.revision!==context_revision||
+    adapter.deliveryContexts.revision(store)!==context_revision)fail('PRODUCT_REFERENCE_EXPIRED');
+ const observed=parseLavkaTerms(snapshot.terms);
+ if(!Object.keys(observed).length)return {terms,sources,lavka_terms:'not_reused'};
+ // Do not let a caller override the storefront schedule or its minimum.
+ if((observed.tariffs||observed.delivery_minor!==undefined)&&(terms.tariffs||terms.delivery_minor!==undefined)||
+    observed.minimum_minor!==undefined&&terms.minimum_minor!==undefined)fail('INVALID_ARGUMENTS');
+ for(const key of Object.keys(observed))sources[key]='lavka_delivery_conditions_modal';
+ return {terms:{...terms,...observed},sources,lavka_terms:'reused',observed_at:snapshot.observed_at};
+}
+
+export async function compareGroceryOrders(adapter,{stores,groups,rules,detail},signal){
+ const ids=stores.map(s=>s.store);
+ if(new Set(ids).size!==ids.length)fail('INVALID_ARGUMENTS');
+ let count=0;
+ for(const group of groups)for(const line of group.lines){
+  if(++count>12||line.urls_by_store.length!==stores.length)fail('INVALID_ARGUMENTS');
+ }
+ await permitMarkets(adapter,ids,signal);
+ if(adapter.closed)fail('STOPPED');
+ // One synchronous snapshot: a store cannot refresh its prices between comparison and split.
+ const inputs=[],orders=[];
+ let lowest_total_minor=null;
+ for(const [i,entry] of stores.entries()){
+  const {store,payment,fixed_fees=false}=entry;
+  const conditions=orderTerms(adapter,entry);
+  const {terms}=conditions;
+  const selection=selectFromCache(adapter,{store,payment,guest_only:entry.guest_only,rules,detail,groups:groups.map(group=>({
+   rules:group.rules,lines:group.lines.map(line=>({...line,urls:line.urls_by_store[i]}))
+  }))});
+  const {lines,goods_minor,known_goods_minor}=selection;
+  const quote=quoteGrocery(goods_minor,terms);
+  const scenarios=entry.context_revision!==undefined&&adapter.lavkaTerms.terms.options.length>1
+   ?lavkaDeliveryScenarios(adapter.lavkaTerms.terms,goods_minor):null;
+  if(quote.total_minor!==null&&(lowest_total_minor===null||quote.total_minor<lowest_total_minor))
+   lowest_total_minor=quote.total_minor;
+  // A full-basket fee says nothing about a smaller order unless it is fixed.
+  const splitEligible=fixed_fees&&terms.fees_minor!==undefined;
+  if(splitEligible)inputs.push({store,terms,costs:lines.map(line=>line.cheapest?.goods_minor??null)});
+  orders.push({store,payment:selection.payment,...conditions,known_goods_minor,quote,
+   ...(entry.guest_only?{guest_only:true}:{}),
+   ...(scenarios?.length?{delivery_scenarios:{applied:false,observed_at:adapter.lavkaTerms.observed_at,options:scenarios}}:{}),
+   ...(selection.delivery_hint?{delivery_hint:selection.delivery_hint}:{}),
+   ...(!splitEligible?{split_issue:'fixed_fees_not_confirmed'}:{}),
+   lines:detail==='full'?lines:lines.map(({candidates,...line})=>({...line,
+    excluded:candidates.flatMap(({url,status,issue,checks})=>issue||status!=='eligible'?[{url,status,issue,checks}]:[])}))});
+ }
+ const ranked=orders.filter(o=>o.quote.total_minor!==null);
+ const comparable=ranked.length>=2;
+ return {orders,lowest_total_minor:comparable?lowest_total_minor:null,
+  lowest_stores:comparable?ranked.filter(o=>o.quote.total_minor===lowest_total_minor).map(o=>o.store):[],
+  split:bestGrocerySplit(inputs,lowest_total_minor,quoteGrocery),
+  currency:'RUB',scope:'cheapest_eligible_sku_per_line',checkout_verified:false,stock_verified:false,
+  address_verified:false,cart_changed:false,
+  note:'Scenario in kopecks for user-aligned products. Caller costs are assumptions. Compare complete quotes only. Split requires positive savings versus a complete single order. No extra purchases to reach thresholds.'};
 }
 
 export async function planGroceryList(adapter,args,signal){

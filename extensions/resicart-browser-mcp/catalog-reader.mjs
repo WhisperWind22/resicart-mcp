@@ -79,7 +79,17 @@ function readCatalogPage({expectedURL,store,kind,limit},spec){
     if(!unit)return null;
     if(!/^\/\s*шт\.?$/iu.test(unit))text+=' '+unit;
    }
-   if(store==='vkusvill')text=text.replace(/^(.*₽)\s*\/шт\.?$/iu,'$1');
+   if(store==='vkusvill'){
+    text=text.replace(/^(.*₽)\s*\/шт\.?$/iu,'$1');
+    // Loyalty and online-only terms sit beside the price, not inside its label.
+    const block=kind==='product'?el.closest('.Product__headPrice'):root;
+    const notices=nodes(block,'.ProductCard__notice');
+    if(notices.length){
+     const notice=clean(notices[0].innerText,120);
+     if(notices.length!==1||!notice||!text||text.length+1+notice.length>180)return null;
+     text+=' '+notice;
+    }
+   }
    if(store==='eapteka')text=text.replace(/^Цена (?=\d)/u,'');
    if(!text||!/[0-9]/u.test(text))continue;
    // Do not invent a currency for bare numbers, infer discounts or split ranges.
@@ -138,7 +148,20 @@ function readCatalogPage({expectedURL,store,kind,limit},spec){
    const url=urls.values().next().value;if(seen.has(url))continue;
    const names=nodes(card,spec.name);
    if(card.matches(spec.name))names.unshift(card);
-   const labels=new Set(names.map(el=>clean(el.getAttribute('title'))||clean(el.innerText)).filter(Boolean));
+   const labels=new Set(names.map(el=>{
+    const title=clean(el.getAttribute('title'));
+    if(store==='vkusvill'){
+     // The title attribute may omit the count, while innerText often repeats it.
+     const parts=nodes(el,':scope > .js-product-v-tizer__title-text');
+     const weights=nodes(el,':scope > .ProductCard__linkWeight');
+     if(parts.length===1&&weights.length===1){
+      const name=clean(parts[0].innerText),pack=clean(weights[0].innerText,50);
+      if(name&&pack&&clean(el.innerText)===`${name}, ${pack}`)
+       return name===pack||name.endsWith(' '+pack)?name:clean(`${name}, ${pack}`);
+     }
+    }
+    return title||clean(el.innerText);
+   }).filter(Boolean));
    if(!labels.size){
     for(const el of nodes(card,'img[alt]')){
      const alt=clean(el.getAttribute('alt'));if(alt)labels.add(alt);
@@ -148,6 +171,28 @@ function readCatalogPage({expectedURL,store,kind,limit},spec){
    add(url,labels.values().next().value,priceText(card,spec.price),card);
   }
  }
+ // Only the native demand notice, never a coupon, hidden template or checkout.
+ function demandNotice(){
+  const prompt=nodes(document,'button.HeaderATDToggler__Link._no_delivery > .HeaderATDToggler__Text');
+  if(prompt.length===1&&clean(prompt[0].innerText)==='Выберите способ и время доставки')
+   return {status:'delivery_selection_required'};
+  const panels=document.querySelectorAll('.VV_Demand20PopInfo > .VV_Demand20PopInfo__Main');
+  if(panels.length!==1||!visible(panels[0]))return;
+  const result={status:'demand_notice'};
+  for(const [key,selector,title] of [
+   ['minimum_text','.js-demand20-descr-sum-text','Минимальная сумма заказа'],
+   ['delivery_text','.js-demand20-descr-delivery-price','Доставка']
+  ]){
+   const values=panels[0].querySelectorAll('.VV_Demand20PopInfo__Min > .VV_Demand20PopInfo__MinDesc'+selector);
+   if(values.length!==1||!visible(values[0]))continue;
+   const headings=values[0].parentElement.querySelectorAll(':scope > .VV_Demand20PopInfo__MinTitle');
+   if(headings.length!==1||!visible(headings[0])||clean(headings[0].innerText)!==title)continue;
+   const caption=clean(values[0].innerText,48);
+   if(/^(?:(?:от )?\d+(?: \d{3})*(?:[.,]\d{1,2})? ?₽|бесплатно)$/iu.test(caption))result[key]=caption;
+  }
+  if(result.minimum_text||result.delivery_text)return result;
+ }
+ const delivery_hint=store==='vkusvill'&&kind==='catalog'&&demandNotice();
  if(location.href!==expectedURL)return {error:'PAGE_CHANGED'};
- return items.length?{page_url:expectedURL,items,complete:false,address_verified:false}:{error:'CATALOG_NOT_READY'};
+ return items.length?{page_url:expectedURL,items,...(delivery_hint?{delivery_hint}:{}),complete:false,address_verified:false}:{error:'CATALOG_NOT_READY'};
 }

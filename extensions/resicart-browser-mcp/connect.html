@@ -2,13 +2,26 @@
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ResiCart — MCP в Chrome</title><link rel="stylesheet" href="style.css"></head>
 <body><main>
 <header><p class="eyebrow">LOCALCART · BROWSER MCP <span id="parser-version"></span> · EXPERIMENTAL</p><h1>Магазины прямо из Chrome</h1><p class="lead">Без отдельного сервера и переноса cookies. Используется ваш вход в этом профиле Chrome.</p></header>
+<section class="card" id="local-search" aria-labelledby="local-title">
+<h2 id="local-title">Проверка без облака</h2>
+<p>Начните с одного магазина. Введите запрос и разрешите Chrome доступ к сайту и его фотографиям. Ключ и сервер не нужны. Корзина не изменится.</p>
+<div class="test-row">
+<select id="test-store" aria-label="Магазин для проверки"></select>
+<select id="test-mode" aria-label="Режим проверки"><option value="search">Поиск</option><option value="catalog">Открытый каталог</option><option value="delivery">Подпись доставки</option></select>
+<input id="test-query" value="чай" maxlength="200" aria-label="Запрос">
+<button id="test" class="primary">Проверить чтение</button>
+</div>
+<p id="test-status" class="small" role="status">Для другого магазина проверьте его выбор в разделе «Разрешите магазины» ниже.</p>
+<div id="test-results"></div>
+<details id="test-debug" hidden><summary>Данные последнего ответа (JSON)</summary><pre id="test-result"></pre></details>
+</section>
 <section class="notice"><strong>Каталоги и доставка.</strong> Поиск, расширенные карточки, сравнение, фотографии и загруженные отзывы. Продолжение поиска использует сохранённые карточки; Ozon может подгрузить следующую порцию. На Ozon можно применить однозначные фильтры. Видимая подпись доставки сама по себе не подтверждает дом. Адрес доставки Ozon и Лавки можно менять по запросу из чата. Наличие и доставка по адресу не подтверждаются.</section>
 <div class="layout"><section class="card"><h2>1. Разрешите магазины</h2><p>Расширение работает только со своими вкладками выбранных магазинов. Другие вкладки не читаются. Доступ к сайтам и их серверам фотографий запрашивается вместе.</p>
 <button type="button" id="enable-all-stores" aria-describedby="all-stores-help" disabled>Выбрать все 26 магазинов и запросить доступ</button>
 <p class="small" id="all-stores-help">Запрашиваются домены всех магазинов и их фотографий. Активное или сохранённое подключение не меняется.</p>
 <p class="small" id="all-stores-status" role="status"></p>
 <label for="store-filter">Найти магазин</label><input type="search" id="store-filter" placeholder="Название или код магазина" autocomplete="off"><p class="small" id="store-summary" aria-live="polite"></p><div id="stores"></div><p class="small">Поиск по списку не меняет разрешений. Новые каталоги и аптеки выключены по умолчанию. Запросы отправляются выбранным сайтам. Не включайте личные медицинские данные.</p><p class="small">Лавка: расширение пробует её видимый поисковый input. При неоднозначном поле или неподтверждённом обновлении выдачи вернётся ошибка. Чтение уже открытого каталога доступно отдельно.</p></section>
-<section class="card"><h2>2. Подключите свой туннель</h2>
+<section class="card"><h2>2. Подключите туннель для ChatGPT (необязательно)</h2>
 <label for="tunnel-id">Tunnel ID</label><input id="tunnel-id" type="text" placeholder="tunnel_…" maxlength="80" spellcheck="false" autocomplete="off">
 <label for="runtime-key">Личный runtime key: только Tunnels Read + Use</label><input id="runtime-key" type="password" maxlength="512" autocomplete="off" spellcheck="false">
 <label for="config-file">Или импортируйте личное подключение (.json)</label><input id="config-file" type="file" accept="application/json,.json">
@@ -27,8 +40,24 @@
 <div class="actions"><button id="reconnect-saved" disabled>Подключить сохранённое</button><button id="forget-connection" disabled>Забыть подключение</button></div>
 <p id="saved-status" class="small">Сохранённого подключения нет.</p>
 <p id="status" class="status" role="status" aria-live="polite">Не подключено</p><p id="code" class="small code"></p>
-</section></div>
-<section class="card" id="order-panel" aria-labelledby="order-title">
+ </section></div>
+ <section class="card" id="native-bridge" aria-labelledby="native-title">
+ <h2 id="native-title">Локальный MCP через Chrome</h2>
+ <p>Сначала запустите локальный MCP-клиент с подключением ResiCart по stdio и установите помощник Native Messaging. Туннель и ключ OpenAI для этого не нужны.</p>
+ <p>Локальному клиенту передаются карточки, отзывы, фотографии и видимый адрес доставки выбранных магазинов. Корзина, заказ и изменение адреса недоступны. Подключение использует отдельные вкладки магазинов и завершается, когда вы закрываете эту страницу. Автоподключения нет.</p>
+ <details><summary>Выбрать магазины для локального MCP</summary>
+ <fieldset id="native-stores"><legend>Только для локального подключения</legend></fieldset>
+ </details>
+ <div class="actions"><button type="button" id="native-connect" disabled>Подключить и разрешить чтение</button><button type="button" id="native-disconnect" disabled>Отключить локальный MCP</button></div>
+ <p id="native-status" class="status" role="status">Не подключено. Выберите магазины.</p>
+ <div id="native-tab-controls" hidden>
+ <label for="native-tab-store">Вкладка магазина для локального MCP</label><select id="native-tab-store"></select>
+ <div class="actions"><button type="button" id="native-open">Открыть вкладку</button><button type="button" id="native-resume">Проверка пройдена</button></div>
+<p class="small">Откройте отдельную вкладку для входа или просмотра каталога. Закреплённые вкладки и вкладки, в которых вы перешли на другую страницу, могут остаться открытыми после отключения.</p>
+ <p id="native-tab-status" class="small" role="status"></p>
+ </div>
+ </section>
+ <section class="card" id="order-panel" aria-labelledby="order-title">
 <h2 id="order-title">Подготовка заказа</h2>
 <label for="order-store">Магазин</label><select id="order-store"><option value="vkusvill" selected>ВкусВилл</option><option value="lavka">Яндекс Лавка</option><option value="wildberries">Wildberries</option><option value="yandex_market">Яндекс Маркет</option><option value="ozon">Ozon</option><option value="ozon_fresh">Ozon Fresh</option><option value="aliexpress">AliExpress RU</option></select>
 <p id="order-warning"><strong id="order-empty-rule">Нужна пустая корзина.</strong> Это реальная корзина вашего аккаунта, а не отдельная копия. Не меняйте её параллельно. Подготовка добавляет товары, но не оформляет заказ. Отмена расчёта или отзыв разрешения не очищают корзину.</p>
@@ -91,7 +120,6 @@
 <button type="button" id="order-resolve" disabled>Завершить ручную сверку</button>
 </div>
 </section>
-<section class="card"><h2>Проверка без облака</h2><p>Откройте магазин кнопкой выше, войдите и выберите доставку. Эта проверка не требует ключа и ничего не покупает.</p><div class="test-row"><select id="test-store" aria-label="Магазин для проверки"></select><select id="test-mode" aria-label="Режим проверки"><option value="search">Поиск</option><option value="catalog">Открытый каталог</option><option value="delivery">Подпись доставки</option></select><input id="test-query" value="футболка" maxlength="200" aria-label="Запрос"><button id="test">Проверить чтение</button></div><pre id="test-result" aria-live="polite">Результат появится здесь. Секреты не выводятся.</pre></section>
 <section class="card"><h2>Диагностика подключения</h2><p>Скопируйте версию расширения, способ сохранения и коды состояния для разбора проблемы. В сводку не входят ключи, адрес доставки и содержимое страниц.</p><button id="copy-diagnostics">Скопировать диагностику</button><p id="diagnostic-status" class="small" role="status" aria-live="polite"></p><textarea id="diagnostic-output" aria-label="Диагностическая сводка для копирования" readonly hidden rows="10" spellcheck="false"></textarea></section>
 <details class="card"><summary>Подключение ChatGPT и ограничения</summary>
 <p>Создайте отдельный приватный Secure MCP Tunnel в OpenAI и добавьте его как собственное MCP-подключение по инструкции README.md внутри расширения. Не используйте одновременно тот же Tunnel ID для Python MCP и расширения.</p>

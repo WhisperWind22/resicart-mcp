@@ -26,7 +26,7 @@ test('delivery terms do not convert zero, lower-bound fees or waiting captions i
   options:[{method_text:'Fixture option',when_text:'От 1 часа',cost_text:'0 ₽ при заказе от 700 ₽',selected:true,cost_rub:0,available:true}],
   tariffs:[{order_total_text:'От 700 ₽',delivery_cost_text:'Без доплаты при выполнении условий',free_shipping:true}]}),
   {selection_state:'selected',fulfillment_mode:'courier',selection_evidence:{address:'Injected'},selection_verified:true,address_verified:true})).delivery.terms;
- assert.deepEqual(terms.options,[{method_text:'Fixture option',when_text:'От 1 часа',cost_text:'0 ₽ при заказе от 700 ₽'}]);
+ assert.deepEqual(terms.options,[{method_text:'Fixture option',when_text:'От 1 часа',cost_text:'0 ₽ при заказе от 700 ₽',selected:true}]);
  assert.deepEqual(terms.tariffs,[{order_total_text:'От 700 ₽',delivery_cost_text:'Без доплаты при выполнении условий'}]);
  assert.equal(terms.available,null);assert.equal(terms.complete,false);assert.equal(terms.address_verified,false);assert.equal(terms.stock_verified,false);assert.equal(terms.selection_verified,false);
 });

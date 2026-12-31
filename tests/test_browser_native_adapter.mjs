@@ -164,6 +164,31 @@ test('Samokat accepts equivalent query encoding but never extra filters, ambiguo
  assert.equal(f.calls.length,count);
  assert.ok(!f.calls.some(c=>c[0]==='script'));
 });
+test('Samokat pauses on pending and committed challenges even during extraction and after premature resume',async()=>{
+ const store='samokat',query='молоко',gate='https://samokat.ru/xpvnsulc/';
+ for(const phase of ['acquire','pending','committed']){
+  const f=fixture(),create=f.api.tabs.create,script=f.api.scripting.executeScript;
+  const adapter=new BrowserAdapter(f.api,[store]);
+  const search=()=>adapter.execute('search_browser_products',{store,query});
+  f.api.tabs.create=async options=>{
+   const tab=await create(options);
+   if(phase==='acquire')tab.pendingUrl=gate;
+   return tab;
+  };
+  f.api.scripting.executeScript=async options=>{
+   const frames=await script(options);
+   f.tabs.get(options.target.tabId)[phase==='pending'?'pendingUrl':'url']=gate;
+   return frames;
+  };
+  await assert.rejects(search(),/CHALLENGE_REQUIRED/);
+  assert.equal(f.calls.filter(([op])=>op==='script').length,phase==='acquire'?0:1);
+  const count=f.calls.length;
+  await assert.rejects(search(),/CHALLENGE_REQUIRED/);
+  await adapter.resume(store);
+  await assert.rejects(search(),/CHALLENGE_REQUIRED/);
+  assert.equal(f.calls.length,count);
+ }
+});
 test('observed Lamoda manual challenge redirect pauses store instead of reading old catalog',async()=>{
  const f=fixture(),create=f.api.tabs.create;f.api.tabs.create=async options=>{const tab=await create(options);tab.url='https://www.lamoda.ru/xpvnsulc/?back_location=fixture';return tab;};
  const a=new BrowserAdapter(f.api,['lamoda']);await assert.rejects(a.execute('search_browser_products',{store:'lamoda',query:'shirt'}),/CHALLENGE_REQUIRED/);

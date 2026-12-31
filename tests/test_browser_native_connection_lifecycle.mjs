@@ -41,6 +41,17 @@ test('shop scripts and other extensions cannot control host or adapter',async()=
  await assert.rejects(f.c.receive({target:'localcart-adapter',action:'heartbeat'},f.sender),/INVALID_ARGUMENTS/);
  await assert.rejects(f.control('start',{config:config(),stores:['ozon'],consent:false}),/INVALID_ARGUMENTS/);assert.equal(f.starts,0);
 });
+test('local product preview cannot reach account actions or borrow an active tunnel',async()=>{
+ const f=fixture();
+ const local=method=>f.control('test',{stores:['ozon'],method,args:{store:'ozon'}});
+ for(const method of ['set_browser_delivery_address','read_browser_cart','prepare_browser_order','set_lavka_format']){
+  await assert.rejects(local(method),/INVALID_ARGUMENTS/);
+ }
+ await start(f);
+ for(const method of ['get_browser_product','view_browser_product_image']){
+  await assert.rejects(local(method),/BROWSER_REQUEST_FAILED/);
+ }
+});
 test('disconnect aborts pending work; stale responses and cancellations cannot reach new connection',async()=>{
  let aborted=false;const f=fixture(class{async handle(m,{signal}){await new Promise(r=>signal.addEventListener('abort',()=>{aborted=true;r();},{once:true}));throw Error('STOPPED');}});
  await start(f);const session=f.c.session;const p=f.incoming('handle',{id:1,message:{},timeout:1000});
