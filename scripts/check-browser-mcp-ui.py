@@ -390,6 +390,13 @@ async def main():
             assert await card.evaluate('(node, original) => node === original', original_card)
             assert not any(url == ozon_photo_url for url, _ in requests)
 
+            # The MV3 worker may have started before browser-wide Fetch.enable.
+            # Route its existing network session as well as future CDP targets.
+            async def worker_photo(route):
+                requests.append((route.request.url, route.request.headers))
+                await route.fulfill(content_type='image/png', body=base64.b64decode(ozon_photo_png))
+
+            await context.route(ozon_photo_url, worker_photo)
             await card.get_by_role('button', name='Показать фото', exact=True).click()
             photo = card.locator('img')
             photo_error = card.get_by_role('status').filter(has_text=re.compile(r' · [A-Z_]+$'))
@@ -405,6 +412,7 @@ async def main():
             await expect(photo).to_have_js_property('naturalHeight', 2)
             assert await card.evaluate('(node, original) => node === original', original_card)
             await original_card.dispose()
+            await context.unroute(ozon_photo_url, worker_photo)
             assert sum(url == ozon_photo_url for url, _ in requests) == 1
             assert await worker.evaluate('globalThis.fixtureLocalReads') == [
                 {'method': 'search_browser_products', 'store': 'ozon', 'url': None},
