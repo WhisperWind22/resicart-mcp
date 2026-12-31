@@ -57,6 +57,18 @@ test('ordinary exact prices only; retain restrictions, provenance, ties and cros
  assert.equal(out.stock_verified,false);assert.equal(out.price_verified,false);
 });
 
+test('a four-tire set cannot compete with a single tire without mass or volume',async()=>{
+ const tire=(count,price)=>({...phone(price),name:'Шина Winter X',characteristics:[
+  {name:'Тип',value:'Шина'},{name:'Модель',value:'Winter X'},
+  {name:'Количество штук в упаковке',value:count}]});
+ const {compare}=fixture([tire('1','1000 ₽'),tire('4','3000 ₽')]);
+ const out=await compare({target:{product_type:'Шина',model:'Winter X'}});
+ assert.deepEqual(out.items.map(item=>item.match),['exact','unverified']);
+ assert.ok(out.items[1].reasons.includes('pack_unverified'));
+ assert.equal(out.lowest_ordinary_rub,null);
+ assert.deepEqual(out.lowest_offers,[]);
+});
+
 test('do not rank unknown, conditional, conflicting, markup-only or unbound variant prices',async()=>{
  const markup={...phone('100 RUB'),price_source:'json_ld',price_candidates:[{text:'100 RUB',source:'json_ld'}]};
  const conflict=phone('100 ₽');conflict.price_candidates.push({source:'visible_dom',text:'200 ₽'});

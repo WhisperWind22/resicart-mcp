@@ -66,7 +66,6 @@ const massOrVolumeInText=new RegExp(`\\d\\s*(?:${packUnit})(?![\\p{L}\\p{N}])`,'
 const multipack=new RegExp(`\\d+\\s*(?:[xх×*]|(?:шт\\.?\\s*)?по)\\s*\\d+(?:[,.]\\d+)?\\s*(?:${packUnit})(?![\\p{L}\\p{N}])|\\d\\s*(?:${packUnit})\\s*[xх×*]\\s*\\d+`,'u');
 const memoryExplanation=/^(.+?)\s+\(?([^()\d]+)\)?$/u;
 const packCountLabel=/^(?:количество (?:штук |единиц )?в упаковке|количество упаковок)$/u;
-const multiCount=/^(?:[2-9]|\d{2,})\s*(?:шт\.?)?$/u;
 const quantity=/^\d+(?:[,.]\d+)?$/u;
 const positive=n=>Number.isSafeInteger(n)&&n>0;
 const storage=value=>{
@@ -126,16 +125,13 @@ function observe(item,rules){
  };
  const brand=scalar(words(item.brand));
  if(brand)add('brand',brand);
- let multiple=false;
  for(const row of item.characteristics??[]){
   const label=words(row.name).replace(/:\s*$/u,''), units=labeledUnit.exec(label);
   const base=units?.[1]??label;
   const value=scalar(words(row.value));
   if(!value)continue;
-  if(packCountLabel.test(base)){
-   if(multiCount.test(value))multiple=true;
-   if(!rules.length&&!/^1\s*(?:шт\.?)?$/u.test(value))conflicts.add('pack');
-  }
+  // Neither comparison API can request an exact piece count.
+  if(packCountLabel.test(base)&&!/^1\s*(?:шт\.?)?$/u.test(value))conflicts.add('pack');
   const field=fieldForLabel(base);
   if(!field)continue;
   // Unlike a search target, a manufacturer part number used as an
@@ -175,7 +171,7 @@ function observe(item,rules){
  if(evidence.model&&conflictingTitleModel(item.name,evidence.model))conflicts.add('model');
  // The requested pack schema has no piece count. A multipack cannot be verified
  // as a single pack merely because a structured total has the same quantity.
- if(multipack.test(words(item.name))||multiple&&(evidence.pack||rules.some(rule=>rule.pack)))conflicts.add('pack');
+ if(multipack.test(words(item.name)))conflicts.add('pack');
  for(const field of conflicts)evidence[field]=null;
  return {...evidence,unknown:keys.filter(field=>evidence[field]===null),conflicts:[...conflicts]};
 }
