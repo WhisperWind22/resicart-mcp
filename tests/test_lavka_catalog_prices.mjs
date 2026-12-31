@@ -123,7 +123,7 @@ test('Lavka does not infer prices or discounts from missing, contradictory or st
  ])assertNotRankable(read([card(block)]),caption);
  assertNotRankable(read([card(price(role('89 ₽'),current('89 ₽')),old('119 ₽'))]),'89 ₽ 89 ₽');
  });
- 
+
  test('Lavka never borrows a price from another card, checkout, an unmarked link or duplicate blocks',()=>{
  const block=()=>price(role('89 ₽'),current('89 ₽'));
  const name=()=>element('h3',{},milk);
