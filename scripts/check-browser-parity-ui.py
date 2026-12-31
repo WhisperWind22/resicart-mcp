@@ -25,6 +25,7 @@ MOCK = r'''(()=>{
       if(m.action==='start')fixture.status={active:true,code:'CONNECTED',stores:m.stores,tunnelId:m.config.tunnelId,remembered};
       else if(m.action==='stop')fixture.status={active:false,code:'STOPPED',remembered};
       else if(m.action==='test'){
+        if(fixture.denied)return {ok:false,error:'CHALLENGE_REQUIRED',version:(await fixtureImport('schema.mjs')).VERSION};
         if(m.method==='get_browser_delivery_context')data={store:m.args.store,visible_label_only:true,address_verified:false,delivery:{label:'Тестовая улица, дом 1'}};
         else if(['search_browser_products','read_browser_catalog'].includes(m.method))data={store:m.args.store,items:fixture.items??[{name:'Fixture product'}],address_verified:false,...(m.method==='search_browser_products'?{search_query:m.args.query}:{})};
         else throw Error('Unexpected fixture method');
@@ -117,6 +118,28 @@ class UITests(ChromiumTestCase):
         self.assertEqual(call['args'], {'store': 'perekrestok', 'limit': 3, 'query': 'молоко'})
         self.assertNotIn('zdravcity', call['stores'])
         self.assertIn('ozon', call['stores'])
+
+    def test_failed_search_links_to_store_without_granting_access_or_resuming(self):
+        page = self.page
+        page.select_option('#test-store', 'vkusvill')
+        page.fill('#store-filter', 'ozon')
+        page.click('#test')
+        help_button = page.locator('#test-store-help')
+        help_button.click(timeout=3000)
+        checkbox = page.get_by_role('checkbox', name='ВкусВилл', exact=True)
+        self.assertTrue(checkbox.is_visible())
+        self.assertFalse(checkbox.is_checked())
+        self.assertTrue(checkbox.evaluate('el=>el===document.activeElement'))
+        checkbox.check()
+        self.assertTrue(help_button.is_hidden())
+        page.evaluate('fixture.denied=true')
+        page.click('#test')
+        help_button.click(timeout=3000)
+        self.assertIn('403', page.inner_text('#test-status'))
+        self.assertEqual(page.evaluate('document.activeElement.textContent'), 'Открыть')
+        self.assertEqual(page.evaluate("fixture.calls.filter(m=>m.action!=='status').map(m=>m.action)"), ['test'])
+        page.select_option('#test-store', 'magnit')
+        self.assertTrue(help_button.is_hidden())
 
     def test_samokat_opt_in_site_search_and_manual_catalog(self):
         consent = self.page.get_by_role('checkbox', name='Самокат', exact=True)

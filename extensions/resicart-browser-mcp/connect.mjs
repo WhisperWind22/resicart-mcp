@@ -12,7 +12,7 @@ const labelsRU={EXTENSION_RELOAD_REQUIRED:'Фоновый код и страни
  NATIVE_PERMISSION_REQUIRED:'Разрешите работу с помощником системного хранилища.',VAULT_UNAVAILABLE:'Помощник системного хранилища недоступен. Для подключения без помощника выберите сохранение в Chrome.',VAULT_DENIED:'Системное хранилище отказало в доступе. Разблокируйте его на компьютере.',VAULT_NOT_FOUND:'Сохранённый ключ не найден. Импортируйте подключение заново.',VAULT_SAVE_UNCONFIRMED:'Сохранение ключа не подтверждено. Автозапуск выключен; повторно импортируйте ключ или нажмите «Забыть».',SAVED_CONNECTION_INVALID:'Сохранённые настройки повреждены; автоматическое подключение остановлено.',TUNNEL_CONFLICT:'Этот туннель уже занят другим исполнителем. Отключите его перед новым подключением.',TUNNEL_REQUEST_ALREADY_SEEN:'Запрос уже был принят ранее и не выполнялся повторно.',TUNNEL_REPLAY_GUARD_FULL:'Журнал защиты от повторов заполнен; новые запросы временно остановлены до истечения суточного срока записей.',TUNNEL_REPLAY_GUARD_FAILED:'Не удалось сохранить защиту от повторов. Запрос магазина не выполнен.',
  BROWSER_STORAGE_UNAVAILABLE:'Не удалось прочитать или записать подключение в профиле Chrome.',BROWSER_KEY_NOT_FOUND:'Ключ в Chrome не найден. Импортируйте подключение заново.',BROWSER_KEY_INVALID:'Сохранённый в Chrome ключ не соответствует подключению. Импортируйте его заново.',BROWSER_SAVE_UNCONFIRMED:'Сохранение в Chrome не подтверждено. Автозапуск выключен; повторите подключение или нажмите «Забыть».',
  VAULT_BUSY:'Предыдущая операция системного хранилища ещё выполняется. Подключение остановлено; удаление ключа пока не подтверждено.',
- CHALLENGE_REQUIRED:'Нужна проверка в магазине. Откройте вкладку и пройдите её.',LOGIN_REQUIRED:'Войдите в магазин в его вкладке.',
+ CHALLENGE_REQUIRED:'Нужна проверка в магазине или сайт закрыл доступ. Нажмите «Открыть». Если видите ошибку 403, дождитесь восстановления доступа. Затем нажмите «Проверка пройдена».',LOGIN_REQUIRED:'Войдите в магазин в его вкладке.',
  WRONG_PAGE:'Откройте нужный магазин в обычном профиле Chrome.',PAGE_CHANGED:'Страница изменилась. Проверьте вкладку магазина.',TAB_CLOSED:'Вкладка магазина закрыта. Нажмите «Открыть».',
  CATALOG_NOT_READY:'Не удалось распознать карточки. Дождитесь загрузки каталога.',SEARCH_UI_REQUIRED:'Откройте поиск Лавки вручную, затем читайте открытый каталог.',
  FRESH_CHANNEL_UNVERIFIED:'Не удалось подтвердить витрину Ozon Fresh. Откройте Fresh и проверьте, что в поиске выбран именно этот раздел. Обычные товары Ozon не подставлены.',
@@ -173,8 +173,18 @@ $('config-file').onchange=async()=>{
  }catch(e){say(safeCode(e));}finally{$('config-file').value='';}
 };
 let localRevision=0;
+const storeHelp=$('test-store-help');
+storeHelp.onclick=()=>{
+ const id=$('test-store').value;
+ $('store-filter').value=STORES[id].title;
+ filterStores();
+ const row=storeRows.get(id);
+ row.scrollIntoView({block:'center'});
+ (checks.get(id).checked?row.querySelector('button'):checks.get(id)).focus({preventScroll:true});
+};
 function clearLocal(message=''){
  localRevision++;
+ storeHelp.hidden=true;
  $('test-results').textContent='';$('test-status').textContent=message;
  $('test-result').textContent='';$('test-debug').hidden=true;$('test-debug').open=false;
 }
@@ -198,6 +208,10 @@ async function runLocal(method,args,status,render){
   const hint=code==='STORE_NOT_CONNECTED'?'Отметьте магазин в разделе «Разрешите магазины» ниже.':
    code==='IMAGE_NOT_AVAILABLE'?'Не удалось получить фото. Проверьте его на сайте магазина.':labelsRU[code];
   status.textContent=(hint??'Не удалось получить данные.')+' · '+code;
+  if(['STORE_NOT_CONNECTED','STORE_PERMISSION_REQUIRED','CHALLENGE_REQUIRED','LOGIN_REQUIRED','TAB_CLOSED'].includes(code)){
+   storeHelp.textContent=`Перейти к настройкам: ${STORES[args.store].title}`;
+   storeHelp.hidden=false;
+  }
   $('test-result').textContent=JSON.stringify({error:code});$('test-debug').hidden=false;
  }finally{localBusy=false;lockUI(connecting||connected);}
 }

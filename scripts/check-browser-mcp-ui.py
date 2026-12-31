@@ -392,7 +392,13 @@ async def main():
 
             await card.get_by_role('button', name='Показать фото', exact=True).click()
             photo = card.locator('img')
-            await expect(photo).to_be_visible(timeout=10000)
+            photo_error = card.get_by_role('status').filter(has_text=re.compile(r' · [A-Z_]+$'))
+            await expect(photo.or_(photo_error)).to_be_visible(timeout=10000)
+            if await photo_error.is_visible():
+                code = (await photo_error.inner_text()).rsplit(' · ', 1)[-1]
+                count = sum(url == ozon_photo_url for url, _ in requests)
+                raise AssertionError(f'Local photo failed: {code}; intercepted CDN requests: {count}')
+            await expect(photo).to_be_visible()
             await expect(photo).to_have_attribute(
                 'src', re.compile(rf'^blob:chrome-extension://{re.escape(extension_id)}/'))
             await expect(photo).to_have_js_property('naturalWidth', 2)

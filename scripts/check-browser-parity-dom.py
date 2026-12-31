@@ -71,6 +71,8 @@ class DOMTests(ChromiumTestCase):
         from urllib.parse import quote_plus
         url = 'https://vkusvill.ru/search?q=' + quote_plus('лук репчатый')
         html = '''<main>
+          <div class="ProductCard"><a class="ProductCard__link" href="/goods/onion-100/">Лук репчатый 500 г</a>
+            <span class="Price--label">10 ₽</span><span class="ProductCard__Rest">В наличии 0 шт.</span></div>
           <div class="ProductCard"><a class="ProductCard__link" href="/goods/onion-101/">Лук репчатый</a>
             <span class="Price--label">78 ₽ /кг</span></div>
           <div class="ProductCard"><a class="ProductCard__link" href="/goods/onion-102/">Лук репчатый, вес</a>
@@ -101,8 +103,39 @@ class DOMTests(ChromiumTestCase):
               return result.result.structuredContent.lines[0];
             }""")
             self.assertIsNone(line['cheapest'])
+            self.assertEqual(line['candidates'][0]['issue'], 'insufficient_displayed')
             self.assertEqual(line['weight_estimate']['estimated_minor'], 3900)
             self.assertFalse(line['weight_estimate']['applied'])
+
+    def test_http_403_pauses_guest_search_and_details_without_exposing_diagnostics(self):
+        for store, path, product in [
+            ('vkusvill', 'https://vkusvill.ru/search/?q=milk', 'https://vkusvill.ru/goods/milk-123/'),
+            ('lenta', 'https://lenta.com/search/milk/', 'https://lenta.com/product/milk-123/'),
+        ]:
+            with self.subTest(store=store), self.fixture_context() as context:
+                page = context.new_page()
+                html = '<title>HTTP 403</title><main>403 Error Forbidden IP: 192.0.2.1 Request: private-fixture</main>'
+                page.route('**/*', lambda route: route.fulfill(status=401, content_type='text/html', body=html))
+                page.goto(path)
+                page.evaluate(MODULE_LOADER, module_sources(EXT))
+                results = page.evaluate("""async store=>{
+                  const {pageScript}=await fixtureImport('catalog-reader.mjs');
+                  const {func,args}=pageScript({store,expectedURL:location.href,kind:'catalog',limit:3});
+                  const denied=func(...args);
+                  document.title='HTTP 403 — book';
+                  return [denied,func(...args)];
+                }""", store)
+                self.assertEqual(results, [{'error': 'CHALLENGE_REQUIRED'}, {'error': 'CATALOG_NOT_READY'}])
+                page.goto(product)
+                page.evaluate(MODULE_LOADER, module_sources(EXT))
+                details = page.evaluate("""async store=>{
+                  const {groceryScript}=await fixtureImport('grocery-details.mjs');
+                  return ['details','reviews','images'].map(kind=>{
+                    const {func,args}=groceryScript(store,kind,location.href,3);
+                    return func(...args);
+                  });
+                }""", store)
+                self.assertEqual(details, [{'error': 'CHALLENGE_REQUIRED'}] * 3)
 
     def test_public_product_requires_evidence_and_excludes_recommendations(self):
         url = 'https://5ka.ru/product/fixture-milk--123/'

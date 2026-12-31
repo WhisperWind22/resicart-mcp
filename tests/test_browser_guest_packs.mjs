@@ -74,6 +74,7 @@ test('explicit multipacks use the whole homogeneous pack as the price denominato
 test('variable weights, alternatives, unclear per-piece amounts and inexact packs are omitted',()=>{
  for(const name of [
   'Сыр 400–500 г','Сыр от 400 до 500 г','Сыр 400 г — 500','Сыр примерно (500 г)',
+  'Яблоки, 500 г (примерно)','Сыр 500 г, приблизительно','Груши 1 кг (ориентировочно)',
   'Сыр -500 г','Сыр 500 г 600 г','Сыр 500 г, 600 г','Сыр 500 г / 500 г',
   'Сыр 500/600 г','Сыр 500 г, 600','Сыр 400 или 500 г','Сыр 500 г + 100 г',
   'Соус 200 мл, 180 г','Вода 1 л или 1 л','Молоко в ассортименте 500 мл',

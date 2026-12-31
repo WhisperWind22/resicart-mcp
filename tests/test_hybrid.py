@@ -51,6 +51,7 @@ main()
                                    ('search_grocery_list', {'store': 'samokat', 'guest_only': True,
                                                             'lines': [{'query': 'молоко', 'need': {'amount': 1000, 'unit': 'ml'}}]}),
                                    ('compare_grocery_orders', {
+                                       'max_total_minor': 90000, 'max_premium_minor': 0, 'preview': True,
                                        'stores': [{'store': 'lavka'}, {'store': 'samokat'}],
                                        'groups': [{'lines': [{'need': {'amount': 1, 'unit': 'pcs'},
                                                               'urls_by_store': [[], []]}]}]}),
@@ -102,7 +103,7 @@ except EOFError:
                     'error': {'code': -32000, 'message': 'A local browser action is in progress'}
                 }
             }, wire.MAX_RESPONSE))
-            for _ in range(2):
+            for _ in range(3):
                 request = await receive()
                 # Run the real JS protocol, including store consent and schema validation.
                 result = subprocess.check_output(['node', '--input-type=module', '-e', '''
@@ -111,7 +112,19 @@ except EOFError:
                     import {bridgeAllows} from './bridge-tools.mjs';
                     const m = JSON.parse(process.argv[1]);
                     if (!bridgeAllows(m.params.name)) process.exit(1);
-                    const adapter = new BrowserAdapter({extension:{inIncognitoContext:false}}, ['ozon']);
+                    const adapter = new BrowserAdapter({
+                        extension:{inIncognitoContext:false},permissions:{contains:async()=>true}
+                    }, ['ozon','vkusvill']);
+                    if (m.params.name==='compare_grocery_orders') {
+                        const url='https://vkusvill.ru/goods/milk-123/';
+                        const price_text='100 ₽',source='visible_dom';
+                        const row={url,name:'Молоко 930 мл',price_text,price_source:source,
+                            price_candidates:[{source,text:price_text}]};
+                        const {validatePageResult}=await import('./adapter.mjs');
+                        adapter.refs.set('vkusvill|'+url,performance.now()+600000);
+                        adapter.rememberGroceryOffers('vkusvill',
+                            validatePageResult('vkusvill',{page_url:url,items:[row]},url,1).items);
+                    }
                     console.log(JSON.stringify(await new MCP(adapter).handle(m)));
                 ''', json.dumps(request['message'])], cwd=ROOT / 'extensions/resicart-browser-mcp')
                 process.stdin.write(wire._encode_frame({
@@ -125,6 +138,20 @@ except EOFError:
             assert echo.structured_content == {'transport': 'chrome-extension', 'version': version, 'text': 'чай'}
             blocked = await client.call_tool('search_browser_products', {'store': 'lamoda', 'query': 'shirt'})
             assert blocked.is_error and blocked.structured_content['error'] == 'STORE_NOT_CONNECTED'
+            estimate = await client.call_tool('compare_grocery_orders', {
+                'stores': [{'store': 'vkusvill', 'terms': {
+                    'minimum_minor': 0, 'delivery_minor': 4900, 'fees_minor': 100}}],
+                'groups': [{'lines': [{'need': {'amount': 1000, 'unit': 'ml'},
+                                       'urls_by_store': [['https://vkusvill.ru/goods/milk-123/']]}]}],
+                'max_total_minor': 24999, 'preview': True,
+            })
+            assert not estimate.is_error
+            order = estimate.structured_content['orders'][0]
+            assert order['budget']['within_budget'] is False
+            assert order['budget']['remaining_minor'] == -1
+            assert order['preview'][0]['quantity'] == 2
+            assert order['preview'][0]['excess'] == 860
+            assert estimate.structured_content['cart_changed'] is False
 
         await asyncio.wait_for(asyncio.gather(dispatch(), use()), 10)
     finally:

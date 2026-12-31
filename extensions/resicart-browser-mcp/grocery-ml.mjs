@@ -38,7 +38,7 @@ export function readGroceryDetails({store, expectedURL, kind, limit}) {
     return matches.length === 1 ? matches[0] : null;
   };
   const challenge = /(?:captcha|проверка браузера|доступ ограничен|подтвердите,? что вы (?:человек|не робот)|access denied|just a moment|verify you are human)/i;
-  if (/\/(?:captcha|challenge)(?:\/|$)/i.test(url.pathname) || challenge.test(document.title) ||
+  if (/\/(?:captcha|challenge)(?:\/|$)/i.test(url.pathname) || /^\s*HTTP\s+403\s*$/i.test(document.title) || challenge.test(document.title) ||
       [...document.querySelectorAll('iframe[src*="captcha"], iframe[src*="challenge"], form[action*="captcha"]')].some(shown) ||
       [...document.querySelectorAll('h1, h2, [role="alert"]')].some(el => challenge.test(text(el, 200)))) return {error:'CHALLENGE_REQUIRED'};
 
@@ -197,7 +197,7 @@ export function revealGroceryReviews({store, expectedURL}) {
   if (url.origin !== 'https://magnit.ru' || url.username || url.password || url.search || url.hash ||
       !/^\/product\/\d+-[a-z0-9_-]+\/?$/.test(url.pathname) ||
       document.querySelector('link[rel="canonical"]')?.href.replace(/\/$/, '') !== expectedURL.replace(/\/$/, '') ||
-      /captcha|проверка браузера|доступ ограничен|access denied|just a moment/i.test(document.title)) return {opened:false};
+      /^\s*HTTP\s+403\s*$|captcha|проверка браузера|доступ ограничен|access denied|just a moment/i.test(document.title)) return {opened:false};
   const visible = el => {
     if (!el.getClientRects().length || getComputedStyle(el).visibility !== 'visible') return false;
     for (let node = el; node; node = node.parentElement) {

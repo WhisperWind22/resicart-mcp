@@ -24,7 +24,9 @@ function readCatalogPage({expectedURL,store,kind,limit},spec){
  };
  if(!allowed(page)||!(kind==='product'?canonical(page.href):kind==='catalog'&&new RegExp(spec.catalog).test(page.pathname)))return {error:'WRONG_PAGE'};
  const visible=el=>el.getClientRects().length>0&&getComputedStyle(el).visibility==='visible'&&!el.closest('[hidden],[aria-hidden="true"],template');
- if(/captcha|проверка браузера|вы не робот|доступ ограничен|just a moment/i.test(document.title)||
+ // Some stores serve an HTTP 403 document at the requested catalog URL.
+ // Do not return the diagnostic body (it may contain the IP and request ID).
+ if(/^\s*HTTP\s+403\s*$|captcha|проверка браузера|вы не робот|доступ ограничен|access denied|just a moment/i.test(document.title)||
   [...document.querySelectorAll('iframe[src*="captcha"],form[action*="captcha"]')].some(visible))return {error:'CHALLENGE_REQUIRED'};
  const clean=(s,max=300)=>{
   const value=s?.replace(/[\s\x00-\x1f\x7f]+/gu,' ').trim()??'';
@@ -108,7 +110,7 @@ function readCatalogPage({expectedURL,store,kind,limit},spec){
   const label=labels?.size===1?labels.values().next().value:'';
   const count=label.match(/^В наличии ([1-9]\d{0,5}) шт\.?$/iu);
   const stock=count?'count':/^(В наличии: много|Товара много)$/iu.test(label)?'many':
-   /^Нет в наличии$/iu.test(label)?'unavailable':null;
+   /^(?:Нет в наличии|В наличии 0 шт\.?)$/iu.test(label)?'unavailable':null;
   const needsAddress=pdp&&store==='auchan'&&nodes(root,'[class*="styles_specifyDeliveryAddressAlert_text__"]')
    .some(el=>/укажите (?:ваш )?адрес/iu.test(clean(el.innerText)));
   return stock||needsAddress?{storefront:{stock,units:count?Number(count[1]):null,needs_address:needsAddress}}:{};

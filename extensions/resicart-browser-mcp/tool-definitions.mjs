@@ -95,6 +95,9 @@ export const tools=Object.freeze([
  },['store','lines']),
  tool('compare_grocery_orders','Estimate one store or compare up to 5 using recent equivalent products, including guest catalogs. Max 12 lines total, 20 URLs/store. Cheapest eligible SKU per line. Include minimum, mandatory fees and delivery in kopecks only when known. Caller scenarios, not verified checkout. No cart change.',{
   stores:{type:'array',minItems:1,maxItems:5,items:orderStoreQuote},rules:groceryRules,
+  max_total_minor:{...goodsBudget,description:'Whole order budget in kopecks including delivery and fees. Annotates single and split totals; does not filter the ranking.'},
+  max_premium_minor:{...goodsBudget,description:'Explicit extra cost allowed for preferred brands versus the same store total. Requires max_total_minor and fixed_fees:true. Separate proposal only, not applied to ranking or split.'},
+  preview:{type:'boolean',default:false,description:'Show selected products, whole packs and proportional excess value for each proposal. No cart actions.'},
   groups:{type:'array',minItems:1,maxItems:12,items:orderGroup},detail
  },['stores','groups']),
  tool('select_grocery_list','Choose whole packs from up to 20 recent URLs in one store, grouped by category. Supply only equivalent candidates per line. Hard rules accumulate across list, group and line. Use allowed_urls for exact products, preferred_brands only for soft preferences. pcs counts packs. Call get_grocery_details first for ingredients. Local observations, not allergy clearance, stock, checkout or delivery.',{

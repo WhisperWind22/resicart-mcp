@@ -487,6 +487,23 @@
               }
             }
           },
+          "max_total_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "Whole order budget in kopecks including delivery and fees. Annotates single and split totals; does not filter the ranking."
+          },
+          "max_premium_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "Explicit extra cost allowed for preferred brands versus the same store total. Requires max_total_minor and fixed_fees:true. Separate proposal only, not applied to ranking or split."
+          },
+          "preview": {
+            "type": "boolean",
+            "default": false,
+            "description": "Show selected products, whole packs and proportional excess value for each proposal. No cart actions."
+          },
           "groups": {
             "type": "array",
             "minItems": 1,

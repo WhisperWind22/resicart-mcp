@@ -5,6 +5,8 @@ import {chooseGrocery,packsNeeded} from './grocery-choice.mjs';
 import {parseLavkaTerms,quoteGrocery,validGroceryTerms,lavkaDeliveryScenarios} from './grocery-quote.mjs';
 import {matchGroceryQuery} from './grocery-match.mjs';
 import {bestGrocerySplit} from './grocery-split.mjs';
+import {preferredGroceryPlan} from './grocery-preferences.mjs';
+import {groceryPreview} from './grocery-preview.mjs';
 import {pricePerBaseMinor,titlePieces} from './observations.mjs';
 
 // Compare only one unambiguous visible amount in the chosen payment class.
@@ -256,7 +258,13 @@ function orderTerms(adapter,{store,terms={},context_revision}){
  return {terms:{...terms,...observed},sources,lavka_terms:'reused',observed_at:snapshot.observed_at};
 }
 
-export async function compareGroceryOrders(adapter,{stores,groups,rules,detail},signal){
+function orderBudget(total,limit){
+ return {max_total_minor:limit,within_budget:total===null?null:total<=limit,
+  remaining_minor:total===null?null:limit-total};
+}
+
+export async function compareGroceryOrders(adapter,{stores,groups,rules,detail,max_total_minor,max_premium_minor,preview=false},signal){
+ if(max_premium_minor!==undefined&&max_total_minor===undefined)fail('INVALID_ARGUMENTS');
  const ids=stores.map(s=>s.store);
  if(new Set(ids).size!==ids.length)fail('INVALID_ARGUMENTS');
  let count=0;
@@ -267,6 +275,7 @@ export async function compareGroceryOrders(adapter,{stores,groups,rules,detail},
  if(adapter.closed)fail('STOPPED');
  // One synchronous snapshot: a store cannot refresh its prices between comparison and split.
  const inputs=[],orders=[];
+ const positions=preview?Array.from({length:count},(_,i)=>i+1):null;
  let lowest_total_minor=null;
  for(const [i,entry] of stores.entries()){
   const {store,payment,fixed_fees=false}=entry;
@@ -284,7 +293,19 @@ export async function compareGroceryOrders(adapter,{stores,groups,rules,detail},
   // A full-basket fee says nothing about a smaller order unless it is fixed.
   const splitEligible=fixed_fees&&terms.fees_minor!==undefined;
   if(splitEligible)inputs.push({store,terms,costs:lines.map(line=>line.cheapest?.goods_minor??null)});
+  // Upgrades can change the fee basis. Only apply fixed fees and re-price delivery.
+  let preference;
+  if(max_premium_minor!==undefined){
+   const issue=quote.total_minor===null?'incomplete_quote':!fixed_fees?'fixed_fees_not_confirmed':null;
+   const plan=issue?null:preferredGroceryPlan(lines,terms,max_total_minor,max_premium_minor);
+   preference=plan?{...plan,applied:false,budget:orderBudget(plan.quote.total_minor,max_total_minor),
+    ...(preview?{preview:groceryPreview(lines,positions,plan.positions)}:{})}
+    :{applied:false,issue:issue??'no_feasible_upgrade'};
+  }
   orders.push({store,payment:selection.payment,...conditions,known_goods_minor,quote,
+   ...(max_total_minor!==undefined?{budget:orderBudget(quote.total_minor,max_total_minor)}:{}),
+   ...(preference?{preference}:{}),
+   ...(preview?{preview:groceryPreview(lines,positions)}:{}),
    ...(entry.guest_only?{guest_only:true}:{}),
    ...(scenarios?.length?{delivery_scenarios:{applied:false,observed_at:adapter.lavkaTerms.observed_at,options:scenarios}}:{}),
    ...(selection.delivery_hint?{delivery_hint:selection.delivery_hint}:{}),
@@ -294,9 +315,13 @@ export async function compareGroceryOrders(adapter,{stores,groups,rules,detail},
  }
  const ranked=orders.filter(o=>o.quote.total_minor!==null);
  const comparable=ranked.length>=2;
+ const split=bestGrocerySplit(inputs,lowest_total_minor,quoteGrocery);
+ if(split&&max_total_minor!==undefined)split.budget=orderBudget(split.total_minor,max_total_minor);
+ if(split&&preview)for(const part of split.orders)
+  part.preview=orders[ids.indexOf(part.store)].preview.filter(row=>part.positions.includes(row.position));
  return {orders,lowest_total_minor:comparable?lowest_total_minor:null,
   lowest_stores:comparable?ranked.filter(o=>o.quote.total_minor===lowest_total_minor).map(o=>o.store):[],
-  split:bestGrocerySplit(inputs,lowest_total_minor,quoteGrocery),
+  split,
   currency:'RUB',scope:'cheapest_eligible_sku_per_line',checkout_verified:false,stock_verified:false,
   address_verified:false,cart_changed:false,
   note:'Scenario in kopecks for user-aligned products. Caller costs are assumptions. Compare complete quotes only. Split requires positive savings versus a complete single order. No extra purchases to reach thresholds.'};

@@ -10,7 +10,7 @@ export function capabilities(){
    compare_market_offers:'2–5 recent Ozon, Wildberries or Yandex Market links across stores. Recheck product attributes and ordinary visible prices; approved alternatives never rank as exact matches.',
    select_grocery_list:'Check mandatory rules before ranking whole packs. Preferred brands are separate quotes, not substitutions. Cached observations only, not allergy clearance.',
    search_grocery_list:'Draft title matches for up to five needs in Lavka, Samokat or VkusVill. Review products before quoting.',
-   compare_grocery_orders:'Cheapest eligible whole packs per position across 1–5 stores. Caller scenarios or explicit Lavka terms. Unknown charges prevent full quotes. At most two stores per split.',
+   compare_grocery_orders:'Cheapest eligible packs across 1–5 stores, at most two per split. Caller scenarios or explicit Lavka terms. Unknown costs prevent full quotes. Optional total budget, separate preferred-brand proposal and read-only preview.',
    samokat:'opt-in site search, buffered filters, open catalog, PDP photos and observed ingredients/nutrition; no address selection or stock confirmation',
    comparison:'up to 10 fresh product references; conditional prices not directly comparable',
    price_observations:'bounded catalog/PDP candidates normalized conservatively; amount/currency/condition/source only when explicit; no final-price or variant proof',

@@ -8,10 +8,10 @@ function fixture(){
  let now=0,granted=true;
  const adapter=new BrowserAdapter({extension:{inIncognitoContext:false},permissions:{contains:async()=>granted}},['lavka','samokat'],{clock:()=>now});
  const mcp=new MCP(adapter);
- function add(store,id,name,price){
+ function add(store,id,name,price,brand){
   const url=(store==='lavka'?'https://lavka.yandex.ru/good/':'https://samokat.ru/product/')+id;
   const price_text=price+' ₽',source='visible_dom';
-  const row={url,name,price_text,price_source:source,price_candidates:[{source,text:price_text}]};
+  const row={url,name,brand,price_text,price_source:source,price_candidates:[{source,text:price_text}]};
   adapter.refs.set(store+'|'+url,600000);
   adapter.rememberGroceryOffers(store,validatePageResult(store,{page_url:url,items:[row]},url,1).items);
   return url;
@@ -26,7 +26,7 @@ function fixture(){
   const r=await mcp.handle({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'compare_grocery_orders',arguments:args}});
   return r.error??r.result.structuredContent;
  }
- return {adapter,compare,milk,tea,groups,expire:()=>{now=600000;},revoke:()=>{granted=false;}};
+ return {adapter,compare,milk,tea,groups,add,expire:()=>{now=600000;},revoke:()=>{granted=false;}};
 }
 
 test('single-store guest estimate uses only signed-out Samokat observations and separates delivery from fees',async()=>{
@@ -92,6 +92,69 @@ test('minimum and tier thresholds apply to each suborder; missing charges and em
  assert.equal((await compare()).split,null);
 });
 
+test('the budget covers both deliveries and previews preserve positions across groups',async()=>{
+ const {compare,milk,tea}=fixture();
+ const extra={groups:[{lines:[milk]},{lines:[tea]}],preview:true,max_total_minor:33000};
+ const out=await compare({...free,fees_minor:1000},{...free,delivery_minor:2000},extra);
+ assert.deepEqual(out.split.budget,{max_total_minor:33000,within_budget:true,remaining_minor:0});
+ assert.deepEqual(out.split.orders.map(o=>o.preview.map(p=>[p.position,p.group,p.line,p.goods_minor])),
+  [[[1,1,1,20000]],[[2,2,1,10000]]]);
+ assert.equal(out.orders[1].preview[0].excess,790);
+ assert.equal(out.orders[1].preview[0].excess_value_minor,9344);
+ assert.equal(out.orders[1].budget.remaining_minor,-12000);
+ assert.equal(out.orders[1].budget.within_budget,false);
+ assert.equal(out.cart_changed,false);
+ const partial=await compare({},free,{...extra,max_total_minor:0});
+ assert.equal(partial.orders[0].budget.within_budget,null);
+ assert.equal(partial.orders[0].budget.remaining_minor,null);
+ assert.equal(partial.orders[1].budget.within_budget,false);
+ milk.urls_by_store[0]=[];
+ const missing=(await compare(free,free,extra)).orders[0].preview[0];
+ assert.equal(missing.issue,'no_rankable_candidate');
+ assert.equal(missing.url,undefined);
+});
+
+test('an approximate weight cannot produce a budget verdict or exact excess',async()=>{
+ const {compare,add}=fixture();
+ const url=add('samokat','apples','Яблоки, 500 г (примерно)',100);
+ const {orders:[order]}=await compare(free,free,{max_total_minor:20000,preview:true,
+  stores:[{store:'samokat',terms:free}],groups:[{lines:[{need:{amount:900,unit:'g'},urls_by_store:[[url]]}]}]});
+ assert.equal(order.lines[0].excluded[0].issue,'unknown_or_incompatible_pack');
+ assert.equal(order.budget.within_budget,null);
+ assert.equal(order.preview[0].excess_value_minor,undefined);
+});
+test('explicit preferred-brand upgrade re-quotes delivery but never changes the baseline or split',async()=>{
+ const {compare,add,milk}=fixture();
+ milk.preferred_brands=['Альфа'];
+ const alternative=add('lavka','alpha','Молоко безлактозное Альфа 1 л',125,'Альфа');
+ const regular=add('lavka','regular-alpha','Молоко Альфа 1 л',30,'Альфа');
+ milk.urls_by_store[0].push(regular,alternative);
+ const terms={minimum_minor:0,fees_minor:0,tariffs:[{from_minor:0,delivery_minor:7000},{from_minor:50000,delivery_minor:0}]};
+ const extra={max_total_minor:50000,max_premium_minor:0,preview:true};
+ const baseline=await compare(terms);
+ const out=await compare(terms,free,extra);
+ const order=out.orders[0],plan=order.preference;
+ assert.equal(baseline.orders[0].preference,undefined);
+ assert.equal(baseline.orders[0].preview,undefined);
+ assert.equal(order.quote.total_minor,52000);
+ assert.equal(order.budget.within_budget,false);
+ assert.equal(plan.quote.total_minor,50000);
+ assert.equal(plan.delta_minor,-2000);
+ assert.equal(plan.applied,false);
+ assert.deepEqual(plan.positions,[1]);
+ assert.equal(plan.preview[0].url,alternative);
+ assert.equal(plan.preview[0].price_text,'125 ₽');
+ assert.equal(order.preview[0].url,milk.urls_by_store[0][0]);
+ assert.equal(out.split.total_minor,baseline.split.total_minor);
+ assert.deepEqual(out.lowest_stores,baseline.lowest_stores);
+ assert.equal((await compare(terms,free,{...extra,max_total_minor:49999})).orders[0].preference.issue,'no_feasible_upgrade');
+ assert.equal((await compare({},free,extra)).orders[0].preference.issue,'incomplete_quote');
+ const variable=await compare(terms,free,{...extra,stores:[{store:'lavka',terms},{store:'samokat',terms:free}]});
+ assert.equal(variable.orders[0].preference.issue,'fixed_fees_not_confirmed');
+ assert.equal((await compare(free,free,{max_premium_minor:0})).error,'INVALID_ARGUMENTS');
+ for(const bad of [{max_total_minor:-1},{max_total_minor:1.1},{preview:'yes'}])
+  assert.equal((await compare(free,free,bad)).code,-32602);
+});
 test('a waived or variable full-order fee is not transferable to a smaller order',async()=>{
  const {compare}=fixture();
  for(const entry of [{},{fixed_fees:false}]){

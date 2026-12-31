@@ -41,8 +41,8 @@ const packPattern=new RegExp(
  String.raw`(?<ml>мл|миллилитр(?:а|ов)?|ml)|(?<l>л|литр(?:а|ов)?|l))`+
  String.raw`(?:\.?\s*${multiply}\s*(?<after>\d+)(?:\s*${packCountUnit})?)?(?![\p{L}\p{N}]|[.,]\d)`,'giu');
 const separateCount=new RegExp(String.raw`\d+\s*${packCountUnit}(?![\p{L}\p{N}])`,'iu');
-const uncertainPack=/(?<!\p{L})(?:весов[а-яё]+|на\s+развес|в\s+ассортименте|переменный\s+вес|вес\s+может\s+отличаться)(?!\p{L})/iu;
-const uncertainBefore=/(?:(?<!\p{L})(?:от|до|около|примерно|приблизительно|ориентировочно|более|менее|порядка|минимум|максимум|по)|\d[\d.,\s]*(?:[-‐‑‒–—−/\\+,’']|или|и|до|:)|[~≈∼<>≤≥±×*+/\\]|\d\s*[xх]|\d)\s*[(\[]?\s*$|(?:^|[\s([])[-−]$/iu;
+const uncertainPack=/(?<!\p{L})(?:весов[а-яё]+|на\s+развес|в\s+ассортименте|переменный\s+вес|вес\s+может\s+отличаться|примерно|приблизительно|ориентировочно|около)(?!\p{L})/iu;
+const uncertainBefore=/(?:(?<!\p{L})(?:от|до|более|менее|порядка|минимум|максимум|по)|\d[\d.,\s]*(?:[-‐‑‒–—−/\\+,’']|или|и|до|:)|[~≈∼<>≤≥±×*+/\\]|\d\s*[xх]|\d)\s*[(\[]?\s*$|(?:^|[\s([])[-−]$/iu;
 const uncertainAfter=/^\s*\.?\s*\)?\s*[(\[]?\s*(?:[/\\+~≈∼<>≤≥±×*]|[xх](?!\p{L})|[-‐‑‒–—−:]\s*\d|(?:до|или|и)\s+\d|,\s*\d+(?:[.,]\d+)?\s*$)/iu;
 // Grade and cereal variety numbers belong to the product, not a quantity range.
 const uncertainPrefix=value=>uncertainBefore.test(value.replace(/(?:^|\s)(?:[сcд][012]|№\s*\d{1,3})\s*,?\s*$/iu,''));
