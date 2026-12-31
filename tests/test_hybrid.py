@@ -40,14 +40,19 @@ main()
                 tools = {tool.name: tool for tool in listed}
                 assert len(tools) == len(listed)
                 assert {'get_product', 'get_fashion_status', 'get_browser_product',
+                        'search_vkusvill_catalog', 'get_vkusvill_product',
                         'compare_grocery_lists', 'search_marketplaces', 'compare_market_offers',
                         'search_grocery_list', 'select_grocery_list', 'compare_grocery_orders'} <= tools.keys()
                 assert not {'prepare_browser_order', 'read_browser_cart', 'propose_browser_cart_edit',
                             'set_browser_delivery_address', 'set_lavka_format'} & tools.keys()
                 assert 'delivery_address' in tools['search_products'].input_schema['properties']
+                assert tools['compare_grocery_orders'].input_schema['properties']['crosscheck_vkusvill']['type'] == 'boolean'
                 result = await client.call_tool('get_fashion_status', {'store': 'wildberries'})
                 assert not result.is_error and not json.loads(result.content[0].text)['live_verified']
                 for name, args in [('localcart_echo', {'text': 'offline'}),
+                                   ('compare_grocery_orders', {'crosscheck_vkusvill': True,
+                                        'stores': [{'store': 'vkusvill'}], 'groups': [{'lines': [{
+                                            'need': {'amount': 1, 'unit': 'pcs'}, 'urls_by_store': [[]]}]}]}),
                                    ('search_grocery_list', {'store': 'samokat', 'guest_only': True,
                                                             'lines': [{'query': 'молоко', 'need': {'amount': 1000, 'unit': 'ml'}}]}),
                                    ('compare_grocery_orders', {
@@ -69,6 +74,28 @@ main()
 
                 if os.name == 'posix':
                     await _connected_browser(client, runtime)
+
+    with tempfile.TemporaryDirectory(dir='/tmp' if os.name == 'posix' else None) as folder:
+        asyncio.run(run(Path(folder).resolve() / 'run'))
+
+
+def test_parallel_stdio_keeps_http_tools_without_taking_another_clients_browser():
+    async def run(runtime):
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=['-c', ISOLATE + 'from ozon_mcp.hybrid import main; main()', str(runtime)],
+            env={'PYTHONPATH': str(ROOT / 'src')})
+        async with stdio_client(params) as streams, ClientSession(*streams) as owner:
+            await owner.initialize()
+            async with stdio_client(params) as second, ClientSession(*second) as guest:
+                await guest.initialize()
+                status = await guest.call_tool('browser_store_status', {})
+                assert status.is_error and status.structured_content['error'] == 'BROWSER_BRIDGE_BUSY'
+                local = await guest.call_tool('get_fashion_status', {'store': 'wildberries'})
+                assert not local.is_error
+                assert 'search_vkusvill_catalog' in {t.name for t in (await guest.list_tools()).tools}
+            status = await owner.call_tool('browser_store_status', {})
+            assert status.is_error and status.structured_content['error'] == 'BROWSER_NOT_CONNECTED'
 
     with tempfile.TemporaryDirectory(dir='/tmp' if os.name == 'posix' else None) as folder:
         asyncio.run(run(Path(folder).resolve() / 'run'))

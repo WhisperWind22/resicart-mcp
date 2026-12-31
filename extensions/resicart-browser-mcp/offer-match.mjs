@@ -132,9 +132,18 @@ function observe(item,rules){
   const base=units?.[1]??label;
   const value=scalar(words(row.value));
   if(!value)continue;
-  if(packCountLabel.test(base)&&multiCount.test(value))multiple=true;
+  if(packCountLabel.test(base)){
+   if(multiCount.test(value))multiple=true;
+   if(!rules.length&&!/^1\s*(?:шт\.?)?$/u.test(value))conflicts.add('pack');
+  }
   const field=fieldForLabel(base);
   if(!field)continue;
+  // Unlike a search target, a manufacturer part number used as an
+  // identifier must preserve case across JSON-LD and characteristics.
+  if(!rules.length&&field==='article'){
+   add(field,row.value.trim());
+   continue;
+  }
   const measured=units&&quantity.test(value)?`${value} ${units[2]}`:value;
   if(['storage_gb','ram_gb','pack'].includes(field))record(field,measured);
   else if(field==='size'&&['российский размер','размер ru'].includes(base)&&/^\d[\d.,-]*$/u.test(value))record(field,`${value} ru`);
@@ -169,6 +178,11 @@ function observe(item,rules){
  if(multipack.test(words(item.name))||multiple&&(evidence.pack||rules.some(rule=>rule.pack)))conflicts.add('pack');
  for(const field of conflicts)evidence[field]=null;
  return {...evidence,unknown:keys.filter(field=>evidence[field]===null),conflicts:[...conflicts]};
+}
+
+/** Observe variant dimensions without comparing against a requested variant. */
+export function observeOffer(item){
+ return observe(item,[]);
 }
 
 function compare(rule,evidence){

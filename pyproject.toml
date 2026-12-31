@@ -18,6 +18,8 @@ classifiers = [
 ]
 dependencies = [
     "mcp>=2.2,<3",
+    "anyio>=4.9,<5",
+    "httpx2>=2.5,<3",
     "curl_cffi>=0.11,<1",
 ]
 

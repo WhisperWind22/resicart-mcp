@@ -142,6 +142,7 @@ issues, releases и внешние artifacts не входят в такую п�
 | Область | Основные файлы | Проверки |
 |---|---|---|
 | Ozon HTTP и лимиты | `src/ozon_mcp/http_transport.py`, `client.py`, `parse.py` | `test_http.py`, `test_http_filters.py`, `test_parse.py` |
+| Публичный каталог ВкусВилла без входа | `vkusvill.py`, `vkusvill_fields.py`, `vkusvill_transport.py` | `test_vkusvill*.py`, `test_server.py`, `test_hybrid.py` |
 | MCP-инструменты | `server.py`, `shopping.py`, `fashion_tools.py`, `addressed.py` | `test_server*.py`, `test_fashion_status_tool.py`, `test_lavka_format_interface.py` |
 | Магазинные адаптеры | `fashion.py`, `grocery.py`, `lavka_native.py`, `fresh.py`, `aliexpress.py` | Соответствующие `test_fashion*`, `test_lavka*`, `test_fresh*`, `test_aliexpress*` |
 | Приватные сессии и импорт | `store_sessions.py`, `session_target.py`, `scripts/localcart-wb-native.py` | `test_store_sessions.py`, `test_store_native.py`, `test_session_target.py` |

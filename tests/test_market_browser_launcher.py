@@ -26,7 +26,7 @@ def test_stdio_without_relay_refuses_access_and_cannot_read_unknown_cards():
         port = sock.getsockname()[1]
 
         async def run():
-            params = StdioServerParameters(command=sys.executable, args=[str(SCRIPT), '--relay-port', str(port)])
+            params = StdioServerParameters(command=sys.executable, args=['-I', str(SCRIPT), '--relay-port', str(port)])
             async with stdio_client(params) as (read, write):
                 async with ClientSession(read, write) as client:
                     await client.initialize()
@@ -98,6 +98,9 @@ def market_fixture(monkeypatch):
                     '_navigation': {URLS['aliexpress']: URLS['aliexpress'] + '?sku_id=123'}}
         if args['operation'] == 'product':
             return {**data, 'items': [{'url': args['url'], 'sku': '123', 'name': 'Same title',
+                    'variant_evidence': {'conflicts': []}, 'rating': {'value': 4.7}, 'review_count': 12,
+                    'comparison_price_rub': (90 if args['store'] == 'ozon' else 100)
+                    if args.get('payment') == 'store_card' else None,
                     'identity_evidence': {'gtins': ['04006381333931'] if args['store'] != 'lamoda' else [],
                                           'brand': None, 'mpn': None}}]}
         if args['operation'] == 'photos':
@@ -167,6 +170,29 @@ def test_market_compare_matches_declared_identifiers_not_titles_and_delivers_rea
 
     anyio.run(run)
     assert [call['operation'] for _, call in calls] == ['search_many', 'product', 'product', 'product', 'photos', 'reviews']
+
+
+def test_delivery_and_payment_compare_only_recent_refs(monkeypatch):
+    calls, _ = market_fixture(monkeypatch)
+    mcp = launcher.create_server('/unused', 123, ('ozon', 'aliexpress'))
+
+    async def run():
+        await mcp.call_tool('search_browser_products', {'query': 'beacon'})
+        products = [{'store': s, 'url': URLS[s], 'delivery_minor': cost}
+                    for s, cost in [('ozon', 1100), ('aliexpress', 0)]]
+        args = {'products': products, 'payment': 'store_card', 'min_rating': 4.7, 'min_reviews': 12}
+        with pytest.raises(ToolError, match='INVALID_ARGUMENTS'):
+            await mcp.call_tool('compare_browser_products', args)
+        assert len(calls) == 1
+        result = await mcp.call_tool('compare_browser_products', {**args, 'fulfillment': 'delivery'})
+        data = json.loads(result.content[0].text)
+        assert data['lowest_items'] == [1]
+        assert [row['total_minor'] for row in data['offers']] == [10100, 10000]
+        assert data['fee_source'] == 'caller'
+        assert not data['checkout_verified']
+        assert all('delivery_minor' not in req for _, req in calls)
+
+    anyio.run(run)
 
 
 def test_reconnection_clears_references_and_never_returns_instance_or_local_port(monkeypatch, tmp_path):

@@ -71,6 +71,35 @@ test('reads only the new document after a recognized category prediction', async
   assert.equal(cdp.calls.filter(x => x.method === 'Page.navigate').length, 1);
 });
 
+test('Ozon category prediction can reach the reader before the frame tree commits', async () => {
+  const predicted = {...frame, loaderId: 'new',
+    url: 'https://www.ozon.ru/category/dom-i-sad-14500/?category_was_predicted=true&deny_category_prediction=true&text=beacon'};
+  let reads = 0;
+  const cdp = fixture({frames: [frame, frame, frame, predicted, predicted, predicted],
+    value: () => ++reads === 1 ? {error: 'PAGE_CHANGED'} : {...result, page_url: predicted.url}});
+  const data = await readOwnedTab(cdp, target, 'catalog', 10, {unified: true});
+  assert.equal(data.items[0].url, product);
+  assert.equal(reads, 2);
+  assert.equal(cdp.calls.filter(x => x.method === 'Page.navigate').length, 1);
+});
+
+test('a delayed frame update cannot admit a new query, root, filter or same-URL reload', async () => {
+  for (const change of [{url: target + 's'}, {url: target + '&brand=123'},
+    {id: 'other', url: target + '&from_global=true'}, {loaderId: 'reloaded'}]) {
+    const cdp = fixture({frames: [frame, frame, {...frame, ...change}], value: {error: 'PAGE_CHANGED'}});
+    await assert.rejects(readOwnedTab(cdp, target, 'catalog', 10), /PAGE_CHANGED/);
+    assert.equal(cdp.calls.filter(x => x.method === 'Runtime.evaluate').length, 1);
+    assert.equal(cdp.calls.at(-1).method, 'Target.closeTarget');
+  }
+});
+
+test('a rejected Ozon document is not read again if no navigation commits', async () => {
+  const cdp = fixture({frames: [frame, frame], value: {error: 'PAGE_CHANGED'}});
+  await assert.rejects(readOwnedTab(cdp, target, 'catalog', 10, {settleMs: 0}), /PAGE_CHANGED/);
+  assert.equal(cdp.calls.filter(x => x.method === 'Runtime.evaluate').length, 1);
+  assert.equal(cdp.calls.at(-1).method, 'Target.closeTarget');
+});
+
 test('does not return results from a replaced document at the same URL', async () => {
   const cdp = fixture({frames: [frame, {...frame, loaderId: 'document-2'}]});
   await assert.rejects(readOwnedTab(cdp, target, 'catalog', 10), /PAGE_CHANGED/);
@@ -126,8 +155,8 @@ function ozonDelivery({method = 'Пункты выдачи и постаматы
   return root;
 }
 
-async function observePickup({store = 'ozon', url = store === 'ozon' ? product : marketProduct,
-  roots = [], late = null, outside = '', options = {unified: true, pickup_summary: true}} = {}) {
+async function observeProduct({store = 'ozon', url = store === 'ozon' ? product : marketProduct,
+  roots = [], late = null, outside = '', productNodes = {}, options = {unified: true, pickup_summary: true}} = {}) {
   const productFrame = {...frame, url};
   const selector = store === 'ozon' ? ozonDeliverySelector : marketDeliverySelector;
   let wire, deliveryReads = 0;
@@ -142,7 +171,7 @@ async function observePickup({store = 'ozon', url = store === 'ozon' ? product :
         return roots;
       }
       const titleSelector = store === 'yandex_market' ? 'h1[data-auto="productCardTitle"]' : 'h1';
-      return query === titleSelector ? [deliveryNode('Fixture product')] : [];
+      return query === titleSelector ? [deliveryNode('Fixture product')] : productNodes[query] ?? [];
     },
   };
   const cdp = fixture({frames: [productFrame, productFrame], async value({expression, awaitPromise}) {
@@ -163,7 +192,7 @@ async function observePickup({store = 'ozon', url = store === 'ozon' ? product :
 }
 
 test('pickup can appear after the product price without exposing the delivery address', async () => {
-  const {item, wire} = await observePickup({late: ozonDelivery()});
+  const {item, wire} = await observeProduct({late: ozonDelivery()});
   assert.deepEqual(item.pickup, {date: '30 декабря', fee: 0});
   assert.doesNotMatch(JSON.stringify(wire), /Private destination fixture/);
 });
@@ -171,7 +200,7 @@ test('pickup can appear after the product price without exposing the delivery ad
 test('opt-in Ozon pickup returns only the visible pickup date and fee over CDP', async () => {
   for (const [settings, expectedFee] of [[{}, 0], [{method: 'В постамат', fee: '+1 249,50 ₽'}, 1249.5]]) {
     const expected = {date: '30 декабря', fee: expectedFee};
-    const {item, wire} = await observePickup({roots: [ozonDelivery(settings)]});
+    const {item, wire} = await observeProduct({roots: [ozonDelivery(settings)]});
     assert.deepEqual(item.pickup, expected);
     assert.deepEqual(wire.pickup, expected);
     assert.doesNotMatch(JSON.stringify(wire), /Private destination fixture|Входит в заказ|Курьером Ozon|149 ₽|Доставка и возврат/);
@@ -182,7 +211,7 @@ test('opt-in Market pickup joins the split ruble fee without copying the deliver
   for (const [option, expected] of [[marketPickup, {date: '5 янв', fee: 0}],
     ['6 янв., постамат\n149 ₽', {date: '6 янв', fee: 149}]]) {
     const root = deliveryNode(`${marketHeading}\n${privateCaption}\n${option}\nБыстрый возврат`);
-    const {item, wire} = await observePickup({store: 'yandex_market', roots: [root]});
+    const {item, wire} = await observeProduct({store: 'yandex_market', roots: [root]});
     assert.deepEqual(item.pickup, expected);
     assert.deepEqual(wire.pickup, expected);
     assert.doesNotMatch(JSON.stringify(wire), /Private destination fixture|по клику|пункт выдачи|постамат|Быстрый возврат|Доставка Маркета/);
@@ -194,7 +223,7 @@ test('Ozon ignores lookalike text outside the native widget and rejects hidden o
   const invalid = [{hidden: true}, {method: 'Курьером Ozon'}, {date: 'Завтра'}, {date: ''}, {fee: ''},
     {fee: 'Неизвестно'}, {fee: '0'}, {fee: 'от 0 ₽'}, {extra: 'Только по подписке'}, {duplicate: true}];
   for (const roots of [[], ...invalid.map(settings => [ozonDelivery(settings)]), [ozonDelivery(), ozonDelivery()]]) {
-    const {item, wire} = await observePickup({roots, outside});
+    const {item, wire} = await observeProduct({roots, outside});
     assert.equal(item.pickup, null);
     assert.equal(wire.pickup, null);
   }
@@ -206,7 +235,7 @@ test('Market does not use courier pricing, unknown pickup costs, or lookalikes o
     '5 янв, пункт выдачи\n0 ₽ при подписке', 'Завтра, пункт выдачи\n0 ₽', `${marketPickup}\n${marketPickup}`];
   for (const roots of [[], [deliveryNode(complete, {}, true)], [deliveryNode(marketHeading)],
     ...invalid.map(text => [deliveryNode(`${marketHeading}\n${text}`)]), [deliveryNode(complete), deliveryNode(complete)]]) {
-    const {item, wire} = await observePickup({store: 'yandex_market', roots, outside: complete});
+    const {item, wire} = await observeProduct({store: 'yandex_market', roots, outside: complete});
     assert.equal(item.pickup, null);
     assert.equal(wire.pickup, null);
   }
@@ -215,7 +244,7 @@ test('Market does not use courier pricing, unknown pickup costs, or lookalikes o
 test('pickup is not read or returned without both boolean flags, or for unsupported stores', async () => {
   for (const opts of [{options: {unified: true}}, {options: {pickup_summary: true}},
     {options: {unified: true, pickup_summary: 'true'}}, {store: 'lamoda', url: 'https://www.lamoda.ru/p/mp002x/fixture/'}]) {
-    const {item, wire, deliveryReads} = await observePickup({roots: [ozonDelivery()], ...opts});
+    const {item, wire, deliveryReads} = await observeProduct({roots: [ozonDelivery()], ...opts});
     assert.equal(Object.hasOwn(item, 'pickup'), false);
     assert.equal(Object.hasOwn(wire, 'pickup'), false);
     assert.equal(deliveryReads, 0);
@@ -233,6 +262,93 @@ test('relay validation does not pass through arbitrary pickup fields or coercibl
     const data = await runRequest(cdp, {operation: 'product', url: product, unified: true, pickup_summary: true});
     assert.deepEqual(data.items[0].pickup, expected);
   }
+});
+
+async function readProductRow(fields, options = {}, store = 'ozon', url = product) {
+  const page = {...frame, url};
+  const cdp = fixture({frames: [page, page], value: {page_url: url, items: [{...row, url, ...fields}]}});
+  const data = await runRequest(cdp, {operation: 'product', store, url, unified: true, ...options});
+  return data.items[0];
+}
+
+const visiblePrice = text => ({text, source: 'visible_dom'});
+const blackVariant = {id: 'black', label: 'Чёрный', color: 'Чёрный', size: null, source: 'visible_dom'};
+
+test('comparison preserves manufacturer code case and flags unbound piece counts', async () => {
+  for (const count of ['1', '10', '2 шт.']) {
+    const {variant_evidence: variant} = await readProductRow({characteristics: [
+      {name: 'Артикул производителя', value: 'AB12'},
+      {name: 'Количество штук в упаковке', value: count},
+    ]});
+    assert.equal(variant.article, 'AB12');
+    assert.equal(variant.conflicts.includes('pack'), count !== '1');
+  }
+});
+
+test('unified product reads expose observed, unknown, and conflicting variant dimensions', async () => {
+  const fields = {
+    name: 'Смартфон Fixture', selected_variant: blackVariant,
+    characteristics: [{name: 'Цвет', value: 'Белый'}, {name: 'Внутренняя память', value: '128 ГБ'}],
+  };
+  const item = await readProductRow(fields);
+  assert.equal(item.variant_evidence.product_type, 'смартфон');
+  assert.equal(item.variant_evidence.storage_gb, 128);
+  assert.equal(item.variant_evidence.model, null);
+  assert.equal(item.variant_evidence.color, null);
+  assert.ok(item.variant_evidence.unknown.includes('model'));
+  assert.ok(item.variant_evidence.unknown.includes('color'));
+  assert.deepEqual(item.variant_evidence.conflicts, ['color']);
+  assert.equal(Object.hasOwn(item, 'delivery'), false);
+
+  const legacy = await readProductRow(fields, {unified: false});
+  assert.equal(Object.hasOwn(legacy, 'variant_evidence'), false);
+  assert.equal(Object.hasOwn(legacy, 'comparison_price_rub'), false);
+});
+
+test('unified product comparison price uses only the selected payment class', async () => {
+  const fields = {price_candidates: [visiblePrice('900 ₽ с Ozon картой 1200 ₽ без Ozon карты'),
+    visiblePrice('850 ₽ по промокоду'), visiblePrice('800 ₽ по подписке')]};
+  for (const [options, expected] of [[{}, 1200], [{payment: 'ordinary'}, 1200], [{payment: 'store_card'}, 900],
+    [{payment: 'wallet'}, null], [{payment: 'promo'}, 850], [{payment: 'subscription'}, 800]]) {
+    const item = await readProductRow(fields, options);
+    assert.equal(item.comparison_price_rub, expected);
+    assert.equal(item.standard_visible_price_rub, 1200);
+  }
+  const wallet = await readProductRow({price_candidates: [visiblePrice('990 ₽ с WB кошельком')]},
+    {payment: 'wallet'}, 'wildberries', 'https://www.wildberries.ru/catalog/123/detail.aspx');
+  assert.equal(wallet.comparison_price_rub, 990);
+  assert.equal(wallet.standard_visible_price_rub, null);
+
+  const cdp = fixture();
+  await assert.rejects(runRequest(cdp, {operation: 'product', url: product, unified: true, payment: 'installment'}),
+    /INVALID_ARGUMENTS/);
+  assert.equal(cdp.calls.length, 0);
+});
+
+test('product comparison price refuses ambiguous captions and amounts not bound to the selected variant', async () => {
+  for (const fields of [
+    {price_candidates: [...row.price_candidates, visiblePrice('1000–2000 ₽')]},
+    {selected_variant: blackVariant},
+    {selected_variant: blackVariant, price_variant_id: 'black',
+      price_candidates: [...row.price_candidates, visiblePrice('900 ₽ с Ozon картой')]},
+  ]) {
+    const item = await readProductRow(fields);
+    assert.equal(item.standard_visible_price_rub, 3990);
+    assert.equal(item.comparison_price_rub, null);
+  }
+  const bound = await readProductRow({selected_variant: blackVariant, price_variant_id: 'black'});
+  assert.equal(bound.comparison_price_rub, 3990);
+  const conflict = await readProductRow({price_candidates: [...row.price_candidates, visiblePrice('4000 ₽ без карты')]});
+  assert.equal(conflict.comparison_price_rub, null);
+});
+
+test('a visible product price cannot be compared while the page variant selection is unresolved', async () => {
+  const {item} = await observeProduct({options: {unified: true}, productNodes: {
+    '[data-widget="webAspects"] [data-testid="product-variants"]': [deliveryNode('Unselected size')],
+    '[data-widget="webPrice"]': [deliveryNode('3990 ₽ без карты')],
+  }});
+  assert.equal(item.standard_visible_price_rub, 3990);
+  assert.equal(item.comparison_price_rub, null);
 });
 
 test('a product response must identify the requested Ozon SKU', async () => {

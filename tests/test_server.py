@@ -1,7 +1,8 @@
 import anyio
 from ozon_mcp import server
 
-TOOLS = {"search_products", "get_search_filters", "get_product", "get_reviews", "compare_products", "get_ozon_delivery_selection"}
+TOOLS = {"search_products", "get_search_filters", "get_product", "get_reviews", "compare_products",
+         "get_ozon_delivery_selection", "search_vkusvill_catalog", "get_vkusvill_product"}
 
 
 def _tools():

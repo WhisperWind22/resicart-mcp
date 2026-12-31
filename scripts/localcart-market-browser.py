@@ -18,6 +18,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
+from ozon_mcp.market_offer_comparison import compare_offers
+
 HELPER = Path(__file__).resolve().with_name('market-browser-relay.mjs')
 Store = Literal['ozon', 'aliexpress', 'wildberries', 'lamoda', 'yandex_market']
 Query = Annotated[str, Field(min_length=1, max_length=200)]
@@ -57,6 +59,7 @@ class ProductRef(BaseModel):
     model_config = ConfigDict(extra='forbid')
     store: Store
     url: ProductURL
+    delivery_minor: Annotated[int, Field(strict=True, ge=0, le=100_000_000)] | None = None
 
 
 CompareRefs = Annotated[list[ProductRef], Field(min_length=2, max_length=5)]
@@ -102,33 +105,6 @@ def read_browser(node: str, port: int, request: dict) -> dict:
         value = data['error']
         raise tool_error(value if isinstance(value, str) and value in ERRORS else 'BROWSER_REQUEST_FAILED')
     return data
-
-
-def normalized(value: str) -> str:
-    return ' '.join(value.casefold().split())
-
-
-def pair_evidence(a: dict, b: dict) -> dict:
-    first, second = a['identity_evidence'], b['identity_evidence']
-    g1, g2 = set(first['gtins']), set(second['gtins'])
-    brands = all(ident['brand'] for ident in (first, second))
-    parts = all(ident['mpn'] for ident in (first, second))
-    brand_match = brands and normalized(first['brand']) == normalized(second['brand'])
-    part_match = parts and first['mpn'] == second['mpn']
-    evidence = []
-    if a['store'] == b['store'] and a['sku'] == b['sku']:
-        status = 'same_listing'
-    elif (g1 and g2 and not g1 & g2) or (brand_match and parts and not part_match) or (g1 & g2 and brands and not brand_match):
-        status = 'identifier_conflict'
-    elif g1 & g2 or (brand_match and part_match):
-        if g1 & g2:
-            evidence.append('matching_declared_gtin')
-        if brand_match and part_match:
-            evidence.append('matching_declared_brand_and_mpn')
-        status = 'matching_declared_identifiers'
-    else:
-        status = 'not_established'
-    return {'status': status, 'evidence': evidence, 'exact_variant_verified': False}
 
 
 def create_server(node: str, port: int | Path, marketplaces: tuple[Store, ...] = ()) -> MCPServer:
@@ -272,8 +248,16 @@ def create_server(node: str, port: int | Path, marketplaces: tuple[Store, ...] =
                 return await browser(ref_request(store, url, 'product'), selected, bind=True)
 
         @mcp.tool(annotations=READ_ONLY)
-        async def compare_browser_products(products: CompareRefs) -> dict:
-            """Compare 2–5 recent exact listing references across enabled stores. Never match products by title."""
+        async def compare_browser_products(
+            products: CompareRefs, payment: Payment = 'ordinary',
+            fulfillment: Literal['pickup', 'delivery'] = 'pickup', min_rating: MinRating = None,
+            min_reviews: Annotated[int, Field(strict=True, ge=0, le=1_000_000_000)] | None = None,
+        ) -> dict:
+            """Compare 2–5 recent references, never by title. Rank only comparable offers with known fees.
+            Pickup uses visible fees. For delivery supply delivery_minor per product in kopecks (including fees).
+            lowest_items indexes successful items, not inputs. Results are estimates, not checkout quotes."""
+            if fulfillment == 'pickup' and any(ref.delivery_minor is not None for ref in products):
+                raise tool_error('INVALID_ARGUMENTS')
             async with lock:
                 selected = endpoint_now()
                 keys = {(item.store, item.url) for item in products}
@@ -286,8 +270,13 @@ def create_server(node: str, port: int | Path, marketplaces: tuple[Store, ...] =
                         require_store(ref.store)
                         if ref.store in blocked:
                             raise tool_error(blocked[ref.store])
-                        result = await browser(ref_request(ref.store, ref.url, 'product'), selected, bind=True)
-                        items.append({**result['items'][0], 'store': ref.store, 'reference_url': ref.url})
+                        request = ref_request(ref.store, ref.url, 'product', payment=payment,
+                                              pickup_summary=fulfillment == 'pickup')
+                        result = await browser(request, selected, bind=True)
+                        item = {**result['items'][0], 'store': ref.store, 'reference_url': ref.url}
+                        if fulfillment == 'delivery':
+                            item['delivery_minor'] = ref.delivery_minor
+                        items.append(item)
                     except ToolError as error:
                         code = str(error).partition(':')[0]
                         errors.append({'store': ref.store, 'url': ref.url, 'error': code})
@@ -295,9 +284,9 @@ def create_server(node: str, port: int | Path, marketplaces: tuple[Store, ...] =
                             blocked[ref.store] = code
                         if code in {'RELAY_UNAVAILABLE', 'RELAY_CHANGED', 'RELAY_PORT_FILE_INVALID'}:
                             break
+                comparison = compare_offers(items, min_rating=min_rating, min_reviews=min_reviews, fulfillment=fulfillment)
                 return {'items': items, 'errors': errors, 'complete': False, 'address_verified': False,
-                        'pairs': [{'items': [i, j], **pair_evidence(a, items[j])}
-                                  for i, a in enumerate(items) for j in range(i + 1, len(items))]}
+                        'payment': payment, 'checkout_verified': False, **comparison}
 
         @mcp.tool(annotations=READ_ONLY)
         async def view_browser_product_images(store: Store, url: ProductURL, limit: PhotoLimit = 4) -> CallToolResult:
